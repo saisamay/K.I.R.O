@@ -28,9 +28,16 @@ jobs:
         shell: bash
         run: |
           mkdir -p kiro-smoke
-          "$ANDROID_HOME/emulator/emulator" -avd kiro-qa -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >kiro-smoke/emulator.txt 2>&1 &
-          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 120 adb wait-for-device
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd kiro-qa -port 5554 -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan >kiro-smoke/emulator.txt 2>&1 &
+          launcher=$!
+          trap 'tail -n 80 kiro-smoke/emulator.txt; adb emu kill >/dev/null 2>&1 || true' EXIT
+          for n in {1..45}; do
+            if ! kill -0 "$launcher" 2>/dev/null; then echo 'Emulator exited before ADB connected'; exit 1; fi
+            if timeout 4 adb wait-for-device; then break; fi
+          done
+          timeout 5 adb wait-for-device
           for n in {1..90}; do
             if [[ "$(timeout 4 adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && timeout 5 adb shell cmd package list packages >/dev/null; then break; fi
             sleep 3
