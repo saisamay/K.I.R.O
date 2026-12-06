@@ -23,3 +23,9 @@ Scope: the 11-page Android Application Development Task (Mini-Game Discovery & C
 Use a separate Firebase development project and the connected build described in the README. On Android, record installation and launch, registration and login, scrolling Home, playing two games, completing a verified Prism level and opening coin history, saving and reopening a game through My Games, searching Discover, viewing the profile, applying for creator access, getting approval from a different admin account, and generating, previewing, refining and submitting a game. Use the exact APK that was runtime-tested. Do not include credentials in the recording.
 
 Social and solo/group MOG are additions, not substitutes for the required checks. No voice/video calls are included.
+
+## Checks run for this revision
+
+- Android Gradle debug assembly and APK signature verification passed. The Android 14 emulator did not complete a usable boot in the test environment, so this is not an installation or runtime pass.
+- Mobile browser checks passed for login, account isolation, all 15 game entries, play, saved games and Discover, and solo/group approval. A separate game suite reached end states for all 15.
+- Firebase emulator calls passed account-scoped saves, approved-only creation, admin review and all three Prism levels. Wrong-account and repeated reward claims were rejected or returned zero. The connected browser also signed up, completed Prism from Discover, and showed its verified reward in Profile.

@@ -6,4 +6,4 @@ If Android refuses to update the previous preview, uninstall the old preview fir
 
 Build your own from [Android-App](../Android-App) with `./gradlew :app:assembleDebug`. Output: `Android-App/app/build/outputs/apk/debug/app-debug.apk`.
 
-SHA-256: f31d3e221071475f60b8626fbc3e8854739512cede63468428e3fb53f5ed3b71
+SHA-256: b1293dbdcc3d4ceeeb50435117fcd6608786376ba4cbc79286003fa402890aac

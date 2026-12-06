@@ -46,10 +46,13 @@ $('#auth-form').onsubmit=async e=>{
  finally{$('#auth-submit').disabled=false}
 };
 async function access(next){
- user=next;model=null;pending=null;gateReset();screen.replaceChildren();visibility();if(!user){authMode='login';authForm();return}
+ user=next;model=null;pending=null;gateReset();screen.replaceChildren();
+ if(!user){visibility();authMode='login';authForm();return}
  d={...defaults(),...JSON.parse(localStorage.getItem(backing())||'{}')};
- if(auth.hosted){try{await refresh()}catch(e){$('#screen-name').textContent='Could not load online profile';}}
- go('home');
+ let syncFailed=false;
+ if(auth.hosted){try{await refresh()}catch{syncFailed=true}}
+ visibility();go('home');
+ if(syncFailed)$('#screen-name').textContent='Online profile unavailable';
  const id=new URLSearchParams(location.hash.slice(1)).get('play');
  const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
 }
@@ -296,8 +299,9 @@ function prism(stage,game,launchSeq){
        if(!still(n))return;
        d.best[game.id]=Math.max(d.best[game.id]||0,level);creditDemo(game);markComplete(game,level,level);write();
        sdk.emit('session:end',{gameId:game.id,session:launchSeq,score:level,win:true});
-       status.textContent=reward?'Verified! You earned '+reward+' coins.':'Already rewarded for this level.';
        await refresh();
+       if(still(n))status.textContent=reward?'Verified! You earned '+reward+' coins.':'Already rewarded for this level.';
+       else if(route==='profile'&&!userDialog.open)render();
       }catch(e){if(still(n))status.textContent=e.message}
      });key.disabled=finished||!tile;return key;
     }));draw();
