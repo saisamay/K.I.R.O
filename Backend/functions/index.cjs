@@ -17,6 +17,13 @@ const d=async ref=>(await ref.get()).data();
 const key=(x,y)=>crypto.createHash('sha256').update([x,y].sort().join(':')).digest('hex').slice(0,40);
 const group=async(gid,uid)=>{const ref=root('groups',id(gid)),g=await d(ref);if(!g?.members?.includes(uid))deny('Group not found',404);return [ref,g]};
 const friends=async(uid,peer)=>{const pair=await d(root('friendships',key(uid,id(peer))));return pair?.status==='accepted'};
+const launchGames=new Set(['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault']);
+const prismLevels=Object.freeze({
+ '1':{depth:9,coins:5,ledger:'prism-first-win'},
+ '2':{depth:22,coins:8,ledger:'prism-level-2'},
+ '3':{depth:35,coins:12,ledger:'prism-level-3'}
+});
+const prismLevel=x=>Object.hasOwn(prismLevels,x??1)?prismLevels[x??1]:deny('Choose Prism level 1–3');
 const result=(doc)=>({id:doc.id,...doc.data()});
 exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
@@ -38,12 +45,22 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
    const pending=await db.collection('friendships').where('members','array-contains',uid).limit(75).get();
    const groups=await db.collection('groups').where('members','array-contains',uid).limit(40).get();
    const applications=await db.collection('creatorApplications').doc(uid).get();
+   const saved=await mine.collection('saved').orderBy('time','desc').limit(200).get();
    const ledger=await mine.collection('ledger').orderBy('time','desc').limit(25).get();
    r={uid,profile:profile||null,admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
-      friends:pending.docs.map(result),groups:groups.docs.map(result),ledger:ledger.docs.map(result)};
+      saved:saved.docs.map(x=>x.id),friends:pending.docs.map(result),groups:groups.docs.map(result),ledger:ledger.docs.map(result)};
   }else if(path==='profile'){
    const name=clean(b.name,36);if(name.length<2)deny('Use a display name with at least two characters');
    await mine.set({name,updated:now()},{merge:true});
+  }else if(path==='saved-set'){
+   const gameId=id(b.gameId);
+   if(typeof b.saved!=='boolean')deny('Choose whether to save the game');
+   const ref=mine.collection('saved').doc(gameId);
+   if(!b.saved)await ref.delete();
+   else{
+    if(!launchGames.has(gameId)&&!(await root('publishedGames',gameId).get()).exists)deny('Game not found',404);
+    await ref.set({time:now()});
+   }
   }else if(path==='search'){
    const target=id(b.userId), person=await d(root('users',target));r={userId:target,name:person?.name||null};
   }else if(path==='friend-request'){
@@ -161,20 +178,20 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
   }else if(path==='published'){
    r={games:(await db.collection('publishedGames').orderBy('published','desc').limit(30).get()).docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))};
   }else if(path==='puzzle-start'){
-   const ref=mine.collection('gameState').doc('prism');
+   const level=prismLevel(b.level);const ref=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger);
    r=await db.runTransaction(async t=>{const previous=(await t.get(ref)).data();const time=now();
     if(previous&&!previous.used&&previous.until>time)return {tiles:previous.tiles,session:previous.session,expires:previous.until};
-    const tiles=puzzle(),session=crypto.randomUUID(),until=time+5*60*1000;
+    const tiles=puzzle(3,level.depth),session=crypto.randomUUID(),until=time+5*60*1000;
     t.set(ref,{tiles,session,until,used:false});return {tiles,session,expires:until}
    });
   }else if(path==='puzzle-claim'){
-   const state=mine.collection('gameState').doc('prism'), ledger=mine.collection('ledger').doc('prism-first-win');
+   const level=prismLevel(b.level);const state=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger), ledger=mine.collection('ledger').doc(level.ledger);
    r=await db.runTransaction(async t=>{const session=(await t.get(state)).data();const previous=await t.get(ledger);
     if(!session||session.used||session.session!==b.session||session.until<now()||!verify(session.tiles,b.moves))deny('Invalid or expired run',409);
     t.update(state,{used:true});
     if(previous.exists)return {reward:0,alreadyEarned:true};
-    t.create(ledger,{reason:'First verified Prism win',time:now(),coins:5});t.set(mine,{coins:FieldValue.increment(5)},{merge:true});
-    return {reward:5,alreadyEarned:false};
+    t.create(ledger,{reason:'Prism Slide · Level '+(b.level??1),time:now(),coins:level.coins});t.set(mine,{coins:FieldValue.increment(level.coins)},{merge:true});
+    return {reward:level.coins,alreadyEarned:false};
    });
   }else deny('Not found',404);
   res.json(r);

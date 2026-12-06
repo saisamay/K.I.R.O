@@ -20,7 +20,25 @@ const out=process.argv[2];if(!out)throw Error('Pass an output folder');fs.mkdirS
   await page.locator('.game-feed').evaluate(x=>x.scrollBy({top:x.clientHeight,behavior:'smooth'}));await wait(1050);
   await page.locator('.reel').nth(1).getByRole('button',{name:'Play game'}).click();
   await page.frameLocator('dialog iframe').getByRole('button',{name:'Play preview'}).click();await wait(800);await click('Close game');
-  await click('Profile');await wait(850);await click('Start MOG');await fill('Creator application','Make a runner to share with friends.');
+  await page.locator('.reel').nth(1).getByRole('button',{name:'Save',exact:true}).click();
+  await click('My Games');await wait(1000);
+  await click('Discover');await fill('Search games','Prism');await wait(650);
+  await page.getByRole('button',{name:/Prism Slide/}).click();await click('Start');
+  const tiles=(await page.locator('.cells button').allTextContents()).map(s=>Number(s)||0);
+  const neighbors=i=>[i>=3?i-3:-1,i<6?i+3:-1,i%3?i-1:-1,i%3<2?i+1:-1].filter(j=>j>=0);
+  const queue=[[tiles,[]]],seen=new Set([tiles.join()]);
+  for(let i=0;i<queue.length;i++){
+   const [row,moves]=queue[i];if(row.join()==='1,2,3,4,5,6,7,8,0'){
+    for(const pos of moves){await page.locator('.cells button').nth(pos).click();await wait(100)}
+    break;
+   }
+   const blank=row.indexOf(0);
+   for(const pos of neighbors(blank)){const next=[...row];[next[blank],next[pos]]=[next[pos],next[blank]];if(!seen.has(next.join())){seen.add(next.join());queue.push([next,[...moves,pos]])}}
+  }
+  await wait(850);await click('Close game');
+  await click('Profile');await wait(850);await page.getByText('Coin history',{exact:true}).scrollIntoViewIfNeeded();await wait(850);
+  await click('Log out');await wait(500);await fill('Email','demo@example.test');await fill('Password','PreviewOnly!123');await click('Log in');await wait(650);
+  await click('Profile');await wait(550);await click('Start MOG');await fill('Creator application','Make a runner to share with friends.');
   await click('Apply for creator access');await click('Approve in demo');await wait(600);
   await fill('Game prompt','Make a sunset runner with double jumps');await click('Generate game');await wait(1000);
   await click('Play preview');await page.frameLocator('dialog iframe').getByRole('button',{name:'Play preview'}).click();await wait(1200);

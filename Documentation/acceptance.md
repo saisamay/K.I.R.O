@@ -1,19 +1,25 @@
-# Acceptance
+# Kiro assignment cross-check
 
-| Requirement | Implementation and verification |
-| --- | --- |
-| Login | Real Firebase email/password in connected mode; clearly labeled device-only accounts in the bundled preview. |
-| No posts/reels | Home has challenge circles and suggested games. Game Scroll uses one full-height game per vertical swipe, with playable previews on the same screen. |
-| Game profiles | Own published solo/group games and a separate Saved section. Unpublished drafts remain in MOG. |
-| First game, solo/group MOG | Empty profile CTA, creator application, prompt generation, refinement, playtest, submit and approval. Offline groups are local only; Firebase enforces actual group access. |
-| Android / 15 titles | Kotlin/Compose + WebView Android build with the 15 shared playable titles. Browser verification is separate from device testing. |
-| Rewards | Preview ledger/coins on-device; isolated Prism puzzle has a server-verified reward. Other verified rewards are not implemented. |
-| Social | Cloud source implements friends, DMs, group chat, challenges, meetup RSVPs; no voice/video calls. |
-| Deployment | Firebase project and live Gemini provider are not configured or claimed live. |
+Scope: the 11-page Android Application Development Task (Mini-Game Discovery & Creator Platform). Assignment requirements take precedence over optional social features.
 
-## Latest checks
+| Brief | Delivered | Remaining or not verified |
+| --- | --- | --- |
+| Android, Kotlin, Compose and WebView | Android Studio source, Kotlin launcher, Compose navigation, WebView gameplay and screens, debug APK. | Main content and authentication forms are HTML rather than native Compose. Android install/launch is not yet verified. |
+| Firebase Auth and profile | Email/password Firebase registration, login and profile tested with emulators in connected mode. | Downloadable APK is offline. Needs a configured development deployment and connected APK. |
+| Home mini-game feed | Home opens directly to the vertical snap feed; game details, artwork, and inline Play, Save and Share. | Verify Android scrolling and share sheet on device. |
+| 15–20 playable games and source | Fifteen games using shared HTML/CSS/JS engines. Browser checks reached all 12 finite wins and three runner score/collision states. | Shared game variants, stylized glyph/Canvas visuals, and not all titles have multiple levels. |
+| Common Game SDK | Lifecycle, score, milestone/reward, permitted session and local progress support. | Cross-device gameplay progress is not implemented for all games. |
+| Centralized validated rewards | Prism Slide has three server-verified levels (5, 8 and 12 coins), a transaction ledger and duplicate protection. | Other games do not give verified coins; offline demo coins are separate. |
+| My Games | Dedicated saved library with reopen and remove. Firebase scopes connected saves by user. | Detailed play state and scores are device-local. |
+| Discover | Search, genres, recommendations, recently published games and most played on this device. | No platform-wide trending. |
+| Profile | Display name, coins, history, owned/saved games, activity, best scores, creator status and log out. | Expanded account settings and cross-device gameplay progress are incomplete. |
+| Creator ecosystem | Applications, admin approval/rejection, gated online builder, drafts, review and publishing to profile/feed. | Local approval is explicitly demo-only. |
+| AI game builder | Prompt/refine, playable runner preview, saved revisions, submission, optional Gemini adapter. Only bounded configurations are executed by trusted game code. | No live Gemini verification. This configures a trusted HTML/CSS/JS template rather than synthesizing new source files. |
+| APK, source and README | Android, games, shared SDK, backend, builder, docs, debug APK and demo link in GitHub. APK is built, signature-verified and labeled Kiro. | APK runtime still needs an Android device or emulator pass. |
+| Required video | Browser walkthrough of registration/login, scrolling, two games, a demo reward, saved games, Discover, profile and creator workflows. | The required Android install-to-play recording is not complete and should demonstrate the connected build. |
 
-- Android debug assembly succeeded; APK signature verified. The compiled bundle contains matching copies of all 15 app assets. This is not a physical-device or Android-runtime pass.
-- Mobile browser: signup and login, wrong-password rejection, reassigned account isolation, all 15 snap cards, embedded runner, retained scroll position, first-game CTA, prompt refinement, solo/group draft review and creator profile publication.
-- Automated game runs: 12 wins and end states for all three runners. Six configuration and puzzle-verifier unit tests passed.
-- Local Firebase Auth/Firestore integration: signup/login and profiles, group member attribution, shared draft revisions, admin review/publication, private group access, and duplicate-safe reward claims. The browser also registered via Firebase from the new login page. The Functions handler was exercised against local emulators, not a live project.
+## Submission sign-off
+
+Use a separate Firebase development project and the connected build described in the README. On Android, record installation and launch, registration and login, scrolling Home, playing two games, completing a verified Prism level and opening coin history, saving and reopening a game through My Games, searching Discover, viewing the profile, applying for creator access, getting approval from a different admin account, and generating, previewing, refining and submitting a game. Use the exact APK that was runtime-tested. Do not include credentials in the recording.
+
+Social and solo/group MOG are additions, not substitutes for the required checks. No voice/video calls are included.

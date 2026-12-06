@@ -18,7 +18,7 @@ let publishedPreview=null;
 try {if(params.has('preview'))publishedPreview=engine.patchConfig(null,JSON.parse(params.get('preview')))}catch{}
 const game=window.ARC_GAMES.find(x=>x.id===selected&&x.genre==='Runner');
 const studio=!game&&!publishedPreview;
-const title=game?.title||'Afterglow Run';
+const title=game?.title||'Kiro Run';
 const bestKey='afterglow-best-'+(ns||'legacy')+'-'+(game?.id||'studio');
 const snapshot=(action)=>{try{
  const k='afterglow-arcade-v1', value=JSON.parse(localStorage.getItem(k)||'{}');

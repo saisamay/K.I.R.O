@@ -11,6 +11,9 @@ Backend/web/web-config.js
 Backend/public/
 
 *.apk
-!APK/Afterglow-Game-Scroll-preview.apk
+!APK/Kiro-preview.apk
 *.mp4
-!Demo/Afterglow-Game-Scroll-demo.mp4
+!Demo/Kiro-browser-preview.mp4
+firebase-debug.log
+firestore-debug.log
+kiro-build.log

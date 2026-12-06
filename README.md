@@ -1,22 +1,26 @@
-# Afterglow — Game Scroll & MOG
+# Kiro — Game Scroll & MOG
 
-Afterglow replaces an Instagram-style posts/reels layout with playable games. It begins at login. The main Game Scroll snaps one game at a time; tap **Play game**, then close it to resume the same scroll position. Profiles show games the creator developed, not posts or reels. **MOG** is short for **Make Your Own Game**, a prompt-to-play workspace for solo creators and groups.
+Kiro replaces an Instagram-style posts/reels layout with playable games. It begins at login. The main Game Scroll snaps one game at a time; tap **Play game**, then close it to resume the same scroll position. Profiles show games the creator developed, not posts or reels. **MOG** is short for **Make Your Own Game**, a prompt-to-play workspace for solo creators and groups.
+
+[Assignment acceptance and open items](Documentation/acceptance.md) · [Android APK](APK/Kiro-preview.apk) · [Browser walkthrough](Demo/Kiro-browser-preview.mp4)
+
+This is a working preview, not a signed-off submission. The APK is offline; connect the Android build to your Firebase development deployment for Firebase authentication and verified coins.
 
 ## First run
 
 1. Open the preview and choose **Create account**. The bundled APK uses a device-only demo account; use a test password.
-2. Start in **Game Scroll**. Swipe vertically, open a game, like or save it.
+2. After sign-in, **Home** opens the vertical game feed. Swipe vertically, open a game, like or save it.
 3. Go to **Profile → Create your first game**. Apply for creator access. In the offline preview only, approve the demo application.
 4. Pick **Solo** or **Group**, describe a runner, play it, and refine with a second prompt. For example, “make a neon runner with double jumps,” then “make obstacles faster.”
 5. Submit it. The profile gallery shows the game once a reviewer approves it. In the preview, **Approve in demo** simulates that review. In a connected Firebase deployment, only an admin can approve.
-6. Use **Profile → Saved** for other creators' and catalog games you saved. Use **Explore** for search and categories.
+6. Use **My Games** to reopen or remove saved titles. Use **Discover** for search, categories, recommendations, and recent releases.
 
 ## Project layout
 
 - [Android-App/](Android-App/) — Kotlin, Jetpack Compose, Android WebView, app screens and Gradle wrapper.
 - [Games/](Games/) — 15 playable launch titles and their shared engine implementations.
 - [Game-SDK/](Game-SDK/) — JS event bridge for game lifecycle and scoring.
-- [Backend/](Backend/) — Firebase Auth UI, Cloud Functions, discussion/meetup, creator applications, drafts, verified puzzle reward and Firestore rules.
+- [Backend/](Backend/) — Firebase Auth, Cloud Functions, saved games, creator applications/review, verified Prism rewards and Firestore rules.
 - [AI-Game-Builder/](AI-Game-Builder/) — bounded runner configuration, prompt parser and optional server-side Gemini adapter.
 - [APK/](APK/) — Downloadable debug APK and build instructions.
 - [Documentation/](Documentation/) — architecture, data model, SDK, and acceptance.
@@ -48,8 +52,8 @@ For real email/password sign-in, shared drafts, friends, chat, and review, use t
 cd Backend
 npm --prefix functions ci
 npm --prefix web ci
-AFTERGLOW_EMULATOR=1 ./prepare-web.sh
-firebase emulators:start --project demo-afterglow --only auth,firestore,functions,hosting
+KIRO_EMULATOR=1 ./prepare-web.sh
+firebase emulators:start --project demo-kiro --only auth,firestore,functions,hosting
 # http://127.0.0.1:5000/scroll.html (new app)
 # http://127.0.0.1:5000/club.html (friends, meetings, admin, verified challenge)
 ```
@@ -60,7 +64,7 @@ Once that Firebase environment is deployed, build the connected APK with your Ho
 
 ```sh
 cd Android-App
-./gradlew :app:assembleDebug -PafterglowClubUrl=https://your-dev-project.web.app
+./gradlew :app:assembleDebug -PkiroClubUrl=https://your-dev-project.web.app
 ```
 
 For optional Gemini generation, supply `GEMINI_API_KEY` and `GEMINI_MODEL` on the local development server or in the Functions runtime's secret configuration. Without a configured provider, the same engine interprets supported changes locally. Prompt generation produces a bounded JSON configuration and does not execute generated JavaScript.
@@ -77,4 +81,4 @@ node tests/scroll.cjs
 node tests/gameplay.cjs
 ```
 
-See the [acceptance report](Documentation/acceptance.md) for actual test scope. The offline preview has local groups only, no cross-device collaboration. The connected implementation has shared revisions via Firebase; it is not a live co-editing cursor. DMs and meeting scheduling are in the Club, with no voice/video calls. The server validates rewards for the verified Prism challenge; other games award offline demo coins only. Live Firebase and Gemini deployment require your own project configuration.
+See the [acceptance report](Documentation/acceptance.md) for actual test scope. The offline preview has local groups only, no cross-device collaboration. The connected implementation has shared revisions via Firebase; it is not a live co-editing cursor. DMs and meeting scheduling are in the Club, with no voice/video calls. In the connected build, only Prism Slide awards real coins, at three server-verified levels. Other titles have local scores, milestones and demo rewards, not verified coins. Live Firebase and Gemini deployment require your own project configuration.

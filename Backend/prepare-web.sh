@@ -4,11 +4,11 @@ cd "$(dirname "$0")"
 mkdir -p public
 cp ../Android-App/app/src/main/assets/* ../Games/assets/* ../Game-SDK/assets/* ../AI-Game-Builder/assets/* public/
 cp web/club.html public/
-printf "%s\n" "window.AfterglowHosted = true;" > public/backend-mode.js
+printf "%s\n" "window.KiroHosted = true;" > public/backend-mode.js
 cp ../AI-Game-Builder/assets/config.js functions/config.cjs
 sed "s|./assets/config.js|./config.cjs|" ../AI-Game-Builder/studio.cjs > functions/studio.cjs
-if [[ "${AFTERGLOW_EMULATOR:-0}" = 1 ]]; then
-  printf '%s\n' 'export const clientConfig={apiKey:"demo-key",projectId:"demo-afterglow",authDomain:"demo-afterglow.firebaseapp.com",appId:"1:000000000000:web:000000000000"};export const emulator=true;' > web/web-config.js
+if [[ "${KIRO_EMULATOR:-0}" = 1 ]]; then
+  printf '%s\n' 'export const clientConfig={apiKey:"demo-key",projectId:"demo-kiro",authDomain:"demo-kiro.firebaseapp.com",appId:"1:000000000000:web:000000000000"};export const emulator=true;' > web/web-config.js
 else
   node --input-type=module -e 'import fs from "node:fs";const c=JSON.parse(process.env.FIREBASE_WEB_CONFIG||"{}");if(!c.apiKey||!c.projectId||!c.appId)throw Error("Set FIREBASE_WEB_CONFIG to your Firebase web app JSON.");fs.writeFileSync("web/web-config.js","export const clientConfig="+JSON.stringify(c)+"; export const emulator=false;\n");'
 fi

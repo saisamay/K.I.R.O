@@ -1,5 +1,5 @@
 'use strict';
-window.AfterglowAuth=(()=>{
+window.KiroAuth=(()=>{
 const key='afterglow:accounts:v2',active='afterglow:session:v2';
 const read=()=>JSON.parse(localStorage.getItem(key)||'{}');
 const encode=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -9,7 +9,7 @@ async function derive(password,salt){
  return encode(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:180000,hash:'SHA-256'},key,256));
 }
 let bridge=null;
-const hosted=Boolean(window.AfterglowHosted);
+const hosted=Boolean(window.KiroHosted);
 async function init(){ if(hosted){const m=await import('./scroll-firebase.js');bridge=m.cloudAuth;return bridge.ready()} const accounts=read();return Object.values(accounts).find(x=>x.uid===localStorage.getItem(active))||null; }
 async function open(mode,email,password,name){
  email=email.trim().toLowerCase();name=name?.trim();

@@ -1,6 +1,6 @@
 /* Original game designs. Shared modes intentionally reuse controls. */
 globalThis.ARC_GAMES=[
- ['afterglow','Afterglow Run','Runner','☄','#643f92','Double-jump through a neon skyline.',{theme:'neon',speed:220,jumps:2}],
+ ['afterglow','Kiro Run','Runner','☄','#643f92','Double-jump through a neon skyline.',{theme:'neon',speed:220,jumps:2}],
  ['moss','Moss Circuit','Runner','❧','#316e5e','A forgiving forest run with spaced obstacles.',{theme:'forest',speed:165,spawnMs:1900,jumps:1}],
  ['frost','Frostline','Runner','❄','#3a6e96','Fast ice-blue runner with dense obstacles.',{theme:'ice',speed:305,spawnMs:1050,jumps:2}],
  ['tile','Glyph Garden','Memory','✿','#844875','Turn over cards to match six pairs.',{pairs:6,seconds:60,symbols:['✿','♠','❖','✧','✺','☀']}],

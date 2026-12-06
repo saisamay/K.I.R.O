@@ -22,5 +22,5 @@ const server=createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':types[path.extname(name)],'X-Content-Type-Options':'nosniff'});res.end(req.method==='HEAD'?undefined:data);
  }catch{if(!res.headersSent)send(res,500,{error:'Server error'});else res.end()}
 });
-if(require.main===module)server.listen(Number(process.env.PORT)||8080,'127.0.0.1',()=>console.log('Afterglow: http://127.0.0.1:'+server.address().port));
+if(require.main===module)server.listen(Number(process.env.PORT)||8080,'127.0.0.1',()=>console.log('Kiro: http://127.0.0.1:'+server.address().port));
 module.exports={server};

@@ -84,7 +84,7 @@ async function render(){
  const groups=panel('Shared studios');
  for(const g of me.groups){groups.append(elem('h3',g.title),button('Open group chat',()=>chat(groups,{groupId:g.id})),button('Group meetups',()=>meetings(groups,{groupId:g.id})),studio(g.id,g,me.creator==='approved'))}
  const stories=panel('Friends’ challenges'), caption=field('Challenge caption','text',150), game=elem('select');
- for(const [v,label] of [['afterglow','Afterglow Run'],['firefly','Firefly Hunt'],['slide','Prism Slide']]){
+ for(const [v,label] of [['afterglow','Kiro Run'],['firefly','Firefly Hunt'],['slide','Prism Slide']]){
   const option=elem('option',label);option.value=v;game.append(option);
  }
  stories.append(game,caption,button('Post 24-hour challenge',async()=>{await api('story-post',{text:caption.value,gameId:game.value});await render()}));

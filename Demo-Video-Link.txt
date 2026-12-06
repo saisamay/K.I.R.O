@@ -1,2 +1,3 @@
-Afterglow Game Scroll browser walkthrough: Demo/Afterglow-Game-Scroll-demo.mp4
-To reproduce the frames: node tests/record-scroll.cjs ./demo-frames (requires Playwright and Chromium).
+Kiro browser preview: https://github.com/saisamay/K.I.R.O-Knowledge_based_Intelligent_Response_Operator/blob/main/Demo/Kiro-browser-preview.mp4
+The recording does not show Android installation or a live Firebase or Gemini deployment.
+Reproduce the frames with: node tests/record-scroll.cjs ./demo-frames (requires Playwright and Chromium).

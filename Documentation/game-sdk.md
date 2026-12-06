@@ -1,7 +1,10 @@
-# Game SDK
+# Kiro Game SDK
 
-From the packaged web assets use `window.PreviewGameSDK.emit(type, detail)` with a fixed game ID, session number and, where relevant, integer score. Signup/identity details do not belong in game events.
+The shared script at Game-SDK/assets/sdk.js runs in the Android WebView and on Firebase Hosting. Listen to the preview-game-event DOM event. It contains a game ID, session, and event-specific data such as score; never Firebase credentials.
 
-Events include `session:start`, `score:update`, `session:pause`, `session:resume` and `session:end`. Clients can subscribe to `preview-game-event`. A local Android wrapper can receive events via its allowlisted `gameHost` bridge. Embedded runner messages additionally validate same origin and the owning iframe before updating the active preview account.
+- init({gameId, session, player}) establishes the active session. session() exposes the game ID, session and whether a player context exists, not private profile details.
+- emit(type, detail) supports initialization, start, pause, resume, exit, end, score, level completion, achievements and reward eligibility.
+- saveProgress({score, level}) and loadProgress() store and read bounded browser-local state scoped to the player and game.
+- Android only receives main-frame messages from allowlisted origins. The host checks the runner iframe source and origin before accepting a completion.
 
-Never grant real server coins based on a WebView event. The verified puzzle uses a server-issued board and checks the submitted moves and single-use claim in a transaction.
+Reward eligibility is telemetry, never proof. The Prism Slide backend issues the board, replays legal moves, verifies completion, and updates the reward ledger atomically.

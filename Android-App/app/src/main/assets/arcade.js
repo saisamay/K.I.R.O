@@ -16,7 +16,7 @@ function record(game){data.plays[game.id]=(data.plays[game.id]||0)+1;data.prefs[
   save();
 }
 function route(next){tab=next;document.querySelectorAll('[data-tab]').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));render()}
-window.AfterglowNavigate=next=>{if(['home','discover','saved','profile'].includes(next))route(next)};
+window.KiroNavigate=next=>{if(['home','discover','saved','profile'].includes(next))route(next)};
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>route(b.dataset.tab)));
 function toggle(id){const liked=data.favorites.includes(id), game=library.find(g=>g.id===id);data.favorites=liked?data.favorites.filter(x=>x!==id):[...data.favorites,id];data.prefs[game.genre]=Math.max(0,(data.prefs[game.genre]||0)+(liked?-2:2));save();
  document.querySelectorAll('[data-save]').forEach(b=>{if(b.dataset.save===id){b.textContent=liked?'☆ Save':'★ Saved';b.setAttribute('aria-pressed',String(!liked))}});
@@ -24,7 +24,7 @@ function toggle(id){const liked=data.favorites.includes(id), game=library.find(g
 }
 async function share(game, btn){
  const url=new URL(location.href);url.search='';url.hash='play='+game.id;
- if(game.community){url.pathname=url.pathname.replace(/arcade\.html$|$/,'index.html');url.hash='';url.searchParams.set('preview',JSON.stringify(game.rules));}const line='Try '+game.title+' in Afterglow Arcade!';
+ if(game.community){url.pathname=url.pathname.replace(/arcade\.html$|$/,'index.html');url.hash='';url.searchParams.set('preview',JSON.stringify(game.rules));}const line='Try '+game.title+' in Kiro!';
  if(location.hostname==='appassets.androidplatform.net'){
    if(window.gameHost?.postMessage)window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:game.id}));
    else btn.textContent='Share unavailable';
@@ -97,7 +97,7 @@ function render(){
   const social=panel('Challenge a friend','Use Share on any game. In this preview, friends, chat, calls, and shared draft permissions are not connected.');
   
   if(location.protocol==='https:'&&location.hostname!=='appassets.androidplatform.net'||location.port==='5000'){
-   const link=node('a','Open Afterglow Club online');link.href='/club.html';social.append(link);
+   const link=node('a','Open Kiro Club online');link.href='/club.html';social.append(link);
   }
   content.append(account,rewards,scores,builder,social);
  }

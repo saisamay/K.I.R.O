@@ -4,13 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-val clubUrl = providers.gradleProperty("afterglowClubUrl").orElse("").get()
+val clubUrl = providers.gradleProperty("kiroClubUrl").orElse(providers.gradleProperty("afterglowClubUrl")).orElse("").get()
 if (clubUrl.isNotEmpty()) {
     val uri = URI(clubUrl)
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
         (uri.path.isNullOrEmpty() || uri.path == "/") && uri.query == null && uri.fragment == null &&
         clubUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?/?"))) {
-        "afterglowClubUrl must be the HTTPS origin of your own Firebase Hosting site."
+        "kiroClubUrl must be the HTTPS origin of your own Firebase Hosting site."
     }
 }
 android {
@@ -20,8 +20,8 @@ android {
         applicationId = "com.afterglow.arcade"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "CLUB_URL", "\"" + clubUrl.trimEnd('/') + "\"")
     }
     sourceSets.getByName("main").assets.srcDirs(

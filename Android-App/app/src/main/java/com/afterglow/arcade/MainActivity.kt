@@ -38,7 +38,8 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
-    private val nativeNav = mutableStateOf(false)
+    private val nativeTab = mutableStateOf<String?>(null)
+    private val tabs = listOf(Triple("home", "⌂", "Home"), Triple("discover", "⌕", "Discover"), Triple("saved", "▱", "My Games"), Triple("profile", "◉", "Profile"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,12 +59,18 @@ class MainActivity : ComponentActivity() {
                             settings.allowContentAccess = false
                             settings.setSupportMultipleWindows(false)
                             webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
+                                    nativeTab.value = null
+                                }
                                 override fun onPageFinished(view: WebView, url: String) {
                                     val parsed = android.net.Uri.parse(url)
-                                    nativeNav.value = parsed.host == LOCAL_HOST && parsed.path?.endsWith("/arcade.html") == true
-                                    if (nativeNav.value) view.evaluateJavascript(
-                                        "document.documentElement.classList.add('native-shell')", null
-                                    )
+                                    val isBundled = parsed.host == LOCAL_HOST && parsed.path == "/assets/scroll.html"
+                                    val isHosted = BuildConfig.CLUB_URL.isNotBlank() &&
+                                        parsed.authority == android.net.Uri.parse(BuildConfig.CLUB_URL).authority &&
+                                        parsed.path == "/scroll.html"
+                                    if (parsed.scheme == "https" && (isBundled || isHosted)) {
+                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.()", null)
+                                    }
                                 }
                                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                                     loader.shouldInterceptRequest(request.url) ?: if (BuildConfig.CLUB_URL.isBlank())
@@ -79,22 +86,26 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                                WebViewCompat.addWebMessageListener(this, "gameHost", setOf(LOCAL_ORIGIN)) {
+                                WebViewCompat.addWebMessageListener(this, "gameHost", setOf(LOCAL_ORIGIN, BuildConfig.CLUB_URL).filter { it.isNotBlank() }.toSet()) {
                                     _, message, sourceOrigin, isMainFrame, _ ->
-                                    if (isMainFrame && sourceOrigin.scheme == "https" && sourceOrigin.host == LOCAL_HOST) {
+                                    if (isMainFrame && sourceOrigin.scheme == "https") {
                                         try {
                                             val data = message.data ?: return@addWebMessageListener
                                             if (data.length <= 2048) {
                                                 val evt = JSONObject(data)
                                                 // Preview-only data. Never treat a WebView event as reward proof.
                                                 when (evt.optString("type")) {
-                                                    "session:end" -> android.util.Log.d("Afterglow", "Preview score: " + evt.optInt("score", 0))
+                                                    "shell:route" -> {
+                                                        val tab = evt.optString("route")
+                                                        nativeTab.value = if (tab in listOf("home", "discover", "saved", "profile", "mog", "inbox")) tab else null
+                                                    }
+                                                    "session:end" -> android.util.Log.d("Kiro", "Preview score: " + evt.optInt("score", 0))
                                                     "share:game" -> {
                                                         val id = evt.optString("gameId")
-                                                        if (id in GAME_IDS) {
+                                                        if (sourceOrigin.host == LOCAL_HOST && id in GAME_IDS) {
                                                             val share = Intent(Intent.ACTION_SEND).apply {
                                                                 type = "text/plain"
-                                                                putExtra(Intent.EXTRA_TEXT, "Play my Afterglow Arcade challenge (with the preview app installed): afterglow://play/" + id)
+                                                                putExtra(Intent.EXTRA_TEXT, "Play my Kiro challenge (with the preview app installed): kiro://play/" + id)
                                                             }
                                                             startActivity(Intent.createChooser(share, "Share game challenge"))
                                                         }
@@ -110,18 +121,23 @@ class MainActivity : ComponentActivity() {
                     },
                     onRelease = { it.destroy(); if (arcade === it) arcade = null }
                 )
-                if (nativeNav.value) {
+                if (nativeTab.value != null) {
                     Row(Modifier.fillMaxWidth().background(Color(0xFF1B162C))) {
-                        for ((tab, label) in listOf("home" to "Home", "discover" to "Discover", "saved" to "My Games", "profile" to "Profile")) {
+                        for ((tab, icon, label) in tabs) {
                             Box(
                                 Modifier.weight(1f).clickable {
-                                    arcade?.evaluateJavascript("window.AfterglowNavigate?.('$tab')", null)
+                                    arcade?.evaluateJavascript("window.KiroNavigate?.('$tab')", null)
                                 }.padding(vertical = 14.dp),
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
-                                BasicText(label, style = TextStyle(
-                                    color = Color(0xFFECDFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                                ))
+                                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                                    val selected = tab == nativeTab.value || (tab == "profile" && nativeTab.value == "mog")
+                                    val tint = if (selected) Color(0xFFB8D8FF) else Color(0xFFC6C2CF)
+                                    BasicText(icon, style = TextStyle(color = tint, fontSize = 18.sp))
+                                    BasicText(label, style = TextStyle(
+                                        color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    ))
+                                }
                             }
                         }
                     }
@@ -133,8 +149,8 @@ class MainActivity : ComponentActivity() {
     private fun entry(intent: Intent?): String {
         val uri = intent?.data
         val id = uri?.lastPathSegment
-        return if (uri?.scheme == "afterglow" && uri.host == "play" && id in GAME_IDS)
-            "$LOCAL_ORIGIN/assets/scroll.html#play=$id" else
+        return if (uri?.scheme in setOf("kiro", "afterglow") && uri?.host == "play" && id in GAME_IDS)
+            (if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets" else BuildConfig.CLUB_URL) + "/scroll.html#play=$id" else
             if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets/scroll.html"
             else BuildConfig.CLUB_URL + "/scroll.html"
     }

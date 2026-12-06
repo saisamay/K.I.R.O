@@ -4,8 +4,8 @@ const functionsRequire=require('node:module').createRequire(require('node:path')
 const apps=functionsRequire('firebase-admin/app');
 const adminAuth=functionsRequire('firebase-admin/auth');
 process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099';
-const admin=adminAuth.getAuth(apps.initializeApp({projectId:'demo-afterglow'}));
-const root=process.env.AFTERGLOW_FIREBASE_ROOT||'http://127.0.0.1:5000';
+const admin=adminAuth.getAuth(apps.initializeApp({projectId:'demo-kiro'}));
+const root=process.env.KIRO_FIREBASE_ROOT||'http://127.0.0.1:5000';
 const {neighbors}=require('../Backend/functions/verify.cjs');
 const pw='TestOnly-'+randomUUID();
 async function identity(method,email){const url='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:'+method+'?key=demo-key';
@@ -64,9 +64,24 @@ function solve(initial){
  assert.ok(collaboratorGames.games.some(x=>x.id===draft.id),'Group game missing from the collaborator profile');
  assert.ok((await call(bob,'my-games')).games.some(x=>x.id===draft.id));
  assert.equal((await call(outsider,'my-games')).games.length,0);
+ await call(bob,'saved-set',{gameId:'slide',saved:true});
+ assert.deepEqual((await call(bob,'me')).saved,['slide']);
+ assert.deepEqual((await call(outsider,'me')).saved,[]);
+ await call(bob,'saved-set',{gameId:'not-a-real-game',saved:true},404);
+ await call(bob,'saved-set',{gameId:'slide',saved:false});
+ assert.deepEqual((await call(bob,'me')).saved,[]);
  const puzzle=await call(bob,'puzzle-start');await call(bob,'puzzle-claim',{session:puzzle.session,moves:[-1]},409);
  const moves=solve(puzzle.tiles);const results=await Promise.allSettled([call(bob,'puzzle-claim',{session:puzzle.session,moves}),call(bob,'puzzle-claim',{session:puzzle.session,moves})]);
  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(results.find(x=>x.status==='fulfilled').value.reward,5);
  assert.equal((await call(bob,'me')).profile.coins,5);
- console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and single verified reward.');
+ for(const [level,reward] of [[2,8],[3,12]]){
+  const p=await call(bob,'puzzle-start',{level});const moves=solve(p.tiles);
+  await call(outsider,'puzzle-claim',{level,session:p.session,moves},409);
+  assert.equal((await call(bob,'puzzle-claim',{level,session:p.session,moves})).reward,reward);
+ }
+ const profile=await call(bob,'me');assert.equal(profile.profile.coins,25);assert.equal(profile.ledger.length,3);
+ const replay=await call(bob,'puzzle-start',{level:3});
+ assert.equal((await call(bob,'puzzle-claim',{level:3,session:replay.session,moves:solve(replay.tiles)})).reward,0);
+ assert.equal((await call(bob,'me')).profile.coins,25);
+ console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and saved-game isolation and three replay-safe verified reward levels.');
 })().catch(e=>{console.error(e);process.exitCode=1});

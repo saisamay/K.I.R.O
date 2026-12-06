@@ -26,7 +26,13 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   await f.getByText('Run complete',{exact:true}).waitFor({timeout:7000});
   await click('Close game');
   assert.ok(await page.locator('.game-feed').evaluate(x=>x.scrollTop>0));
-  await click('Profile');await show('Create your first game');await click('Start MOG');
+  await page.locator('.reel').nth(1).getByRole('button',{name:'Save',exact:true}).click();
+  await click('My Games');
+  const savedTitle=await page.locator('.row .tile').innerText();
+  assert.match(savedTitle,/Moss/);
+  await page.getByRole('button',{name:/Remove Moss/}).click();await show('No games saved yet.');
+  await click('Discover');await page.getByLabel('Search games').fill('Prism');await page.getByRole('button',{name:/Prism Slide/}).waitFor();
+  await click('Profile');await show('Activity & progress');await show('Coin history');await show('Create your first game');await click('Start MOG');
   await page.getByLabel('Creator application').fill('I want to create a game with friends.');
   await click('Apply for creator access');await click('Approve in demo');
   await page.getByLabel('Game prompt',{exact:true}).fill('a sunset runner with double jumps');await click('Generate game');await show('Sunset Run');

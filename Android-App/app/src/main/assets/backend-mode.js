@@ -1,1 +1,1 @@
-window.AfterglowHosted = false;
+window.KiroHosted = false;
