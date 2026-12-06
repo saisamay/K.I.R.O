@@ -51,7 +51,7 @@ try:
     locate("Play game")
     screenshot("02-home")
     tap("Discover")
-    locate("Search games")
+    locate("Recommended for you", "Most played on this device")
     screenshot("03-discover")
     tap("My Games")
     locate("No games saved yet.")
