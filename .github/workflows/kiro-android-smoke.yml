@@ -18,8 +18,12 @@ jobs:
           echo 'b56f3cbdb2b55a3c28874bf4ed3c9c44a8840a441cc4bec681ae5436ab146467  APK/Kiro-preview.apk' | sha256sum -c -
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name kiro-qa --package 'system-images;android-34;google_apis;x86_64'
+          sdk_root="$ANDROID_HOME"
+          manager="$(find "$sdk_root/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk_root" 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          printf 'no\n' | "$(dirname "$manager")/avdmanager" create avd --force --name kiro-qa --package 'system-images;android-34;google_apis;x86_64'
+          echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
       - name: Install and check real Android navigation
         shell: bash
         run: |
