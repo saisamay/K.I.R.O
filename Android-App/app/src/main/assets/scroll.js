@@ -1,0 +1,255 @@
+'use strict';
+(()=>{
+const $=s=>document.querySelector(s), auth=window.AfterglowAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
+const built=window.ARC_GAMES;
+let games=[...built], user=null, d=null, route='scroll', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
+const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x};
+const b=(text,fn,cls)=>{const x=el('button',text,cls);x.type='button';x.onclick=async()=>{try{await fn()}catch(e){message(e.message,true)}};return x};
+const a=(text,url)=>{const x=el('a',text,'link');x.href=url;return x};
+const defaults=()=>({saved:[],liked:[],counts:{},played:{},best:{},coins:0,wins:[],drafts:{},made:[],groups:[],creator:'not_applied'});
+const backing=()=> 'afterglow:profile:v2:'+user.uid;
+const write=()=>localStorage.setItem(backing(),JSON.stringify(d));
+const api=(p,body)=>auth.api(p,body);
+const message=(text,err=false)=>{const n=$('#notice');if(n){n.textContent=text;n.classList.toggle('error',err)}};
+const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
+function wrap(...items){const n=el('div','','wrap');n.append(...items);screen.replaceChildren(n);return n}
+function control(kind,label){const x=el(kind);x.setAttribute('aria-label',label);return x}
+function visibility(){
+ $('#login').hidden=Boolean(user);$('#shell').hidden=!user;
+ $('#auth-mode').textContent=auth.hosted?'Sign in with your Afterglow account.':'Offline preview account. Use a test password, not one you use elsewhere.';
+}
+function authForm(){
+ $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';
+ $('#auth-submit').textContent=authMode==='signup'?'Sign up':'Log in';
+ $('#auth-toggle').textContent=authMode==='signup'?'Back to login':'Create account';
+ const show=authMode==='signup';$('#name-label').hidden=!show;$('#account-name').hidden=!show;$('#account-name').required=show;
+ $('#password').autocomplete=show?'new-password':'current-password';
+ $('#auth-error').textContent='';
+}
+$('#auth-toggle').onclick=()=>{authMode=authMode==='signup'?'login':'signup';authForm()};
+$('#auth-form').onsubmit=async e=>{
+ e.preventDefault();$('#auth-submit').disabled=true;
+ try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);$('#password').value='';await access(next)}
+ catch(err){ const s=err.code||'';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
+ finally{$('#auth-submit').disabled=false}
+};
+async function access(next){
+ user=next;model=null;pending=null;gateReset();screen.replaceChildren();visibility();if(!user){authMode='login';authForm();return}
+ d={...defaults(),...JSON.parse(localStorage.getItem(backing())||'{}')};
+ if(auth.hosted){try{await refresh()}catch(e){$('#screen-name').textContent='Could not load online profile';}}
+ go('scroll');
+ const id=new URLSearchParams(location.hash.slice(1)).get('play');
+ const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
+}
+function gateReset(){ route='scroll';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)userDialog.close();}
+async function refresh(){
+ const uid=user.uid;const [me,mine,published]=await Promise.all([api('me'),api('my-games'),api('published')]);if(user?.uid!==uid)return;
+ model={...me,mine:mine.games||[]};
+ games=[...built,...(published.games||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'))];
+}
+function fromGame(cfg,id,name){return {id,title:gameName(cfg),genre:'Runner',icon:'✦',color:'#433588',description:'Built with Make Your Own Game',rules:cfg,creator:name,custom:true}}
+function go(next){
+ if(!user)return;
+ if(route==='scroll')feedPos=$('.game-feed')?.scrollTop||feedPos;
+ route=next; screen.scrollTop=0; render();
+}
+document.querySelectorAll('[data-route]').forEach(x=>x.onclick=()=>go(x.dataset.route));
+$('#inbox').onclick=()=>go('inbox');
+function render(){
+ document.querySelectorAll('[data-route]').forEach(x=>x.dataset.route===route?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));
+ $('#screen-name').textContent=({home:'',discover:'Explore',mog:'Make Your Own Game',scroll:'Game Scroll',profile:'Profile',inbox:'Friends & chat'})[route]||'';
+ const view=++liveView;
+ if(route==='scroll')showFeed();
+ else if(route==='home')showHome();
+ else if(route==='discover')showDiscover();
+ else if(route==='profile')showProfile();
+ else if(route==='mog')showMog();
+ else {const x=wrap(el('h1','Friends & chat')); if(auth.hosted)x.append(a('Open inbox, groups, meetings & rewards','club.html?from=scroll'));else x.append(el('p','Friends, messaging, and real group collaboration are available in the connected Firebase build.'))}
+ if(pending&&view===liveView)message(pending);pending=null;
+}
+function ranked(){return [...games].sort((l,r)=>(d.counts[r.genre]||0)-(d.counts[l.genre]||0));}
+function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
+function tile(game){const t=b('',()=>launch(game),'tile');t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
+function grid(list){const g=el('div','','grid');g.append(...list.map(tile));return g}
+function showFeed(){
+ const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;screen.replaceChildren(root);
+ for(const g of ranked()){
+  const row=el('article','','reel');row.style.setProperty('--tone',g.color);row.dataset.game=g.id;
+  const play=b('Play game',()=>launch(g),'brand-button');
+  const art=el('div',g.icon,'reel-art');art.setAttribute('aria-hidden','true');row.append(art);
+  const label=el('div','','reel-meta');label.append(el('small','@'+(g.creator||'afterglow')+' · '+g.genre),el('h2',g.title),el('p',g.description),play);
+  const controls=el('div','','reel-actions');
+  function toggle(key,label,icon){const x=b('',()=>{
+   d[key]=flip(d[key],g.id);
+   if(key==='liked')d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d[key].includes(g.id)?1:-1));
+   write();x.setAttribute('aria-pressed',String(d[key].includes(g.id)));
+  });
+   x.append(el('strong',icon),document.createTextNode(label));x.setAttribute('aria-pressed',String(d[key].includes(g.id)));return x;
+  }
+  const send=b('',()=>share(g));send.append(el('strong','↗'),document.createTextNode('Share'));
+  controls.append(toggle('liked','Like','♡'),toggle('saved','Save','▱'),send);row.append(label,controls);root.append(row);
+ }
+ root.scrollTop=feedPos;
+ root.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();root.scrollBy({top:e.key==='ArrowDown'?root.clientHeight:-root.clientHeight,behavior:'smooth'});}});
+}
+async function share(g){
+ const shareURL=new URL(location.href);shareURL.hash='play='+encodeURIComponent(g.id);
+ if(location.hostname==='appassets.androidplatform.net'&&!g.custom&&window.gameHost?.postMessage){
+   window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:g.id}));return;
+ }
+ if(navigator.share){try{await navigator.share({title:g.title,url:shareURL.href});return}catch(e){if(e.name==='AbortError')return}}
+ if(navigator.clipboard&&location.hostname!=='appassets.androidplatform.net'){await navigator.clipboard.writeText(shareURL.href);return;}
+ if(window.gameHost?.postMessage&&!g.custom)window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:g.id}));
+}
+function showHome(){
+ const root=wrap(el('h1','Home'),el('p','Friend challenges and quick ways to play. No posts.'));
+ const strip=el('div','','home-strip');
+ const story=b('',()=>go('mog'));story.append(el('span','+','orb'),document.createTextNode('Your game'));strip.append(story);
+ for(const g of built.slice(0,5)){
+  const x=b('',()=>launch(g));x.append(el('span',g.icon,'orb'),document.createTextNode(g.title));strip.append(x);
+ }
+ root.append(strip,b('Open Game Scroll',()=>go('scroll'),'brand-button'),el('h2','Recommended for you'),grid(ranked().slice(0,9)));
+ if(auth.hosted){const version=liveView;api('stories').then(r=>{
+  if(version!==liveView||!r.stories?.length)return;
+  const group=el('div','','row');group.append(el('h2','Friends’ challenges'));
+  for(const s of r.stories){const g=games.find(g=>g.id===s.gameId);if(g)group.append(b(s.text||g.title,()=>launch(g)))}
+  root.insertBefore(group,root.children[3]);
+ }).catch(()=>{});}
+}
+function showDiscover(){
+ const q=control('input','Search games');q.type='search';q.placeholder='Search games';const cats=control('select','Game category');
+ for(const c of ['All genres',...new Set(games.map(g=>g.genre))])cats.append(el('option',c));
+ const body=el('div');const refresh=()=>{const list=ranked().filter(g=>(cats.selectedIndex===0||g.genre===cats.value)&&(g.title+' '+g.genre+' '+g.description).toLowerCase().includes(q.value.trim().toLowerCase()));body.replaceChildren(list.length?grid(list):el('p','No games match.'))};
+ q.oninput=refresh;cats.onchange=refresh;wrap(el('h1','Explore'),q,cats,body);refresh();
+}
+function profileSource(){return auth.hosted? (model?.mine||[]):d.made;}
+function showProfile(){
+ const name=model?.profile?.name||user.name||'Player', made=profileSource();
+ const root=wrap(el('h1',name));const head=el('div','','profile-head'),avatar=el('div',name.charAt(0).toUpperCase(),'avatar');
+ const info=el('div');const stats=el('div','','triad');
+ for(const [n,t] of [[made.length,'Games'],[model?.friends?.filter(x=>x.status==='accepted').length||0,'Friends'],[model?.profile?.coins??d.coins,auth.hosted?'Coins':'Demo coins']]){const s=el('div');s.append(el('strong',String(n)),document.createTextNode(t));stats.append(s)}
+ info.append(stats,el('p',auth.hosted?'Creator profile':'Local preview profile'));head.append(avatar,info);root.append(head);
+ const tab=el('div','','profile-mode'),section=el('section');
+ const gamesTab=b('▦  Games',()=>renderSection('games')), savedTab=b('▱  Saved',()=>renderSection('saved'));
+ const notice=el('p','','fine');notice.id='notice';tab.append(gamesTab,savedTab);
+ const actions=el('div','','row');actions.append(b('Make Your Own Game',()=>go('mog'),'brand-button'),b('Log out',async()=>{await auth.close();await access(null)}));
+ root.append(tab,section,actions,notice);
+ function renderSection(tabName){
+  gamesTab.setAttribute('aria-pressed',String(tabName==='games'));savedTab.setAttribute('aria-pressed',String(tabName==='saved'));
+  if(tabName==='saved'){const saved=games.filter(g=>d.saved.includes(g.id));section.replaceChildren(saved.length?grid(saved):el('p','No games saved yet.'));return}
+  if(!made.length){
+   const first=el('div','','first-game');first.append(el('h2','Create your first game'),el('p','Describe an idea and turn it into a game. Make it solo or with a group.'),b('Start MOG',()=>go('mog'),'brand-button'));section.replaceChildren(first);return;
+  }
+  const madeGrid=grid(made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));
+  madeGrid.setAttribute('aria-label','Games developed by '+name);
+  section.replaceChildren(madeGrid);
+ }
+ renderSection('games');
+}
+function choice(name,value,holder){
+ const x=b(name,()=>{selected=value;render()});x.setAttribute('aria-pressed',String(selected===value));holder.append(x);
+}
+function showMog(){
+ const root=wrap(b('‹ Profile',()=>go('profile')),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
+ const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
+ const level=auth.hosted?(model?.creator||'not_applied'):d.creator;
+ if(level!=='approved'){
+  if(level==='pending'){
+   root.append(el('p',auth.hosted?'Your creator application is under review.':'Your preview creator application is pending.'));
+   if(auth.hosted)root.append(b('Check status',async()=>{await refresh();render()}));
+   else root.append(b('Approve in demo',()=>{d.creator='approved';write();render()}));
+   return;
+  }
+  const note=control('textarea','Creator application');note.placeholder='What would you like to build?';note.maxLength=400;
+  root.append(note,b('Apply for creator access',async()=>{
+   if(!note.value.trim())throw Error('Describe what you want to create.');
+   if(auth.hosted){await api('apply-creator',{note:note.value});await refresh()}else{d.creator='pending';write()}render();
+  }));return;
+ }
+ const selector=el('div','','choice');choice('Solo', 'solo',selector);choice('Group','group',selector);root.append(selector);
+ let workspace='solo', selectedGroup=null;
+ if(selected==='group'){
+  const groups=auth.hosted?(model?.groups||[]):d.groups;
+  const chooser=control('select','MOG group');chooser.append(el('option','Choose a group'));chooser.firstChild.value='';
+  groups.forEach(g=>{const o=el('option',g.title);o.value=g.id;chooser.append(o)});chooser.value=group;
+  chooser.onchange=()=>{group=chooser.value;render()};root.append(chooser);
+  const name=control('input','New group name');name.placeholder='New group name';name.maxLength=45;root.append(name);
+  let codes=null;
+  if(auth.hosted){codes=control('input','Friend codes');codes.placeholder='Accepted friend codes, comma separated';root.append(codes);}
+  else root.append(el('p','Offline groups are local drafts only. Sign in to a connected build to collaborate.','fine'));
+  root.append(b('Create group',async()=>{
+   const title=name.value.trim();if(!title)throw Error('Enter a group name.');
+   if(auth.hosted){const members=codes.value.split(',').map(x=>x.trim()).filter(Boolean);if(!members.length)throw Error('Add at least one accepted friend code.');const result=await api('group-create',{title,members});group=result.id;await refresh()}
+   else {group=crypto.randomUUID();d.groups.push({id:group,title});write();}render();
+  }));
+  selectedGroup=groups.find(g=>g.id===group);if(!selectedGroup)return;workspace=selectedGroup.id;
+ }
+ const draft=auth.hosted?(selectedGroup||model?.profile||{}):(d.drafts[workspace]||{}), config=draft.config;
+ const box=el('div','','mog-form');const prompt=control('textarea','Game prompt');prompt.maxLength=400;prompt.placeholder='Make a neon runner with double jumps';
+ const create=b(config?'Refine game':'Generate game',async()=>{
+  if(!prompt.value.trim())throw Error('Write a prompt first.');
+  create.disabled=true;
+  try{
+   if(auth.hosted){const result=await api('draft-generate',{prompt:prompt.value,revision:draft.revision||0,...(selectedGroup?{groupId:workspace}:{})});if(!result.recognized)throw Error('Try changing the theme, jump count, speed, or obstacle spacing.');await refresh();}
+   else{
+    let r=engine.interpret(prompt.value,config||engine.defaults);
+    if(location.hostname!=='appassets.androidplatform.net'){try{const answer=await fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt.value,current:config||engine.defaults})});if(answer.ok)r=await answer.json();}catch{}}
+    if(!r.recognized)throw Error('Try changing the theme, jump count, speed, or obstacle spacing.');
+    d.drafts[workspace]={config:engine.patchConfig(engine.defaults,r.config),revision:(draft.revision||0)+1};write();
+   }
+   pending='Saved the new version.';render();
+  }catch(e){if(auth.hosted&&/Draft changed/.test(e.message)){await refresh();pending='A collaborator saved a newer version. The newest draft is loaded.';render()}else throw e}
+  finally{create.disabled=false}
+ },'brand-button');
+ box.append(prompt,create);root.append(box);
+ if(config){
+  const card=el('section','','work-card');card.append(el('h3',gameName(config)),el('p','Revision '+draft.revision+' · '+config.speed+' speed · '+config.jumps+' jump(s)'));
+  const row=el('div','','row');
+  row.append(b('Play preview',()=>launch(fromGame(config,'mine-'+workspace,user.name))));
+  row.append(b('Submit for review',async()=>{
+   if(auth.hosted){await api('draft-submit',selectedGroup?{groupId:workspace}:{});message('Submitted. Approved games appear on your profile.');}
+   else {if(draft.submitted)throw Error('This revision is already submitted.');draft.submitted=true;write();pending='Submitted for demo review.';render();}
+  }));
+  if(!auth.hosted&&draft.submitted)row.append(b('Approve in demo',()=>{
+   const id='draft-'+workspace+'-'+draft.revision;
+   if(!d.made.some(g=>g.id===id)){d.made.unshift({id,config,group:workspace!=='solo'});write();}
+   go('profile');
+  }));
+  if(auth.hosted&&selectedGroup)row.append(b('Refresh shared draft',async()=>{await refresh();render()}));
+  card.append(row);root.append(card);
+ }
+}
+function record(g){d.played[g.id]=(d.played[g.id]||0)+1;d.counts[g.genre]=(d.counts[g.genre]||0)+1;write()}
+function launch(g){
+  if(userDialog.open)userDialog.close();playActive?.destroy();playActive=null;playData=g;playLeft=false;seq++;
+  $('#playing').textContent=g.title;$('#game-state').textContent=g.description;$('#stage').replaceChildren();
+  $('#game-score').textContent='';$('#pause-game').disabled=true;$('#pause-game').textContent='Pause';$('#reset-game').disabled=true;
+  $('#run-game').disabled=false;$('#game-controls').hidden=g.genre==='Runner';
+  if(g.genre==='Runner'){
+    const frame=el('iframe');frame.title=g.title;
+    frame.src='index.html?embed=1&namespace='+encodeURIComponent(user.uid)+(g.custom?'&preview='+encodeURIComponent(JSON.stringify(g.rules)):'&game='+encodeURIComponent(g.id));
+    $('#stage').append(frame);record(g);
+  }else playActive=window.ArcadeGames.create(g,$('#stage'),{
+    score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},
+    time(value){$('#game-state').textContent='Time left: '+value+'s'},
+    hint(value){$('#game-state').textContent=value},
+    end(result){$('#pause-game').disabled=true;$('#game-state').textContent=(result.win?'You won! ':'Round over. ')+result.detail;d.best[g.id]=Math.max(d.best[g.id]||0,result.score);
+      if(result.win&&!d.wins.includes(g.id)){d.wins.push(g.id);d.coins+=3;}write();sdk.emit('session:end',{...result,gameId:g.id,session:seq});}
+  });
+  userDialog.showModal();
+}
+$('#run-game').onclick=()=>{if(!playActive)return;playActive.start();record(playData);$('#run-game').disabled=true;$('#pause-game').disabled=false;$('#reset-game').disabled=false;sdk.emit('session:start',{gameId:playData.id,session:seq,score:0})};
+$('#pause-game').onclick=()=>{if(!playActive)return;playLeft=playActive.pause();$('#pause-game').textContent=playLeft?'Resume':'Pause';sdk.emit(playLeft?'session:pause':'session:resume',{gameId:playData.id,session:seq})};
+window.addEventListener('message',e=>{
+ const iframe=$('#stage iframe');
+ if(e.origin!==location.origin||!iframe||e.source!==iframe.contentWindow||e.data?.source!=='afterglow-runner'||e.data.type!=='session:end'||!playData)return;
+ const n=e.data.score;if(!Number.isFinite(n)||n<0||n>100000)return;
+ d.best[playData.id]=Math.max(d.best[playData.id]||0,n);
+ if(n>=25&&!d.wins.includes(playData.id)){d.wins.push(playData.id);d.coins+=3;}write();
+});
+$('#reset-game').onclick=()=>{const game=playData;if(!game)return;launch(game);$('#run-game').click()};
+$('#close-game').onclick=()=>userDialog.close();
+userDialog.addEventListener('close',()=>{if(userDialog.open)return;playActive?.destroy();playActive=null;$('#stage').replaceChildren()});
+authForm();visibility();
+auth.init().then(access).catch(e=>{$('#auth-error').textContent=e.message});
+})();

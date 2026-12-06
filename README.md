@@ -18,7 +18,7 @@ Afterglow replaces an Instagram-style posts/reels layout with playable games. It
 - [Game-SDK/](Game-SDK/) — JS event bridge for game lifecycle and scoring.
 - [Backend/](Backend/) — Firebase Auth UI, Cloud Functions, discussion/meetup, creator applications, drafts, verified puzzle reward and Firestore rules.
 - [AI-Game-Builder/](AI-Game-Builder/) — bounded runner configuration, prompt parser and optional server-side Gemini adapter.
-- [APK/](APK/) — Android build and APK delivery instructions.
+- [APK/](APK/) — Downloadable debug APK and build instructions.
 - [Documentation/](Documentation/) — architecture, data model, SDK, and acceptance.
 - [Demo-Video-Link.txt](Demo-Video-Link.txt) — demo recording location and replication command.
 

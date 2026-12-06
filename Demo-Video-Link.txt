@@ -1,0 +1,2 @@
+Afterglow Game Scroll browser walkthrough: Demo/Afterglow-Game-Scroll-demo.mp4
+To reproduce the frames: node tests/record-scroll.cjs ./demo-frames (requires Playwright and Chromium).

@@ -1,0 +1,72 @@
+'use strict';
+const assert=require('node:assert/strict'), {randomUUID}=require('node:crypto');
+const functionsRequire=require('node:module').createRequire(require('node:path').resolve(__dirname,'../Backend/functions/package.json'));
+const apps=functionsRequire('firebase-admin/app');
+const adminAuth=functionsRequire('firebase-admin/auth');
+process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099';
+const admin=adminAuth.getAuth(apps.initializeApp({projectId:'demo-afterglow'}));
+const root=process.env.AFTERGLOW_FIREBASE_ROOT||'http://127.0.0.1:5000';
+const {neighbors}=require('../Backend/functions/verify.cjs');
+const pw='TestOnly-'+randomUUID();
+async function identity(method,email){const url='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:'+method+'?key=demo-key';
+ const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:pw,returnSecureToken:true})});
+ const b=await r.json();if(!r.ok)throw Error(JSON.stringify(b));return b}
+async function register(label){const email=label+'-'+randomUUID()+'@example.test';return {email,...await identity('signUp',email)}}
+async function call(user,route,body={},expected=200){
+ const headers={'content-type':'application/json'};if(user)headers.authorization='Bearer '+user.idToken;
+ const r=await fetch(root+'/api/online/'+route,{method:'POST',headers,body:JSON.stringify(body)});const txt=await r.text();
+ assert.equal(r.status,expected,route+': '+txt);return JSON.parse(txt)
+}
+function solve(initial){
+ const goal='1,2,3,4,5,6,7,8,0', start=initial.join(','), prev=new Map([[start,null]]), queue=[initial];
+ for(let i=0;i<queue.length;i++){
+  const current=queue[i], old=current.join(','), blank=current.indexOf(0);
+  if(old===goal){const moves=[];let n=old;while(prev.get(n)!==null){const [parent,move]=prev.get(n);moves.push(move);n=parent}return moves.reverse()}
+  for(const j of neighbors(blank,3)){const next=[...current];[next[blank],next[j]]=[next[j],next[blank]];const k=next.join(',');if(!prev.has(k)){prev.set(k,[old,j]);queue.push(next)}}
+ }throw Error('Invalid puzzle');
+}
+(async()=>{
+ const alice=await register('alice'), bob=await register('bob'), outsider=await register('outsider');
+ await call(null,'me',{},401);await call(alice,'profile',{name:'Alice Arcade'});await call(bob,'profile',{name:'Bob Builder'});
+ await call(alice,'friend-request',{userId:bob.localId});
+ const request=(await call(bob,'me')).friends[0];
+ await call(alice,'friend-decision',{id:request.id,accept:true},404);
+ await call(bob,'friend-decision',{id:request.id,accept:true});
+ await call(alice,'chat-send',{userId:bob.localId,text:'Try my runner.'});
+ assert.equal((await call(bob,'chat-list',{userId:alice.localId})).messages[0].text,'Try my runner.');
+ const group=await call(alice,'group-create',{title:'Arcade Club',members:[bob.localId]});
+ await call(outsider,'chat-list',{groupId:group.id},404);
+ await call(bob,'chat-send',{groupId:group.id,text:'Let us make a sunset runner.'});
+ assert.equal((await call(alice,'chat-list',{groupId:group.id})).messages.length,1);
+ const meetup=await call(bob,'meeting-create',{groupId:group.id,title:'Playtest together',when:Date.now()+3600000});
+ await call(alice,'meeting-rsvp',{groupId:group.id,id:meetup.id,attend:true});
+ assert.equal((await call(bob,'meeting-list',{groupId:group.id})).meetings[0].attending.length,2);
+ await call(outsider,'meeting-list',{groupId:group.id},404);
+ await call(alice,'story-post',{text:'Beat my score!',gameId:'afterglow'});
+ assert.equal((await call(bob,'stories')).stories[0].text,'Beat my score!');
+ assert.equal((await call(outsider,'stories')).stories.length,0);
+ await call(bob,'draft-generate',{prompt:'Make it neon'},403);
+ await call(bob,'apply-creator',{note:'I want to make runners with friends.'});
+ await call(alice,'admin-creator',{userId:bob.localId,approve:true},403);
+ await admin.setCustomUserClaims(alice.localId,{admin:true});
+ alice.idToken=(await identity('signInWithPassword',alice.email)).idToken;
+ await call(alice,'admin-creator',{userId:bob.localId,approve:true});
+ const first=await call(bob,'draft-generate',{groupId:group.id,prompt:'Make a sunset runner with double jumps',revision:0});
+ assert.equal(first.config.theme,'sunset');assert.equal(first.config.jumps,2);assert.equal(first.revision,1);
+ await new Promise(resolve=>setTimeout(resolve,2050));
+ const next=await call(bob,'draft-generate',{groupId:group.id,prompt:'Make obstacles faster',revision:1});assert.equal(next.config.speed,275);
+ const draft=await call(bob,'draft-submit',{groupId:group.id});
+ await call(alice,'draft-review',{id:draft.id,status:'Approved'},409);
+ await call(alice,'draft-review',{id:draft.id,status:'Under Review'});
+ await call(alice,'draft-review',{id:draft.id,status:'Approved'});
+ assert.ok((await call(bob,'published')).games.some(x=>x.id===draft.id));
+ const collaboratorGames=await call(alice,'my-games');
+ assert.ok(collaboratorGames.games.some(x=>x.id===draft.id),'Group game missing from the collaborator profile');
+ assert.ok((await call(bob,'my-games')).games.some(x=>x.id===draft.id));
+ assert.equal((await call(outsider,'my-games')).games.length,0);
+ const puzzle=await call(bob,'puzzle-start');await call(bob,'puzzle-claim',{session:puzzle.session,moves:[-1]},409);
+ const moves=solve(puzzle.tiles);const results=await Promise.allSettled([call(bob,'puzzle-claim',{session:puzzle.session,moves}),call(bob,'puzzle-claim',{session:puzzle.session,moves})]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(results.find(x=>x.status==='fulfilled').value.reward,5);
+ assert.equal((await call(bob,'me')).profile.coins,5);
+ console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and single verified reward.');
+})().catch(e=>{console.error(e);process.exitCode=1});

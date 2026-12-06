@@ -1,0 +1,125 @@
+import {initializeApp} from 'firebase/app';
+import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth';
+import {clientConfig,emulator} from './web-config.js';
+const auth=getAuth(initializeApp(clientConfig));
+if(emulator)connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+const host=document.querySelector('#online'), feedback=document.querySelector('#feedback');
+const display=(text)=>{feedback.textContent=text};
+const elem=(tag,text)=>{const el=document.createElement(tag);if(text)el.textContent=text;return el};
+const panel=(head)=>{const el=elem('section');el.className='panel';el.append(elem('h2',head));return el};
+const field=(name,type='text',size=280)=>{const el=elem('input');el.className='field';el.type=type;el.placeholder=name;el.setAttribute('aria-label',name);el.maxLength=size;return el};
+const button=(label,fn)=>{const b=elem('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){display(e.message)}finally{b.disabled=false}};return b};
+const link=(label,href)=>{const a=elem('a',label);a.href=href;return a};
+const idOnly=(v)=>/^[a-z0-9_-]{1,128}$/i.test(v)?v:'';
+async function api(path,body={}){
+ const token=await auth.currentUser?.getIdToken();if(!token)throw Error('Sign in first.');
+ const r=await fetch('/api/online/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+ const result=await r.json();if(!r.ok)throw Error(result.error||'Try again.');return result;
+}
+function login(){
+ const p=panel('Sign in or register'), email=field('Email','email'), password=field('Password','password',60);
+ email.autocomplete='email';password.autocomplete='current-password';
+ p.append(email,password,button('Sign in',()=>signInWithEmailAndPassword(auth,email.value,password.value)),button('Register',()=>createUserWithEmailAndPassword(auth,email.value,password.value)));
+ host.replaceChildren(p);display('Use a development account for this prototype.');
+}
+function getPreview(config){return '/index.html?preview='+encodeURIComponent(JSON.stringify(config))}
+function chat(parent, key){
+ const box=panel('Conversation'), messages=elem('div'), text=field('Write a message','text',500);
+ const load=async()=>{const r=await api('chat-list',key);messages.replaceChildren(...r.messages.map(m=>elem('p',(m.sender===auth.currentUser?.uid?'You':'Friend')+': '+m.text)))};
+ box.append(messages,text,button('Send',async()=>{await api('chat-send',{...key,text:text.value});text.value='';await load()}),button('Refresh messages',load),button('Close conversation',()=>box.remove()));
+ parent.append(box);load().catch(e=>display(e.message));
+}
+function meetings(parent,key){
+ const box=panel('Schedule a meetup'), title=field('Meeting title'), when=field('Meeting time','datetime-local'), rows=elem('div');
+ box.append(elem('p','Times display in your local timezone. Voice and video are not connected in this build.'),title,when,
+   button('Schedule',async()=>{const moment=new Date(when.value).getTime();if(!Number.isFinite(moment))throw Error('Choose a date and time.');
+     await api('meeting-create',{...key,title:title.value,when:moment});await load();}),rows,button('Close meetings',()=>box.remove()));
+ async function load(){
+   const {meetings}=await api('meeting-list',key);rows.replaceChildren();
+   for(const m of meetings){
+    const row=elem('p',m.title+' · '+new Date(m.when).toLocaleString()+' · '+m.attending.length+' going ');
+    const attending=m.attending.includes(auth.currentUser?.uid);
+    row.append(button(attending?'Leave RSVP':'RSVP',async()=>{await api('meeting-rsvp',{...key,id:m.id,attend:!attending});await load()}));rows.append(row);
+   }
+ }
+ parent.append(box);load().catch(e=>display(e.message));
+}
+function studio(scope,source,approved){
+ const p=panel(scope?'Shared game draft':'Your game draft');
+ if(!approved){p.append(elem('p','Creator approval is needed before generating.'));return p}
+ let revision=source?.revision||0,config=source?.config;
+ const input=field('e.g. Make a sunset runner with double jumps','text',400), state=elem('p');
+ const results=elem('div');
+ function render(){
+  state.textContent='Version '+revision+(config?' · '+config.theme+' · '+config.speed+' px/s':'');
+  results.replaceChildren(...(config?[link('Play this draft',getPreview(config))]:[]));
+ }
+ render();
+ const params=scope?{groupId:scope}:{};
+ p.append(input,state,results,button('Generate / revise',async()=>{const g=await api('draft-generate',{...params,prompt:input.value,revision});if(!g.recognized){display('Try changing the theme, difficulty, obstacle spacing, or jump count.');return}revision=g.revision;config=g.config;display('Draft generated using '+g.mode+'.');render()}),button('Submit for review',async()=>{await api('draft-submit',params);display('Draft submitted.')}));
+ return p;
+}
+async function render(){
+ if(!auth.currentUser){login();return}
+ display('Loading your club…');
+ const me=await api('me'), self=panel('Account'), name=field('Display name','text',36);
+ name.value=me.profile?.name||'';
+ self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',()=>signOut(auth)));
+ const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
+ ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
+ const connections=panel('Friends & group chat'), code=field('Friend code','text',128), groupName=field('New group name');
+ const target=elem('div');
+ connections.append(code,button('Find player',async()=>{const r=await api('search',{userId:code.value.trim()});target.textContent=r.name||'No matching player';}),button('Send friend request',async()=>{await api('friend-request',{userId:code.value.trim()});await render()}),target);
+ const check=[];
+ for(const m of me.friends){
+  const peer=m.members.find(x=>x!==me.uid), row=elem('p');connections.append(row);
+  const r=await api('search',{userId:peer});
+  row.append(elem('span',r.name||peer),elem('span',' · '+m.status+' '));
+  if(m.status==='accepted'){
+   const cb=field('Add '+(r.name||peer)+' to next group','checkbox');cb.value=peer;check.push(cb);
+   const label=elem('label','Add to group ');label.append(cb);row.append(button('Message',()=>chat(connections,{userId:peer})),button('Meetups',()=>meetings(connections,{userId:peer})),label);
+  }else if(m.to===me.uid)row.append(button('Accept',async()=>{await api('friend-decision',{id:m.id,accept:true});await render()}),button('Decline',async()=>{await api('friend-decision',{id:m.id});await render()}));
+ }
+ connections.append(groupName,button('Create group',async()=>{await api('group-create',{title:groupName.value,members:check.filter(x=>x.checked).map(x=>x.value)});await render()}));
+ const groups=panel('Shared studios');
+ for(const g of me.groups){groups.append(elem('h3',g.title),button('Open group chat',()=>chat(groups,{groupId:g.id})),button('Group meetups',()=>meetings(groups,{groupId:g.id})),studio(g.id,g,me.creator==='approved'))}
+ const stories=panel('Friends’ challenges'), caption=field('Challenge caption','text',150), game=elem('select');
+ for(const [v,label] of [['afterglow','Afterglow Run'],['firefly','Firefly Hunt'],['slide','Prism Slide']]){
+  const option=elem('option',label);option.value=v;game.append(option);
+ }
+ stories.append(game,caption,button('Post 24-hour challenge',async()=>{await api('story-post',{text:caption.value,gameId:game.value});await render()}));
+ const latest=await api('stories');for(const s of latest.stories){const p=elem('p',s.text+' ');p.append(link('Play challenge','/arcade.html#play='+idOnly(s.gameId)));stories.append(p)}
+ const creator=panel('Creator access');creator.append(elem('p','Status: '+me.creator.replace('_',' ')));
+ if(me.creator==='not_applied'||me.creator==='rejected'){
+  const note=field('What would you build?','text',400);
+  creator.append(note,button('Apply',async()=>{await api('apply-creator',{note:note.value});await render()}));
+ }
+ if(me.creator==='approved')creator.append(studio(null,me.profile,true));
+ const published=panel('Community games');
+ for(const row of (await api('published')).games)published.append(elem('p',row.config.theme+' runner '),link('Play approved game',getPreview(row.config)));
+ host.replaceChildren(self,ledger,connections,groups,stories,creator,published);
+ if(me.admin){
+  const admin=panel('Review queue'), queue=await api('admin-list');
+  for(const a of queue.applications)admin.append(elem('p',a.note),button('Approve creator',async()=>{await api('admin-creator',{userId:a.uid,approve:true});await render()}),button('Reject creator',async()=>{await api('admin-creator',{userId:a.uid});await render()}));
+  for(const a of queue.drafts){admin.append(elem('p','Draft '+a.revision+' · '+a.status+' '),link('Play draft',getPreview(a.config)));
+   const review=async status=>{await api('draft-review',{id:a.id,status});await render()};
+   if(a.status==='Submitted')admin.append(button('Begin review',()=>review('Under Review')));
+   else admin.append(button('Approve game',()=>review('Approved')),button('Reject game',()=>review('Rejected')));
+  }host.append(admin);
+ }
+ display(emulator?'Connected to Firebase emulators.':'Connected to Firebase.');
+}
+async function playPuzzle(parent){
+ const p=await api('puzzle-start'), tiles=[...p.tiles], moves=[];
+ const board=elem('div');board.className='cells';parent.append(board);
+ let blank=tiles.indexOf(0);
+ const draw=()=>{board.replaceChildren(...tiles.map((n,i)=>{
+  const b=button(String(n||'·'),async()=>{
+   const valid=Math.abs((i%3)-(blank%3))+Math.abs(Math.floor(i/3)-Math.floor(blank/3))===1;
+   if(!valid)return;
+   [tiles[i],tiles[blank]]=[tiles[blank],tiles[i]];blank=i;moves.push(i);draw();
+   if(tiles.every((t,x)=>t===(x+1)%9)){const r=await api('puzzle-claim',{session:p.session,moves});await render();display(r.reward?'Verified! You earned 5 coins.':'Already rewarded for this milestone.')}
+  });if(!n)b.disabled=true;return b;
+ }))};draw();
+}
+onAuthStateChanged(auth,()=>render().catch(e=>display(e.message)));

@@ -1,0 +1,1 @@
+window.AfterglowHosted = false;

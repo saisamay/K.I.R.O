@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict');
+const {defaults,interpret,patchConfig}=require('../AI-Game-Builder/assets/config.js');
+const {makeDraft}=require('../AI-Game-Builder/studio.cjs');
+const {puzzle,verify}=require('../Backend/functions/verify.cjs');
+test('prompt changes only requested settings',()=>{const initial=interpret('forest runner with double jumps',defaults).config;const update=interpret('faster obstacles',initial).config;assert.deepEqual(update,{...initial,speed:275})});
+test('unrecognized prompts are not passed through as code',()=>assert.equal(interpret('write external code',defaults).recognized,false));
+test('settings are normalized and bounded',()=>assert.deepEqual(patchConfig(defaults,{theme:'unknown',speed:10000,jumps:90,spawnMs:-100}),{theme:'neon',speed:390,spawnMs:850,jumps:2}));
+test('no provider key uses rules',async()=>assert.equal((await makeDraft({prompt:'harder',current:defaults},{})).mode,'rules'));
+test('provider result is bounded',async()=>{const r=await makeDraft({prompt:'harder',current:defaults},{GEMINI_API_KEY:'example-test-value',GEMINI_MODEL:'test-only'},async()=>({ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"recognized":true,"config":{"speed":999,"theme":"forest"}}'}]}}]})}));assert.equal(r.config.speed,390);assert.equal(r.config.theme,'forest')});
+test('puzzle check accepts only legal solving moves',()=>{const unsolved=[1,2,3,4,5,6,7,0,8];assert.ok(verify(unsolved,[8]));assert.ok(!verify(unsolved,[2]));assert.ok(!verify(unsolved,[]));assert.ok(!verify(unsolved,Array(201).fill(8)));assert.equal(new Set(puzzle()).size,9)});

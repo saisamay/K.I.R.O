@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+local.properties
+.env
+node_modules/
+captures/
+*.jks
+*.keystore
+
+Backend/web/web-config.js
+Backend/public/
+
+*.apk
+!APK/Afterglow-Game-Scroll-preview.apk
+*.mp4
+!Demo/Afterglow-Game-Scroll-demo.mp4
