@@ -17,3 +17,5 @@ Backend/public/
 firebase-debug.log
 firestore-debug.log
 kiro-build.log
+
+.kotlin/

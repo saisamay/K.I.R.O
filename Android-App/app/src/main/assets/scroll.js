@@ -8,7 +8,19 @@ const b=(text,fn,cls)=>{const x=el('button',text,cls);x.type='button';x.onclick=
 const a=(text,url)=>{const x=el('a',text,'link');x.href=url;return x};
 const defaults=()=>({saved:[],liked:[],counts:{},played:{},best:{},coins:0,wins:[],drafts:{},made:[],groups:[],creator:'not_applied'});
 const backing=()=> 'afterglow:profile:v2:'+user.uid;
-const write=()=>localStorage.setItem(backing(),JSON.stringify(d));
+const write=()=>{try{localStorage.setItem(backing(),JSON.stringify(d))}catch{status('This device could not save your progress.')}};
+function status(text=''){const bar=$('#app-status');bar.textContent=text;bar.hidden=!text}
+function restore(){
+ try{
+  const raw=JSON.parse(localStorage.getItem(backing())||'{}'), clean=defaults();
+  for(const [k,v] of Object.entries(clean)){
+   const val=raw?.[k];
+   if(Array.isArray(v)?Array.isArray(val):v!==null&&typeof v==='object'?val&&typeof val==='object'&&!Array.isArray(val):typeof v===typeof val)clean[k]=val;
+  }
+  if(Array.isArray(raw?.ledger))clean.ledger=raw.ledger;
+  return clean;
+ }catch{return defaults()}
+}
 const api=(p,body)=>auth.api(p,body);
 const message=(text,err=false)=>{const n=$('#notice');if(n){n.textContent=text;n.classList.toggle('error',err)}};
 const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
@@ -16,7 +28,7 @@ function wrap(...items){const n=el('div','','wrap');n.append(...items);screen.re
 function control(kind,label){const x=el(kind);x.setAttribute('aria-label',label);return x}
 let nativeNavigation=false;
 function notifyNative(){
- if(nativeNavigation)window.gameHost.postMessage(JSON.stringify({type:'shell:route',route:user&&!userDialog.open?route:''}));
+ if(nativeNavigation){try{window.gameHost.postMessage(JSON.stringify({type:'shell:route',route:user&&!userDialog.open?route:''}));}catch{nativeNavigation=false;document.documentElement.classList.remove('kiro-native')}}
 }
 window.KiroEnableNativeNavigation=()=>{
  if(typeof window.gameHost?.postMessage!=='function')return;
@@ -37,7 +49,14 @@ function authForm(){
  const show=authMode==='signup';$('#name-label').hidden=!show;$('#account-name').hidden=!show;$('#account-name').required=show;
  $('#password').autocomplete=show?'new-password':'current-password';
  $('#auth-error').textContent='';
+ $('#auth-reset').hidden=show||!auth.hosted;
 }
+$('#auth-reset').onclick=async()=>{
+ const email=$('#email');
+ if(!email.value.trim()||!email.checkValidity()){email.focus();$('#auth-error').textContent='Enter your email address first.';return}
+ try{await auth.reset(email.value);$('#auth-error').textContent='If that address has a Kiro account, check its inbox for a reset link.'}
+ catch(e){$('#auth-error').textContent=e.message}
+};
 $('#auth-toggle').onclick=()=>{authMode=authMode==='signup'?'login':'signup';authForm()};
 $('#auth-form').onsubmit=async e=>{
  e.preventDefault();$('#auth-submit').disabled=true;
@@ -48,11 +67,11 @@ $('#auth-form').onsubmit=async e=>{
 async function access(next){
  user=next;model=null;pending=null;gateReset();screen.replaceChildren();
  if(!user){visibility();authMode='login';authForm();return}
- d={...defaults(),...JSON.parse(localStorage.getItem(backing())||'{}')};
+ d=restore();status();
  let syncFailed=false;
  if(auth.hosted){try{await refresh()}catch{syncFailed=true}}
  visibility();go('home');
- if(syncFailed)$('#screen-name').textContent='Online profile unavailable';
+ if(syncFailed)status('Signed in, but Kiro could not load the backend. Check your connection and reload to sync online data.');
  const id=new URLSearchParams(location.hash.slice(1)).get('play');
  const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
 }
@@ -76,6 +95,7 @@ function render(){
  document.querySelectorAll('[data-route]').forEach(x=>x.dataset.route===route?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));
  $('#screen-name').textContent=({home:'Game Scroll',discover:'Discover',saved:'My Games',mog:'Make Your Own Game',profile:'Profile',inbox:'Friends & chat'})[route]||'';
  const view=++liveView;
+ try{
  if(route==='home')showFeed();
  else if(route==='saved')showSaved();
  else if(route==='discover')showDiscover();
@@ -83,9 +103,14 @@ function render(){
  else if(route==='mog')showMog();
  else {showExtras();const x=screen.firstChild; if(auth.hosted)x.append(a('Open inbox, groups, meetings & rewards','club.html?from=scroll'));else x.append(el('p','Friends, messaging, and real group collaboration are available in the connected Firebase build.'))}
  if(pending&&view===liveView)message(pending);pending=null;
+ }catch(err){
+  const recovery=wrap(el('h1','Kiro could not open this screen'),el('p','Try reloading. Your account and saved games will not be cleared.'));
+  recovery.append(b('Reload Kiro',()=>location.reload(),'brand-button'));
+  console.error('Kiro render failed',err?.name||'Error');
+ }
 }
 function ranked(){return [...games].sort((l,r)=>(d.counts[r.genre]||0)-(d.counts[l.genre]||0));}
-async function toggleSaved(id){const saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});d.saved=flip(d.saved,id);write()}
+async function toggleSaved(id){const saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
 function tile(game){const t=b('',()=>launch(game),'tile');t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
 function grid(list){const g=el('div','','grid');g.append(...list.map(tile));return g}
@@ -258,7 +283,19 @@ function showMog(){
    go('profile');
   }));
   if(auth.hosted&&selectedGroup)row.append(b('Refresh shared draft',async()=>{await refresh();render()}));
-  card.append(row);root.append(card);
+  const sources=el('details');sources.append(el('summary','Generated game files'));
+  sources.addEventListener('toggle',()=>{
+   if(!sources.open||sources.children.length>1)return;
+   const files=window.KiroRunnerSource.compileRunner(config);
+   for(const [name,code] of Object.entries(files)){
+    const block=el('pre',code,'source-code');block.tabIndex=0;
+    const bytes=new Blob([code],{type:'text/plain;charset=utf-8'});
+    const link=a('Download '+name,URL.createObjectURL(bytes));link.download=name;
+    link.addEventListener('click',()=>setTimeout(()=>{URL.revokeObjectURL(link.href);link.href=URL.createObjectURL(bytes)},1000));
+    sources.append(el('h4',name),link,block);
+   }
+  });
+  card.append(row,sources);root.append(card);
  }
 }
 function markComplete(game,score,level=1){

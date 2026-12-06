@@ -5,6 +5,8 @@ import android.content.Intent
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -38,6 +40,7 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
+    private val pageError = mutableStateOf(false)
     private val nativeTab = mutableStateOf<String?>(null)
     private val tabs = listOf(Triple("home", "⌂", "Home"), Triple("discover", "⌕", "Discover"), Triple("saved", "▱", "My Games"), Triple("profile", "◉", "Profile"))
 
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
                                     nativeTab.value = null
+                                    pageError.value = false
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
                                     val parsed = android.net.Uri.parse(url)
@@ -71,6 +75,12 @@ class MainActivity : ComponentActivity() {
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) {
                                         view.evaluateJavascript("window.KiroEnableNativeNavigation?.()", null)
                                     }
+                                }
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                    if (request.isForMainFrame) pageError.value = true
+                                }
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame) pageError.value = true
                                 }
                                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                                     loader.shouldInterceptRequest(request.url) ?: if (BuildConfig.CLUB_URL.isBlank())
@@ -121,6 +131,14 @@ class MainActivity : ComponentActivity() {
                     },
                     onRelease = { it.destroy(); if (arcade === it) arcade = null }
                 )
+                if (pageError.value) {
+                    Column(Modifier.fillMaxWidth().background(Color(0xFF29233E)).padding(16.dp)) {
+                        BasicText("Kiro couldn’t load. Check your connection and try again.",
+                            style = TextStyle(color = Color.White, fontSize = 16.sp))
+                        BasicText("Retry", Modifier.clickable { arcade?.loadUrl(entry(intent)) }.padding(vertical = 12.dp),
+                            style = TextStyle(color = Color(0xFFB8D8FF), fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                    }
+                }
                 if (nativeTab.value != null) {
                     Row(Modifier.fillMaxWidth().background(Color(0xFF1B162C))) {
                         for ((tab, icon, label) in tabs) {

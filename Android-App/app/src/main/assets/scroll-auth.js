@@ -1,7 +1,7 @@
 'use strict';
 window.KiroAuth=(()=>{
 const key='afterglow:accounts:v2',active='afterglow:session:v2';
-const read=()=>JSON.parse(localStorage.getItem(key)||'{}');
+const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{return {}}};
 const encode=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 async function derive(password,salt){
  if(!crypto.subtle)throw Error('Open the preview from its local server or Android app.');
@@ -10,11 +10,12 @@ async function derive(password,salt){
 }
 let bridge=null;
 const hosted=Boolean(window.KiroHosted);
-async function init(){ if(hosted){const m=await import('./scroll-firebase.js');bridge=m.cloudAuth;return bridge.ready()} const accounts=read();return Object.values(accounts).find(x=>x.uid===localStorage.getItem(active))||null; }
+async function init(){ if(hosted){return cloud().then(x=>x.ready())} const accounts=read();return Object.values(accounts).find(x=>x.uid===localStorage.getItem(active))||null; }
+async function cloud(){if(!bridge)bridge=(await import('./scroll-firebase.js')).cloudAuth;return bridge}
 async function open(mode,email,password,name){
  email=email.trim().toLowerCase();name=name?.trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<8)throw Error('Enter a valid email and at least 8 characters.');
- if(hosted)return bridge.open(mode,email,password,name);
+ if(hosted)return (await cloud()).open(mode,email,password,name);
  const book=read(), row=Object.hasOwn(book,email)?book[email]:null;
  if(mode==='signup'){
   if(row)throw Error('This preview account already exists.');
@@ -28,6 +29,6 @@ async function open(mode,email,password,name){
  if(!row||(await derive(password,row.salt))!==row.digest)throw Error('Email or password is incorrect.');
  localStorage.setItem(active,row.uid);return {uid:row.uid,name:row.name,email:row.email};
 }
-async function close(){if(hosted)return bridge.close();localStorage.removeItem(active);}
-return {init,open,close,hosted,api:(path,body)=>bridge.api(path,body)};
+async function close(){if(hosted)return (await cloud()).close();localStorage.removeItem(active);}
+return {init,open,close,hosted,reset:async email=>(await cloud()).reset(email),api:async(path,body)=>(await cloud()).api(path,body)};
 })();

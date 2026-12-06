@@ -4,7 +4,7 @@ Kiro replaces an Instagram-style posts/reels layout with playable games. It begi
 
 [Assignment acceptance and open items](Documentation/acceptance.md) · [Android APK](APK/Kiro-preview.apk) · [Browser walkthrough](Demo/Kiro-browser-preview.mp4)
 
-This is a working preview, not a signed-off submission. The APK is offline; connect the Android build to your Firebase development deployment for Firebase authentication and verified coins.
+This is a working preview, not a signed-off submission. The downloadable APK is an offline display retest build. It is not the Firebase-connected package and cannot provide live email sign-in. Follow the [Firebase deployment runbook](Documentation/firebase-deployment.md) to produce the connected package.
 
 ## First run
 
@@ -58,25 +58,26 @@ firebase emulators:start --project demo-kiro --only auth,firestore,functions,hos
 # http://127.0.0.1:5000/club.html (friends, meetings, admin, verified challenge)
 ```
 
-For a live development project, enable **Email/Password** in Firebase Authentication, create Firestore, register a web app, and export its public web app configuration as `FIREBASE_WEB_CONFIG` JSON. Run `./prepare-web.sh` without the emulator flag. Deploy Hosting, Functions and Firestore rules to that development project explicitly. Do not store admin service keys in Git. Give the designated reviewer the `admin:true` custom claim through the trusted Firebase Admin SDK, then have them sign in again before opening the Club review queue.
+For deployment to a separate Firebase development project, see the [deployment runbook](Documentation/firebase-deployment.md). It covers Email/Password, Firestore, Cloud Functions, Hosting, a health check, and a Firebase-required Android build. Do not commit credentials.
 
 Once that Firebase environment is deployed, build the connected APK with your Hosting HTTPS origin:
 
 ```sh
 cd Android-App
-./gradlew :app:assembleDebug -PkiroClubUrl=https://your-dev-project.web.app
+./gradlew :app:assembleDebug -PkiroRequireFirebase=true -PkiroClubUrl=https://your-dev-project.web.app
 ```
 
-For optional Gemini generation, supply `GEMINI_API_KEY` and `GEMINI_MODEL` on the local development server or in the Functions runtime's secret configuration. Without a configured provider, the same engine interprets supported changes locally. Prompt generation produces a bounded JSON configuration and does not execute generated JavaScript.
+For optional Gemini generation, supply `GEMINI_API_KEY` and `GEMINI_MODEL` on the local development server or in the Functions runtime's secret configuration. Without a configured provider, the same engine interprets supported changes locally. MOG compiles the bounded design into standalone HTML, CSS and JavaScript that users can inspect under **Generated game files**; it does not execute arbitrary code emitted by a model.
 
 ## Game SDK and testing
 
 See [how to integrate a game](Games/README.md) and [Game SDK](Documentation/game-sdk.md).
 
 ```sh
-node --test tests/unit.cjs
+node --test tests/unit.cjs tests/runner-source.cjs
 npm install --no-save playwright
 npx playwright install chromium
+node tests/android-shell.cjs
 node tests/scroll.cjs
 node tests/gameplay.cjs
 ```

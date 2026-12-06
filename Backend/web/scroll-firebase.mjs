@@ -1,5 +1,5 @@
 import {initializeApp} from 'firebase/app';
-import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,updateProfile} from 'firebase/auth';
+import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,sendPasswordResetEmail,signInWithEmailAndPassword,signOut,updateProfile} from 'firebase/auth';
 import {clientConfig,emulator} from './web-config.js';
 const auth=getAuth(initializeApp(clientConfig));
 if(emulator)connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
@@ -19,6 +19,10 @@ export const cloudAuth={
    return pack(user);
   }
   return pack((await signInWithEmailAndPassword(auth,email,password)).user);
+ },
+ async reset(email){
+  try{await sendPasswordResetEmail(auth,email.trim())}
+  catch(error){if(error.code!=='auth/user-not-found')throw error}
  },
  close:()=>signOut(auth),api
 };

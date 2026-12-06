@@ -13,6 +13,9 @@ if (clubUrl.isNotEmpty()) {
         "kiroClubUrl must be the HTTPS origin of your own Firebase Hosting site."
     }
 }
+if (providers.gradleProperty("kiroRequireFirebase").orNull == "true") {
+    require(clubUrl.isNotBlank()) { "A connected Kiro build requires -PkiroClubUrl=<verified Firebase Hosting origin>." }
+}
 android {
     namespace = "com.afterglow.arcade"
     compileSdk = 35
@@ -20,8 +23,8 @@ android {
         applicationId = "com.afterglow.arcade"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         buildConfigField("String", "CLUB_URL", "\"" + clubUrl.trimEnd('/') + "\"")
     }
     sourceSets.getByName("main").assets.srcDirs(

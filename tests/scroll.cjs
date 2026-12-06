@@ -36,6 +36,9 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   await page.getByLabel('Creator application').fill('I want to create a game with friends.');
   await click('Apply for creator access');await click('Approve in demo');
   await page.getByLabel('Game prompt',{exact:true}).fill('a sunset runner with double jumps');await click('Generate game');await show('Sunset Run');
+  await page.getByText('Generated game files',{exact:true}).click();
+  for(const n of ['index.html','style.css','game.js'])await page.getByRole('link',{name:'Download '+n}).waitFor({state:'visible'});
+  await page.getByText('Generated game files',{exact:true}).click();
   await page.getByLabel('Game prompt',{exact:true}).fill('make obstacles faster');await click('Refine game');await show('Revision 2 · 275 speed · 2 jump(s)');
   await click('Play preview');await page.frameLocator('dialog iframe').getByRole('button',{name:'Play preview'}).waitFor();await click('Close game');
   await click('Submit for review');await click('Approve in demo');await page.getByRole('button',{name: /Sunset Run/}).waitFor();

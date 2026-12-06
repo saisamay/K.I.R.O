@@ -5,8 +5,9 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   const click=n=>p.getByRole('button',{name:n,exact:true}).click();
   await p.goto('http://127.0.0.1:5000/scroll.html');
+  const email='prism-'+Date.now()+'@example.test';
   await click('Create account');
-  await p.getByLabel('Display name').fill('Prism Pilot');await p.getByLabel('Email',{exact:true}).fill('prism-'+Date.now()+'@example.test');await p.getByLabel('Password',{exact:true}).fill('TestReach12345');
+  await p.getByLabel('Display name').fill('Prism Pilot');await p.getByLabel('Email',{exact:true}).fill(email);await p.getByLabel('Password',{exact:true}).fill('TestReach12345');
   await click('Sign up');
   await click('Discover');await p.getByLabel('Search games').fill('prism');await p.getByRole('button',{name:/Prism Slide/}).click();
   await click('Level 1');
@@ -20,6 +21,11 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   for(const k of solution)await cells.nth(k).click();
   await p.getByText('Verified! You earned 5 coins.',{exact:true}).waitFor();
   await click('Close game');await click('Profile');await p.getByText('+5 coins · Prism Slide · Level 1',{exact:true}).waitFor();
-  console.log('PASS: connected browser Firebase signup → Discover → Prism → server-verified coins → Profile ledger');
+  await click('Log out');
+  await p.getByLabel('Email',{exact:true}).fill(email);await click('Reset password');
+  await p.getByText(/check its inbox for a reset link/).waitFor();
+  const codes=await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-kiro/oobCodes').then(r=>r.json());
+  assert.ok(codes.oobCodes.some(code=>code.email===email&&code.requestType==='PASSWORD_RESET'));
+  console.log('PASS: connected browser Firebase signup → Discover → Prism → server-verified coins → Profile ledger and Firebase password reset');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
