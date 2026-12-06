@@ -1,0 +1,48 @@
+name: Kiro Android APK smoke
+on:
+  push:
+    branches: [qa/android-apk-smoke]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify release APK and prepare Android
+        shell: bash
+        run: |
+          echo 'b56f3cbdb2b55a3c28874bf4ed3c9c44a8840a441cc4bec681ae5436ab146467  APK/Kiro-preview.apk' | sha256sum -c -
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          echo no | avdmanager create avd --force --name kiro-qa --package 'system-images;android-34;google_apis;x86_64'
+      - name: Install and check real Android navigation
+        shell: bash
+        run: |
+          mkdir -p kiro-smoke
+          "$ANDROID_HOME/emulator/emulator" -avd kiro-qa -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >kiro-smoke/emulator.txt 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 120 adb wait-for-device
+          for n in {1..90}; do
+            if [[ "$(timeout 4 adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] && timeout 5 adb shell cmd package list packages >/dev/null; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          timeout 10 adb shell cmd package list packages >/dev/null
+          adb shell wm size 1080x2340
+          adb shell wm density 440
+          adb shell input keyevent 82
+          adb install APK/Kiro-preview.apk
+          adb shell am start -W -n com.afterglow.arcade/.MainActivity
+          python3 tests/android-device-smoke.py
+      - name: Upload Android screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kiro-android-smoke
+          path: kiro-smoke/
+          retention-days: 7
