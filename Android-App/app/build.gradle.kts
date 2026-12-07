@@ -16,6 +16,10 @@ if (clubUrl.isNotEmpty()) {
 if (providers.gradleProperty("kiroRequireFirebase").orNull == "true") {
     require(clubUrl.isNotBlank()) { "A connected Kiro build requires -PkiroClubUrl=<verified Firebase Hosting origin>." }
 }
+val emailQa = providers.gradleProperty("kiroEmailQa").orNull == "true"
+if (emailQa) require(URI(clubUrl).host?.endsWith(".vercel.app") == true) {
+    "Kiro Email QA requires an exact HTTPS Vercel preview origin."
+}
 android {
     namespace = "com.afterglow.arcade"
     compileSdk = 35
@@ -23,8 +27,12 @@ android {
         applicationId = "com.afterglow.arcade"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.2"
+        if (emailQa) applicationIdSuffix = ".staging.verify"
+        versionCode = if (emailQa) 6 else 4
+        versionName = if (emailQa) "0.2.4-staging" else "0.2.2"
+        manifestPlaceholders["kiroAppLabel"] = if (emailQa) "Kiro Email QA" else "Kiro"
+        manifestPlaceholders["standardLauncherEnabled"] = (!emailQa).toString()
+        manifestPlaceholders["emailQaLauncherEnabled"] = emailQa.toString()
         buildConfigField("String", "CLUB_URL", "\"" + clubUrl.trimEnd('/') + "\"")
     }
     sourceSets.getByName("main").assets.srcDirs(
