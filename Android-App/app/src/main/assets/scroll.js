@@ -134,11 +134,35 @@ async function access(next){
  const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
 }
 function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
+const accountSections=['saved','friends','groups','ledger'];
+const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 async function refresh(){
- const uid=user.uid;const [me,mine,published]=await Promise.all([api('me'),api('my-games'),api('published')]);if(user?.uid!==uid)return;
- model={...me,mine:mine.games||[]};
- d.saved=me.saved||[];write();
+ const uid=user.uid;
+ const [me,mine,published,saved]=await Promise.all([api('me',{compact:true}),api('my-games'),api('published'),sectionPage('saved')]);
+ if(user?.uid!==uid)return;
+ model={...me,mine:mine.games||[],cursors:{saved:saved.nextCursor},loading:{},failed:{}};
+ accountSections.forEach(section=>{model[section]=section==='saved'?saved.items:[]});
+ d.saved=[...model.saved];write();
  games=[...built,...(published.games||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'))];
+}
+async function loadAccountPage(section){
+ const current=model, cursor=current?.cursors?.[section];if(!current||cursor===null||current.loading[section])return false;
+ current.loading[section]=true;delete current.failed[section];let result;
+ try{result=await sectionPage(section,cursor)}catch(error){current.failed[section]=true;throw error}finally{delete current.loading[section]}
+ if(model!==current||current.cursors[section]!==cursor)return false;
+ const seen=new Set(current[section].map(x=>x?.id??x));
+ const newItems=result.items.filter(x=>!seen.has(x?.id??x));
+ current[section].push(...newItems);current.cursors[section]=result.nextCursor;
+ if(section==='saved'){d.saved=[...new Set([...d.saved,...newItems])];write()}
+ return true;
+}
+function accountMore(section,label,redraw){
+ return model&&(model.cursors[section]||model.failed[section])?b(label,async()=>{if(await loadAccountPage(section))redraw()}):null;
+}
+function hydrateAccountSection(section,expectedRoute){
+ const current=model;if(!current||current.cursors[section]!==undefined||current.loading[section]||current.failed[section])return;
+ const redraw=()=>{if(model===current&&route===expectedRoute)render()};
+ loadAccountPage(section).then(redraw,redraw);
 }
 function fromGame(cfg,id,name){return {id,title:gameName(cfg),genre:'Runner',icon:'✦',color:'#433588',description:'Built with Make Your Own Game',rules:cfg,creator:name,custom:true}}
 function go(next){
@@ -242,15 +266,17 @@ function showDiscover(){
 function showSaved(){
  const root=wrap(el('h1','My Games'),el('p','Pick up a saved game or remove it from your collection.'));const notice=el('p');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const entries=games.filter(g=>d.saved.includes(g.id));
- if(!entries.length){root.append(el('p','No games saved yet.'),b('Browse games',()=>go('home')));return}
+ if(!entries.length)root.append(el('p','No games shown.'),b('Browse games',()=>go('home')));
  for(const g of entries){const row=el('div','','row');row.append(tile(g),b('Remove '+g.title,()=>{return toggleSaved(g.id).then(showSaved)}));root.append(row)}
+ const more=accountMore('saved','Load more saved games',showSaved);if(more)root.append(more);
 }
 function profileSource(){return auth.hosted? (model?.mine||[]):d.made;}
 function showProfile(){
+ hydrateAccountSection('friends','profile');hydrateAccountSection('ledger','profile');
  const name=model?.profile?.name||user.name||'Player', made=profileSource();
  const root=wrap(el('h1',name));const head=el('div','','profile-head'),avatar=el('div',name.charAt(0).toUpperCase(),'avatar');
  const info=el('div');const stats=el('div','','triad');
- for(const [n,t] of [[made.length,'Games'],[model?.friends?.filter(x=>x.status==='accepted').length||0,'Friends'],[model?.profile?.coins??d.coins,auth.hosted?'Coins':'Demo coins']]){const s=el('div');s.append(el('strong',String(n)),document.createTextNode(t));stats.append(s)}
+ for(const [n,t] of [[made.length,'Games'],[model?.friends?.filter(x=>x.status==='accepted').length||0,'Friends'],[model?.profile?.coins??d.coins,auth.hosted?'Coins':'Demo coins']]){const s=el('div');s.append(el('strong',String(n)),document.createTextNode(t));stats.append(s);if(t==='Friends'&&model){if(model.cursors.friends)s.querySelector('strong').textContent=String(n)+'+';else if(model.cursors.friends===undefined)s.querySelector('strong').textContent='…';const more=accountMore('friends','Load more friends',showProfile);if(more)s.append(more)}}
  info.append(stats,el('p',auth.hosted?'Creator profile':'Local preview profile'));head.append(avatar,info);root.append(head);
  const tab=el('div','','profile-mode'),section=el('section');
  const gamesTab=b('▦  Games',()=>renderSection('games')), savedTab=b('▱  Saved',()=>renderSection('saved'));
@@ -262,12 +288,13 @@ function showProfile(){
  for(const g of games.filter(g=>d.played[g.id]))activity.append(el('p',g.title+' · best '+(d.best[g.id]||0)+(d.wins.includes(g.id)?' · milestone complete':'')));
  const ledger=el('section');ledger.append(el('h2','Coin history'));
  const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
- if(!entries.length)ledger.append(el('p','No rewards yet.'));
+ if(!entries.length)ledger.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.'));
  for(const event of entries)ledger.append(el('p','+'+event.coins+' coins · '+event.reason));
+ const ledgerMore=accountMore('ledger','Load more coin history',showProfile);if(ledgerMore)ledger.append(ledgerMore);
  root.append(tab,section,activity,ledger,actions,notice);
  function renderSection(tabName){
   gamesTab.setAttribute('aria-pressed',String(tabName==='games'));savedTab.setAttribute('aria-pressed',String(tabName==='saved'));
-  if(tabName==='saved'){const saved=games.filter(g=>d.saved.includes(g.id));section.replaceChildren(saved.length?grid(saved):el('p','No games saved yet.'));return}
+  if(tabName==='saved'){const saved=games.filter(g=>d.saved.includes(g.id));section.replaceChildren(saved.length?grid(saved):el('p','No games saved yet.'));const more=accountMore('saved','Load more saved games',()=>renderSection('saved'));if(more)section.append(more);return}
   if(!made.length){
    const first=el('div','','first-game');first.append(el('h2','Create your first game'),el('p','Describe an idea and turn it into a game. Make it solo or with a group.'),b('Start MOG',()=>go('mog'),'brand-button'));section.replaceChildren(first);return;
   }
@@ -300,10 +327,11 @@ function showMog(){
  const selector=el('div','','choice');choice('Solo', 'solo',selector);choice('Group','group',selector);root.append(selector);
  let workspace='solo', selectedGroup=null;
  if(selected==='group'){
+  hydrateAccountSection('groups','mog');
   const groups=auth.hosted?(model?.groups||[]):d.groups;
   const chooser=control('select','MOG group');chooser.append(el('option','Choose a group'));chooser.firstChild.value='';
   groups.forEach(g=>{const o=el('option',g.title);o.value=g.id;chooser.append(o)});chooser.value=group;
-  chooser.onchange=()=>{group=chooser.value;render()};root.append(chooser);
+  chooser.onchange=()=>{group=chooser.value;render()};root.append(chooser);const more=accountMore('groups','Load more groups',render);if(more)root.append(more);
   const name=control('input','New group name');name.placeholder='New group name';name.maxLength=45;root.append(name);
   let codes=null;
   if(auth.hosted){codes=control('input','Friend codes');codes.placeholder='Accepted friend codes, comma separated';root.append(codes);}

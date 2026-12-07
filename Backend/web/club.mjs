@@ -61,7 +61,9 @@ function studio(scope,source,approved){
  p.append(input,state,results,button('Generate / revise',async()=>{const g=await api('draft-generate',{...params,prompt:input.value,revision});if(!g.recognized){display('Try changing the theme, difficulty, obstacle spacing, or jump count.');return}revision=g.revision;config=g.config;display('Draft generated using '+g.mode+'.');render()}),button('Submit for review',async()=>{await api('draft-submit',params);display('Draft submitted.')}));
  return p;
 }
-async function render(){
+const clubSections=['friends','groups','ledger'];
+const clubPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{}),...(section==='friends'?{friendNames:true}:{})});
+async function render(previous){
  if(!auth.currentUser){login();return}
  if(!auth.currentUser.emailVerified){
   const p=panel('Verify your email'), current=auth.currentUser;
@@ -74,11 +76,28 @@ async function render(){
   host.replaceChildren(p);display('You must verify your address before using Kiro.');return;
  }
  display('Loading your club…');
- const me=await api('me',{friendNames:true}), self=panel('Account'), name=field('Display name','text',36);
+ const uid=auth.currentUser.uid;
+ let me=previous;
+ if(!me||me.uid!==uid){
+  const [compact,...pages]=await Promise.all([api('me',{compact:true}),...clubSections.map(x=>clubPage(x))]);
+  me={...compact,cursors:{}};
+  clubSections.forEach((x,i)=>{me[x]=pages[i].items;me.cursors[x]=pages[i].nextCursor});
+ }
+ if(auth.currentUser?.uid!==uid)return;
+ const self=panel('Account'), name=field('Display name','text',36);
+ function more(section,label,box){
+  const cursor=me.cursors[section];if(!cursor)return;
+  box.append(button(label,async()=>{
+   const page=await clubPage(section,cursor);if(auth.currentUser?.uid!==uid)return;
+   const old=new Set(me[section].map(x=>x.id));
+   await render({...me,[section]:[...me[section],...page.items.filter(x=>!old.has(x.id))],cursors:{...me.cursors,[section]:page.nextCursor}});
+  }));
+ }
  name.value=me.profile?.name||'';
  self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',()=>signOut(auth)));
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
  ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
+ more('ledger','Load more rewards',ledger);
  const connections=panel('Friends & group chat'), code=field('Friend code','text',128), groupName=field('New group name');
  const target=elem('div');
  connections.append(code,button('Find player',async()=>{const r=await api('search',{userId:code.value.trim()});target.textContent=r.name||'No matching player';}),button('Send friend request',async()=>{await api('friend-request',{userId:code.value.trim()});await render()}),target);
@@ -92,9 +111,11 @@ async function render(){
    const label=elem('label','Add to group ');label.append(cb);row.append(button('Message',()=>chat(connections,{userId:peer})),button('Meetups',()=>meetings(connections,{userId:peer})),label);
   }else if(m.to===me.uid)row.append(button('Accept',async()=>{await api('friend-decision',{id:m.id,accept:true});await render()}),button('Decline',async()=>{await api('friend-decision',{id:m.id});await render()}));
  }
+ more('friends','Load more friends',connections);
  connections.append(groupName,button('Create group',async()=>{await api('group-create',{title:groupName.value,members:check.filter(x=>x.checked).map(x=>x.value)});await render()}));
  const groups=panel('Shared studios');
  for(const g of me.groups){groups.append(elem('h3',g.title),button('Open group chat',()=>chat(groups,{groupId:g.id})),button('Group meetups',()=>meetings(groups,{groupId:g.id})),studio(g.id,g,me.creator==='approved'))}
+ more('groups','Load more groups',groups);
  const stories=panel('Friends’ challenges'), caption=field('Challenge caption','text',150), game=elem('select');
  for(const [v,label] of [['afterglow','Kiro Run'],['firefly','Firefly Hunt'],['slide','Prism Slide']]){
   const option=elem('option',label);option.value=v;game.append(option);

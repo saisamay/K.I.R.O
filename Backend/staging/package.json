@@ -1,0 +1,1 @@
+{"name":"kiro-app-staging","private":true,"engines":{"node":"22.x"},"dependencies":{"@google-cloud/firestore":"9.4.1","@vercel/oidc":"5.0.1","firebase-admin":"14.5.1","google-auth-library":"11.3.4"}}
