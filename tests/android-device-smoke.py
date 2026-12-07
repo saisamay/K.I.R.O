@@ -50,6 +50,18 @@ try:
     tap("Sign up")
     locate("Play game")
     screenshot("02-home")
+    tap("Play game")
+    locate("Close game")
+    locate("Play preview")
+    screenshot("06-runner-ready")
+    tap("Play preview")
+    time.sleep(0.5)
+    screenshot("06b-runner-after-start")
+    locate("Run complete", "Run again", tries=8)
+    screenshot("07-runner-finished")
+    adb("shell", "input", "keyevent", "4")
+    locate("Play game")
+    screenshot("08-return-to-feed")
     tap("Discover")
     locate("Recommended for you", "Most played on this device")
     screenshot("03-discover")
@@ -64,18 +76,6 @@ try:
     adb("shell", "input", "keyevent", "4")
     locate("Recommended for you", "Most played on this device")
     screenshot("05b-android-back-to-discover")
-    tap("Home")
-    tap("Play game")
-    locate("Close game")
-    locate("Play preview")
-    screenshot("06-runner-ready")
-    tap("Play preview")
-    locate("Run complete", "Run again")
-    screenshot("07-runner-finished")
-    adb("shell", "input", "keyevent", "4")
-    locate("Play game")
-    screenshot("08-return-to-feed")
-    tap("Discover")
     # WebView doesn't always expose the search placeholder in the native tree.
     # Scroll the visible catalog and tap the named Prism game instead.
     for _ in range(7):
@@ -96,9 +96,13 @@ try:
 finally:
     screenshot("last-screen")
     try:
+        with open(os.path.join(OUT, "android-crash.txt"), "wb") as f:
+            f.write(adb("logcat", "-b", "crash", "-d", "-t", "60"))
+    except subprocess.SubprocessError:
+        pass
+    try:
         adb("shell", "uiautomator", "dump", "/sdcard/kiro-qa.xml")
         with open(os.path.join(OUT, "last-ui.xml"), "wb") as f:
             f.write(adb("shell", "cat", "/sdcard/kiro-qa.xml"))
     except subprocess.SubprocessError:
         pass
-

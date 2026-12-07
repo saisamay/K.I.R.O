@@ -15,7 +15,7 @@ jobs:
       - name: Verify release APK and prepare Android
         shell: bash
         run: |
-          echo 'bbb7dad7e7a4155c2172d8d8091d58e3c3779a1acee5bff295cdce48f355e21a  APK/Kiro-preview.apk' | sha256sum -c -
+          echo '30fbdcf649fa54fc8958eef1e2f4691d5938260a464b2d2c6ce9fb8d0135485b  APK/Kiro-preview.apk' | sha256sum -c -
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           export ANDROID_USER_HOME="$RUNNER_TEMP/kiro-android"
