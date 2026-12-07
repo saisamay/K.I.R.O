@@ -26,7 +26,21 @@ const message=(text,err=false)=>{const n=$('#notice');if(n){n.textContent=text;n
 const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
 function wrap(...items){const n=el('div','','wrap');n.append(...items);screen.replaceChildren(n);return n}
 function control(kind,label){const x=el(kind);x.setAttribute('aria-label',label);return x}
+const routes=new Set(['home','discover','saved','profile','mog','inbox']);
+const pageStack=[];
+const pagePositions=new Map();
 let nativeNavigation=false;
+function capturePage(){
+ const scroll=route==='home'?($('.game-feed')?.scrollTop??feedPos):screen.scrollTop;
+ return {route,scroll};
+}
+function showPage(next,position=0){
+ route=next;
+ if(next==='home')feedPos=position;
+ screen.scrollTop=0;
+ render();
+ if(next!=='home')screen.scrollTop=position;
+}
 function notifyNative(){
  if(nativeNavigation){try{window.gameHost.postMessage(JSON.stringify({type:'shell:route',route:user&&!userDialog.open?route:''}));}catch{nativeNavigation=false;document.documentElement.classList.remove('kiro-native')}}
 }
@@ -36,6 +50,18 @@ window.KiroEnableNativeNavigation=()=>{
 };
 window.KiroNavigate=next=>{
  if(['home','discover','saved','profile'].includes(next)&&!userDialog.open)go(next);
+};
+window.KiroBack=()=>{
+ if(userDialog.open)return closeGame();
+ if(!user){
+  if(authMode==='signup'){authMode='login';authForm();return true}
+  return false;
+ }
+ const previous=pageStack.pop();
+ if(!previous)return false;
+ const here=capturePage();pagePositions.set(here.route,here.scroll);
+ showPage(previous.route,previous.scroll);
+ return true;
 };
 function visibility(){
  notifyNative();
@@ -75,7 +101,7 @@ async function access(next){
  const id=new URLSearchParams(location.hash.slice(1)).get('play');
  const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
 }
-function gateReset(){ route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)userDialog.close();}
+function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
 async function refresh(){
  const uid=user.uid;const [me,mine,published]=await Promise.all([api('me'),api('my-games'),api('published')]);if(user?.uid!==uid)return;
  model={...me,mine:mine.games||[]};
@@ -84,9 +110,15 @@ async function refresh(){
 }
 function fromGame(cfg,id,name){return {id,title:gameName(cfg),genre:'Runner',icon:'✦',color:'#433588',description:'Built with Make Your Own Game',rules:cfg,creator:name,custom:true}}
 function go(next){
- if(!user)return;
- if(route==='home')feedPos=$('.game-feed')?.scrollTop||feedPos;
- route=next; screen.scrollTop=0; render();
+ if(!user||!routes.has(next))return;
+ const here=capturePage();
+ if(next===here.route){
+  showPage(next,here.scroll);return;
+ }
+ pagePositions.set(here.route,here.scroll);
+ pageStack.push(here);
+ if(pageStack.length>28)pageStack.shift();
+ showPage(next,pagePositions.get(next)||0);
 }
 document.querySelectorAll('[data-route]').forEach(x=>x.onclick=()=>go(x.dataset.route));
 $('#inbox').onclick=()=>go('inbox');
@@ -112,7 +144,7 @@ function render(){
 function ranked(){return [...games].sort((l,r)=>(d.counts[r.genre]||0)-(d.counts[l.genre]||0));}
 async function toggleSaved(id){const saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
-function tile(game){const t=b('',()=>launch(game),'tile');t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
+function tile(game){const t=b('',()=>launch(game),'tile');t.setAttribute('aria-label',game.title);t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
 function grid(list){const g=el('div','','grid');g.append(...list.map(tile));return g}
 function showFeed(){
  const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;screen.replaceChildren(root);
@@ -217,7 +249,7 @@ function choice(name,value,holder){
  const x=b(name,()=>{selected=value;render()});x.setAttribute('aria-pressed',String(selected===value));holder.append(x);
 }
 function showMog(){
- const root=wrap(b('‹ Profile',()=>go('profile')),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
+ const root=wrap(b('‹ Profile',()=>{if(!window.KiroBack())go('profile')}),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const level=auth.hosted?(model?.creator||'not_applied'):d.creator;
  if(level!=='approved'){
@@ -347,16 +379,49 @@ function prism(stage,game,launchSeq){
  }
  status.textContent='Choose a level to play for verified coins.';
 }
+let returnFocus=null, runnerTimeout=0, runnerReady=false;
+function playerError(game, text){
+ clearTimeout(runnerTimeout);
+ $('#game-state').textContent=text;
+ $('#stage').replaceChildren(b('Retry game',()=>launch(game),'brand-button'));
+ $('#game-controls').hidden=true;
+}
+function closeGame(restoreFocus=true){
+ if(!userDialog.open)return false;
+ clearTimeout(runnerTimeout);
+ userDialog.removeAttribute('open');
+ $('#shell').inert=false;
+ if(playData)sdk.emit('session:exit',{gameId:playData.id,session:seq});
+ playActive?.destroy();playActive=null;playData=null;$('#stage').replaceChildren();
+ notifyNative();
+ const trigger=returnFocus;returnFocus=null;
+ if(restoreFocus&&trigger?.isConnected)trigger.focus({preventScroll:true});
+ return true;
+}
+window.KiroCloseGame=()=>closeGame();
 function launch(g){
-  if(userDialog.open)userDialog.close();playActive?.destroy();playActive=null;playData=g;playLeft=false;seq++;sdk.init({gameId:g.id,session:seq,player:user.uid});
+  const trigger=userDialog.open?returnFocus:document.activeElement;
+  if(userDialog.open)closeGame(false);
+  returnFocus=trigger;playData=g;playLeft=false;runnerReady=false;seq++;
+  sdk.init({gameId:g.id,session:seq,player:user.uid});
   $('#playing').textContent=g.title;$('#game-state').textContent=g.description;$('#stage').replaceChildren();
   $('#game-score').textContent='';$('#pause-game').disabled=true;$('#pause-game').textContent='Pause';$('#reset-game').disabled=true;
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
+  // Android WebView can paint the native dialog backdrop without painting its top-layer contents.
+  // Use a fixed, regular document layer and manage the focus/background lock explicitly.
+  userDialog.setAttribute('open','');$('#shell').inert=true;
+  notifyNative();$('#close-game').focus({preventScroll:true});
+  try{
   if(verified)prism($('#stage'),g,seq);
   else if(g.genre==='Runner'){
     const frame=el('iframe');frame.title=g.title;
     frame.src='index.html?embed=1&namespace='+encodeURIComponent(user.uid)+(g.custom?'&preview='+encodeURIComponent(JSON.stringify(g.rules)):'&game='+encodeURIComponent(g.id));
-    $('#stage').append(frame);record(g);
+    $('#game-state').textContent='Loading game…';
+    const launchSeq=seq;
+    frame.setAttribute('data-loading','');$('#stage').append(frame);
+    runnerTimeout=setTimeout(()=>{
+      if(userDialog.open&&seq===launchSeq&&!runnerReady)playerError(g,'The game did not finish loading. Please retry.');
+    },8000);
   }else playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},
     time(value){$('#game-state').textContent='Time left: '+value+'s'},
@@ -364,20 +429,37 @@ function launch(g){
     end(result){$('#pause-game').disabled=true;$('#game-state').textContent=(result.win?'You won! ':'Round over. ')+result.detail;d.best[g.id]=Math.max(d.best[g.id]||0,result.score);
       if(result.win){if(!d.wins.includes(g.id))markComplete(g,result.score);creditDemo(g)}write();sdk.emit('session:end',{...result,gameId:g.id,session:seq});}
   });
-  userDialog.showModal();notifyNative();
+  }catch(err){
+    console.error('Kiro playback could not open',err?.name||'Error');
+    playerError(g,'Could not load this game. Please retry.');
+  }
 }
-$('#run-game').onclick=()=>{if(!playActive)return;playActive.start();record(playData);$('#run-game').disabled=true;$('#pause-game').disabled=false;$('#reset-game').disabled=false;sdk.emit('session:start',{gameId:playData.id,session:seq,score:0})};
+$('#run-game').onclick=()=>{
+ if(!playActive)return;
+ try{playActive.start();record(playData);$('#run-game').disabled=true;$('#pause-game').disabled=false;$('#reset-game').disabled=false;sdk.emit('session:start',{gameId:playData.id,session:seq,score:0})}
+ catch{playActive?.destroy();playActive=null;playerError(playData,'Could not start this game. Please retry.')}
+};
 $('#pause-game').onclick=()=>{if(!playActive)return;playLeft=playActive.pause();$('#pause-game').textContent=playLeft?'Resume':'Pause';sdk.emit(playLeft?'session:pause':'session:resume',{gameId:playData.id,session:seq})};
 window.addEventListener('message',e=>{
  const iframe=$('#stage iframe');
- if(e.origin!==location.origin||!iframe||e.source!==iframe.contentWindow||e.data?.source!=='afterglow-runner'||e.data.type!=='session:end'||!playData)return;
+ if(e.origin!==location.origin||!iframe||e.source!==iframe.contentWindow||e.data?.source!=='afterglow-runner'||!playData||!userDialog.open)return;
+ if(e.data.type==='runner:ready'){
+   runnerReady=true;clearTimeout(runnerTimeout);iframe.removeAttribute('data-loading');
+   $('#game-state').textContent='Tap Play preview, then tap the game to jump.';
+   return;
+ }
+ if(!runnerReady)return;
+ if(e.data.type==='session:start'){record(playData);return}
+ if(e.data.type!=='session:end')return;
  const n=e.data.score;if(!Number.isFinite(n)||n<0||n>100000)return;
  d.best[playData.id]=Math.max(d.best[playData.id]||0,n);
  if(n>=25){if(!d.wins.includes(playData.id))markComplete(playData,n);creditDemo(playData)}write();
 });
 $('#reset-game').onclick=()=>{const game=playData;if(!game)return;launch(game);$('#run-game').click()};
-$('#close-game').onclick=()=>userDialog.close();
-userDialog.addEventListener('close',()=>{if(userDialog.open)return;notifyNative();if(playData)sdk.emit('session:exit',{gameId:playData.id,session:seq});playActive?.destroy();playActive=null;$('#stage').replaceChildren()});
+$('#close-game').onclick=()=>closeGame();
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&userDialog.open){e.preventDefault();closeGame()}
+});
 authForm();visibility();
 auth.init().then(access).catch(e=>{$('#auth-error').textContent=e.message});
 })();

@@ -6,6 +6,6 @@ If Android refuses to update the previous preview, uninstall the old preview fir
 
 Build your own from [Android-App](../Android-App) with `./gradlew :app:assembleDebug`. Output: `Android-App/app/build/outputs/apk/debug/app-debug.apk`.
 
-Version 0.2.1 updates the Android screen layout and recovery. This APK still uses device-only accounts and is for display retesting, not Firebase authentication.
+Version 0.2.2 replaces the broken Android game window and adds Back navigation with position restoration. It still uses device-only accounts; not a connected or final submission build.
 
-SHA-256: b56f3cbdb2b55a3c28874bf4ed3c9c44a8840a441cc4bec681ae5436ab146467
+SHA-256: 30fbdcf649fa54fc8958eef1e2f4691d5938260a464b2d2c6ce9fb8d0135485b

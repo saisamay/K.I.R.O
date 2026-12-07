@@ -132,4 +132,5 @@ c.addEventListener('pointerdown',jump);
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&mode==='running'&&!e.target.closest('textarea,button,input')){e.preventDefault();jump()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause()});
 reset();renderSettings();show('ready');raf=requestAnimationFrame(loop);
+if(embedded&&g&&window.parent!==window)window.parent.postMessage({source:'afterglow-runner',type:'runner:ready'},location.origin);
 })();

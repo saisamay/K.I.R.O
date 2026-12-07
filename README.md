@@ -4,12 +4,12 @@ Kiro replaces an Instagram-style posts/reels layout with playable games. It begi
 
 [Assignment acceptance and open items](Documentation/acceptance.md) · [Android APK](APK/Kiro-preview.apk) · [Browser walkthrough](Demo/Kiro-browser-preview.mp4)
 
-This is a working preview, not a signed-off submission. The downloadable APK is an offline display retest build. It is not the Firebase-connected package and cannot provide live email sign-in. Follow the [Firebase deployment runbook](Documentation/firebase-deployment.md) to produce the connected package.
+This is a working preview, not a signed-off submission. The downloadable Kiro 0.2.2 APK is offline. It is not the Firebase-connected package and cannot provide live email sign-in. Follow the [Firebase deployment runbook](Documentation/firebase-deployment.md) to produce the connected package.
 
 ## First run
 
 1. Open the preview and choose **Create account**. The bundled APK uses a device-only demo account; use a test password.
-2. After sign-in, **Home** opens the vertical game feed. Swipe vertically, open a game, like or save it.
+2. After sign-in, **Home** opens the vertical game feed. Swipe vertically, tap **Play game**, then start the game from its player controls. On Android, Back closes the active game and restores the feed position; pressing it on a page returns to the last page in the current session.
 3. Go to **Profile → Create your first game**. Apply for creator access. In the offline preview only, approve the demo application.
 4. Pick **Solo** or **Group**, describe a runner, play it, and refine with a second prompt. For example, “make a neon runner with double jumps,” then “make obstacles faster.”
 5. Submit it. The profile gallery shows the game once a reviewer approves it. In the preview, **Approve in demo** simulates that review. In a connected Firebase deployment, only an admin can approve.
@@ -68,6 +68,8 @@ cd Android-App
 ```
 
 For optional Gemini generation, supply `GEMINI_API_KEY` and `GEMINI_MODEL` on the local development server or in the Functions runtime's secret configuration. Without a configured provider, the same engine interprets supported changes locally. MOG compiles the bounded design into standalone HTML, CSS and JavaScript that users can inspect under **Generated game files**; it does not execute arbitrary code emitted by a model.
+
+See [backend security and capacity](Documentation/security-and-capacity.md) for request limits, verified checks, and pre-deployment work.
 
 ## Game SDK and testing
 

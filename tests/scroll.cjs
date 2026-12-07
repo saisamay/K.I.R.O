@@ -5,6 +5,8 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
  const root='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ // Regression: some Android WebViews paint the native modal backdrop but not its contents.
+ await page.addInitScript(()=>{HTMLDialogElement.prototype.showModal=()=>{throw Error('Unsupported native top layer')};});
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(10000);
  const button=(name)=>page.getByRole('button',{name,exact:true});
  const click=name=>button(name).click();
@@ -22,16 +24,26 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   await page.locator('.game-feed').focus();await page.keyboard.press('ArrowDown');
   await page.waitForFunction(()=>document.querySelector('.game-feed').scrollTop>=document.querySelector('.game-feed').clientHeight*.9);
   await page.locator('.reel').nth(1).getByRole('button',{name:'Play game'}).click();
-  const f=page.frameLocator('dialog iframe');await f.getByRole('button',{name:'Play preview'}).click();
+  assert.equal(await page.locator('#shell').evaluate(x=>x.inert),true);
+  const closer=button('Close game');const closeBox=await closer.boundingBox();
+  assert.ok(closeBox&&closeBox.y>=0);
+  assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('button')?.id,{x:closeBox.x+closeBox.width/2,y:closeBox.y+closeBox.height/2}),'close-game');
+  assert.ok((await page.locator('dialog iframe').boundingBox())?.height>=340);
+  const f=page.frameLocator('dialog iframe');await f.getByRole('button',{name:'Play preview'}).tap();
   await f.getByText('Run complete',{exact:true}).waitFor({timeout:7000});
   await click('Close game');
+  assert.equal(await page.locator('#shell').evaluate(x=>x.inert),false);
+  assert.equal(await page.locator('.reel').nth(1).getByRole('button',{name:'Play game'}).evaluate(x=>document.activeElement===x),true);
   assert.ok(await page.locator('.game-feed').evaluate(x=>x.scrollTop>0));
   await page.locator('.reel').nth(1).getByRole('button',{name:'Save',exact:true}).click();
   await click('My Games');
   const savedTitle=await page.locator('.row .tile').innerText();
   assert.match(savedTitle,/Moss/);
   await page.getByRole('button',{name:/Remove Moss/}).click();await show('No games saved yet.');
-  await click('Discover');await page.getByLabel('Search games').fill('Prism');await page.getByRole('button',{name:/Prism Slide/}).waitFor();
+  await click('Discover');await page.getByLabel('Search games').fill('Prism');await page.getByRole('button',{name:/Prism Slide/}).tap();
+  await button('Start').tap();assert.equal(await button('Pause').isEnabled(),true);
+  await button('Pause').tap();assert.equal(await button('Resume').isEnabled(),true);
+  await click('Close game');await page.getByLabel('Search games').waitFor();
   await click('Profile');await show('Activity & progress');await show('Coin history');await show('Create your first game');await click('Start MOG');
   await page.getByLabel('Creator application').fill('I want to create a game with friends.');
   await click('Apply for creator access');await click('Approve in demo');

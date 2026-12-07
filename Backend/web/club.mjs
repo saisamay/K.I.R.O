@@ -1,5 +1,5 @@
-import {initializeApp} from 'firebase/app';
-import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'firebase/auth';
+import {initializeApp} from '@firebase/app';
+import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from '@firebase/auth';
 import {clientConfig,emulator} from './web-config.js';
 const auth=getAuth(initializeApp(clientConfig));
 if(emulator)connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
@@ -62,7 +62,7 @@ function studio(scope,source,approved){
 async function render(){
  if(!auth.currentUser){login();return}
  display('Loading your club…');
- const me=await api('me'), self=panel('Account'), name=field('Display name','text',36);
+ const me=await api('me',{friendNames:true}), self=panel('Account'), name=field('Display name','text',36);
  name.value=me.profile?.name||'';
  self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',()=>signOut(auth)));
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
@@ -73,10 +73,10 @@ async function render(){
  const check=[];
  for(const m of me.friends){
   const peer=m.members.find(x=>x!==me.uid), row=elem('p');connections.append(row);
-  const r=await api('search',{userId:peer});
-  row.append(elem('span',r.name||peer),elem('span',' · '+m.status+' '));
+  const peerName=m.peerName||peer;
+  row.append(elem('span',peerName),elem('span',' · '+m.status+' '));
   if(m.status==='accepted'){
-   const cb=field('Add '+(r.name||peer)+' to next group','checkbox');cb.value=peer;check.push(cb);
+   const cb=field('Add '+peerName+' to next group','checkbox');cb.value=peer;check.push(cb);
    const label=elem('label','Add to group ');label.append(cb);row.append(button('Message',()=>chat(connections,{userId:peer})),button('Meetups',()=>meetings(connections,{userId:peer})),label);
   }else if(m.to===me.uid)row.append(button('Accept',async()=>{await api('friend-decision',{id:m.id,accept:true});await render()}),button('Decline',async()=>{await api('friend-decision',{id:m.id});await render()}));
  }

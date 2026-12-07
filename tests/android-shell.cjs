@@ -32,6 +32,18 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
    const area=await screen.boundingBox(), content=await locator.boundingBox();
    assert.ok(content.height>0&&content.y>=area.y&&content.y<area.y+area.height);
   }
+  const feed=page.locator('.game-feed');
+  const mark=await feed.evaluate(x=>{x.scrollTop=x.clientHeight;return x.scrollTop});
+  assert.ok(mark>0);
+  await page.evaluate(()=>window.KiroNavigate('discover'));
+  await page.evaluate(()=>window.KiroNavigate('profile'));
+  assert.equal(await page.evaluate(()=>window.KiroBack()),true);
+  await page.getByLabel('Search games').waitFor();
+  assert.equal(await page.evaluate(()=>window.KiroBack()),true);
+  await feed.waitFor();
+  assert.equal(await feed.evaluate(x=>x.scrollTop),mark);
+  const afterNav=await page.evaluate(()=>nativeEvents.filter(x=>x.type==='shell:route').at(-1).route);
+  assert.equal(afterNav,'home');
   await page.setViewportSize({width:393,height:406});
   assert.ok((await screen.boundingBox()).height>300);
   await page.evaluate(()=>{
@@ -42,6 +54,6 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await page.evaluate(()=>window.KiroNavigate('profile'));await click('Log out');
   assert.ok(await page.getByRole('heading',{name:'Log in'}).isVisible());
   assert.deepEqual(errors,[]);
-  console.log('PASS: simulated Compose bridge displays every page, shrinks safely, and preserves login through corrupt profile recovery.');
+  console.log('PASS: simulated Compose bridge displays every page, shrinks safely, restores recent screens and feed scroll, and recovers a corrupt local profile.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

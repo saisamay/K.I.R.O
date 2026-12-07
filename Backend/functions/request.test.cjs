@@ -1,0 +1,41 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const {parsePath,parseRequest,readToken,quotaScope,quotas,RequestError,errorResponse}=require('./request.cjs');
+const req=(body,format='application/json; charset=utf-8',rawBody)=>({body,rawBody,get:key=>key==='content-type'?format:undefined});
+const reject=(f,status)=>assert.throws(f,e=>e instanceof RequestError&&e.status===status);
+test('canonical API routes and short direct function routes',()=>{
+ assert.equal(parsePath('/api/online/draft-generate'),'draft-generate');
+ assert.equal(parsePath('/draft-generate'),'draft-generate');
+ assert.equal(parsePath('/api/online'),'');
+});
+test('settings, approved group draft and a single chat scope are typed',()=>{
+ const draft={groupId:'example_group',prompt:'Make the runner faster',revision:0};
+ assert.deepEqual(parseRequest(req(draft),'draft-generate'),draft);
+ assert.deepEqual(parseRequest(req({friendNames:true}),'me'),{friendNames:true});
+ assert.deepEqual(parseRequest(req({userId:'peer',text:'Ready?'}),'chat-send'),{userId:'peer',text:'Ready?'});
+ reject(()=>parseRequest(req({text:'Ready?'}),'chat-send'),400);
+ reject(()=>parseRequest(req({userId:'peer',groupId:'group'}),'chat-list'),400);
+ reject(()=>parseRequest(req({revision:'0',prompt:'Make the runner faster'}),'draft-generate'),400);
+ reject(()=>parseRequest(req({name:'   '}),'profile'),400);
+});
+test('request format and known field limits are explicit',()=>{
+ reject(()=>parseRequest(req({name:'Player'},'text/plain'),'profile'),415);
+ reject(()=>parseRequest(req([],undefined),'me'),400);
+ reject(()=>parseRequest(req({name:'Player'},undefined,Buffer.alloc(16001)),'profile'),413);
+ reject(()=>parseRequest(req({name:'Player',extra:1}),'profile'),400);
+ reject(()=>parseRequest(req({}),'unknown'),404);
+});
+test('recognizes bounded bearer format without authenticating',()=>{
+ assert.equal(readToken('Bearer abc.def.ghi'),'abc.def.ghi');
+ assert.equal(readToken('Bearer abc.def.'),'abc.def.');
+ assert.equal(readToken('Token abc.def.ghi'),undefined);
+ assert.equal(readToken('Bearer '+ 'a'.repeat(8201)+'.def.ghi'),undefined);
+});
+test('distinguishes internal errors and cost buckets',()=>{
+ const upstream=new Error('Private details from upstream');upstream.status=404;
+ assert.deepEqual(errorResponse(upstream),{status:500,message:'Server error'});
+ assert.deepEqual(errorResponse(new RequestError('Try again',429,5)),{status:429,message:'Try again',retryAfter:5});
+ assert.equal(quotaScope('me'),'summary');assert.equal(quotaScope('draft-generate'),'studio');assert.equal(quotaScope('chat-send'),'mutate');
+ assert.ok(quotas.studio<quotas.summary&&quotas.summary<quotas.read);
+});

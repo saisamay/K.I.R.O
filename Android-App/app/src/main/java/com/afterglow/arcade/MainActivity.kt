@@ -5,10 +5,14 @@ import android.content.Intent
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebSettings
+import android.webkit.SslErrorHandler
+import android.net.http.SslError
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
+    private var backInFlight = false
     private val pageError = mutableStateOf(false)
     private val nativeTab = mutableStateOf<String?>(null)
     private val tabs = listOf(Triple("home", "⌂", "Home"), Triple("discover", "⌕", "Discover"), Triple("saved", "▱", "My Games"), Triple("profile", "◉", "Profile"))
@@ -47,6 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            BackHandler { goBack() }
             Column(Modifier.fillMaxSize().background(Color(0xFF0D0C17)).safeDrawingPadding().imePadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -60,6 +66,8 @@ class MainActivity : ComponentActivity() {
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.setGeolocationEnabled(false)
                             settings.setSupportMultipleWindows(false)
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
@@ -81,6 +89,9 @@ class MainActivity : ComponentActivity() {
                                 }
                                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                                     if (request.isForMainFrame) pageError.value = true
+                                }
+                                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                                    handler.cancel()
                                 }
                                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                                     loader.shouldInterceptRequest(request.url) ?: if (BuildConfig.CLUB_URL.isBlank())
@@ -164,10 +175,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun goBack() {
+        if (backInFlight) return
+        val web = arcade
+        if (web == null) {
+            leaveApp()
+            return
+        }
+        backInFlight = true
+        web.evaluateJavascript("(typeof window.KiroBack === 'function' && window.KiroBack())") { result ->
+            backInFlight = false
+            if (isFinishing || isDestroyed || arcade !== web) return@evaluateJavascript
+            if (result != "true") {
+                if (web.canGoBack()) web.goBack() else leaveApp()
+            }
+        }
+    }
+
+    private fun leaveApp() {
+        if (!isTaskRoot || !moveTaskToBack(false)) finish()
+    }
+
     private fun entry(intent: Intent?): String {
         val uri = intent?.data
         val id = uri?.lastPathSegment
-        return if (uri?.scheme in setOf("kiro", "afterglow") && uri?.host == "play" && id in GAME_IDS)
+        return if (uri?.scheme in setOf("kiro", "afterglow") && uri?.host == "play" && uri.pathSegments.size == 1 && id in GAME_IDS)
             (if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets" else BuildConfig.CLUB_URL) + "/scroll.html#play=$id" else
             if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets/scroll.html"
             else BuildConfig.CLUB_URL + "/scroll.html"

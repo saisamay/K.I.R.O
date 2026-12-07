@@ -35,3 +35,7 @@ Social and solo/group MOG are additions, not substitutes for the required checks
 - The phone recording showed app title and bottom navigation responding, with the central screen blank. The new build uses a fixed flex layout for the WebView content, storage recovery, and explicit error/retry states. A simulated native bridge test passed navigation at phone size and a resized viewport, but that does not verify the fix on the reported phone.
 - Firebase Auth emulator generated a reset link and the connected browser completed Prism and showed its verified reward. Live Firebase deployment awaits a signed-in account with permission to the dedicated project.
 - MOG compiles the bounded game design to three separately runnable source files, exercised in a browser and with automated isolation and gameplay checks. Browser downloads and the CLI export are supported; the Android WebView shows selectable source.
+
+## 0.2.2 follow-up
+
+Android 14 screenshots from 0.2.1 confirmed that the modal backdrop painted but the player itself did not. 0.2.2 replaces the modal top layer with a page overlay, explicit runner readiness and retry. A recent-page stack restores scroll and Android Back closes a game before returning to the previous page. Browser regressions and all 15 game outcomes were checked. See the [security/capacity review](security-and-capacity.md) for backend safeguards and deployment blockers. The APK is offline and is not a substitute for the connected Android demo.

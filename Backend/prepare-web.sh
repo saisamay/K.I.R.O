@@ -10,7 +10,7 @@ sed "s|./assets/config.js|./config.cjs|" ../AI-Game-Builder/studio.cjs > functio
 if [[ "${KIRO_EMULATOR:-0}" = 1 ]]; then
   printf '%s\n' 'export const clientConfig={apiKey:"demo-key",projectId:"demo-kiro",authDomain:"demo-kiro.firebaseapp.com",appId:"1:000000000000:web:000000000000"};export const emulator=true;' > web/web-config.js
 else
-  node --input-type=module -e 'import fs from "node:fs";const c=JSON.parse(process.env.FIREBASE_WEB_CONFIG||"{}");if(!c.apiKey||!c.projectId||!c.appId)throw Error("Set FIREBASE_WEB_CONFIG to your Firebase web app JSON.");fs.writeFileSync("web/web-config.js","export const clientConfig="+JSON.stringify(c)+"; export const emulator=false;\n");'
+  node web/public-config.cjs
 fi
 cd web
 "${ESBUILD_BIN:-./node_modules/.bin/esbuild}" club.mjs --bundle --format=esm --outfile=../public/club.js

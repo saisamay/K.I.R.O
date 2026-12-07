@@ -1,5 +1,5 @@
-import {initializeApp} from 'firebase/app';
-import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,sendPasswordResetEmail,signInWithEmailAndPassword,signOut,updateProfile} from 'firebase/auth';
+import {initializeApp} from '@firebase/app';
+import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,sendPasswordResetEmail,signInWithEmailAndPassword,signOut,updateProfile} from '@firebase/auth';
 import {clientConfig,emulator} from './web-config.js';
 const auth=getAuth(initializeApp(clientConfig));
 if(emulator)connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});

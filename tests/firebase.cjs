@@ -4,7 +4,9 @@ const functionsRequire=require('node:module').createRequire(require('node:path')
 const apps=functionsRequire('firebase-admin/app');
 const adminAuth=functionsRequire('firebase-admin/auth');
 process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099';
-const admin=adminAuth.getAuth(apps.initializeApp({projectId:'demo-kiro'}));
+const app=apps.initializeApp({projectId:'demo-kiro'});
+const admin=adminAuth.getAuth(app);
+const db=functionsRequire('firebase-admin/firestore').getFirestore(app);
 const root=process.env.KIRO_FIREBASE_ROOT||'http://127.0.0.1:5000';
 const {neighbors}=require('../Backend/functions/verify.cjs');
 const pw='TestOnly-'+randomUUID();
@@ -15,7 +17,9 @@ async function register(label){const email=label+'-'+randomUUID()+'@example.test
 async function call(user,route,body={},expected=200){
  const headers={'content-type':'application/json'};if(user)headers.authorization='Bearer '+user.idToken;
  const r=await fetch(root+'/api/online/'+route,{method:'POST',headers,body:JSON.stringify(body)});const txt=await r.text();
- assert.equal(r.status,expected,route+': '+txt);return JSON.parse(txt)
+ assert.equal(r.status,expected,route+': '+txt);
+ if(expected===429)assert.ok(Number(r.headers.get('retry-after'))>0);
+ return JSON.parse(txt)
 }
 function solve(initial){
  const goal='1,2,3,4,5,6,7,8,0', start=initial.join(','), prev=new Map([[start,null]]), queue=[initial];
@@ -32,6 +36,10 @@ function solve(initial){
  const request=(await call(bob,'me')).friends[0];
  await call(alice,'friend-decision',{id:request.id,accept:true},404);
  await call(bob,'friend-decision',{id:request.id,accept:true});
+ const nameResult=await call(bob,'me',{friendNames:true});
+ assert.equal(nameResult.friends[0].peerName,'Alice Arcade');
+ assert.deepEqual((await call(outsider,'me',{friendNames:true})).friends,[]);
+
  await call(alice,'chat-send',{userId:bob.localId,text:'Try my runner.'});
  assert.equal((await call(bob,'chat-list',{userId:alice.localId})).messages[0].text,'Try my runner.');
  const group=await call(alice,'group-create',{title:'Arcade Club',members:[bob.localId]});
@@ -83,5 +91,10 @@ function solve(initial){
  const replay=await call(bob,'puzzle-start',{level:3});
  assert.equal((await call(bob,'puzzle-claim',{level:3,session:replay.session,moves:solve(replay.tiles)})).reward,0);
  assert.equal((await call(bob,'me')).profile.coins,25);
- console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and saved-game isolation and three replay-safe verified reward levels.');
+ const remainder=60000-Date.now()%60000;
+ if(remainder<1000)await new Promise(resolve=>setTimeout(resolve,remainder+25));
+ await db.collection('requestBudgets').doc(outsider.localId+'_mutate').set({bucket:Math.floor(Date.now()/60000),used:50});
+ await call(outsider,'profile',{name:'Outsider'},429);
+ assert.equal((await call(outsider,'me')).profile,null);
+ console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and saved-game isolation and three replay-safe verified reward levels, batched peer names, and quota enforcement.');
 })().catch(e=>{console.error(e);process.exitCode=1});

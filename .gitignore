@@ -19,3 +19,14 @@ firestore-debug.log
 kiro-build.log
 
 .kotlin/
+
+__pycache__/
+
+# Never commit Firebase emulator secrets, local env overrides or Admin keys.
+.env.*
+!.env.example
+.secret.local
+*-firebase-adminsdk-*.json
+*service-account*.json
+*serviceAccount*.json
+googleApplicationCredentials.json

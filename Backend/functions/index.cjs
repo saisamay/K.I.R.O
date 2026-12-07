@@ -7,11 +7,11 @@ const {puzzle,verify}=require('./verify.cjs');
 const {patchConfig}=require('./config.cjs');
 const {makeDraft}=require('./studio.cjs');
 const crypto=require('node:crypto');
+const {RequestError,errorResponse,deny,parsePath,parseRequest,readToken,requiresAdmin,quotaScope,quotas}=require('./request.cjs');
 initializeApp();
 const db=getFirestore(), root=(n,id)=>db.collection(n).doc(id), now=()=>Date.now();
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
-const deny=(message,status=400)=>{const error=new Error(message);error.status=status;throw error};
 const id=(x)=>idOK(x)?x:deny('Invalid id');
 const d=async ref=>(await ref.get()).data();
 const key=(x,y)=>crypto.createHash('sha256').update([x,y].sort().join(':')).digest('hex').slice(0,40);
@@ -25,30 +25,69 @@ const prismLevels=Object.freeze({
 });
 const prismLevel=x=>Object.hasOwn(prismLevels,x??1)?prismLevels[x??1]:deny('Choose Prism level 1–3');
 const result=(doc)=>({id:doc.id,...doc.data()});
-exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
+function project(doc,keys){
+ const row=doc.data();
+ return {id:doc.id,...Object.fromEntries(keys.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))};
+}
+function workspace(row,personal=false){
+ if(!row)return null;
+ const revision=Number.isSafeInteger(row.revision)?row.revision:0;
+ const config=row.config?patchConfig(null,row.config):undefined;
+ return personal?{name:row.name,coins:row.coins,revision,config}:{title:row.title,revision,config};
+}
+let catalog, catalogUntil=0, catalogFetch;
+async function getPublicCatalog(){
+ if(catalog&&now()<catalogUntil)return catalog;
+ if(!catalogFetch)catalogFetch=(async()=>{
+  const list=await db.collection('publishedGames').orderBy('published','desc').limit(25).get();
+  catalog={games:list.docs.map(doc=>({id:doc.id,config:patchConfig(null,doc.data().config)}))};
+  catalogUntil=now()+30000;
+  return catalog;
+ })().finally(()=>{catalogFetch=undefined});
+ return catalogFetch;
+}
+async function enforceQuota(uid,path){
+ const type=quotaScope(path), ref=root('requestBudgets',uid+'_'+type), time=now(), bucket=Math.floor(time/60000);
+ await db.runTransaction(async t=>{
+  const prior=(await t.get(ref)).data();const used=prior?.bucket===bucket?prior.used:0;
+  if(used>=quotas[type])throw new RequestError('Too many requests. Try again shortly.',429,Math.max(1,Math.ceil(((bucket+1)*60000-time)/1000)));
+  t.set(ref,{bucket,used:used+1,expireAt:new Date(time+86400000)});
+ });
+}
+exports.api=onRequest({maxInstances:4,concurrency:20,timeoutSeconds:30,region:'us-central1'},async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
-  const path=req.path.split('/').filter(Boolean).at(-1)||'';
-  if(path==='public-catalog'&&req.method==='GET'){
-   const list=await db.collection('publishedGames').orderBy('published','desc').limit(25).get();
-   return res.json({games:list.docs.map(doc=>({id:doc.id,config:patchConfig(null,doc.data().config)}))});
+  const path=parsePath(req.path);
+  if(path==='public-catalog'){
+   if(req.method!=='GET'){res.set('Allow','GET');deny('Use GET',405);}
+   const catalog=await getPublicCatalog();
+   res.set('Cache-Control','public, max-age=30, s-maxage=30');
+   return res.json(catalog);
   }
-  if(req.method!=='POST')deny('Use POST',405);
-  if(req.rawBody?.length>16000)deny('Request too large',413);
-  const token=(req.get('authorization')||'').match(/^Bearer ([^ ]+)$/)?.[1];
-  if(!token)deny('Sign in first',401);
-  let auth;try{auth=await getAuth().verifyIdToken(token)}catch{deny('Invalid sign-in',401)}
-  const uid=id(auth.uid), mine=root('users',uid), b=req.body||{};
+  if(req.method!=='POST'){res.set('Allow','POST');deny('Use POST',405);}
+  const token=readToken(req.get('authorization'));
+  if(!token){res.set('WWW-Authenticate','Bearer');deny('Sign in first',401);}
+  const b=parseRequest(req,path), adminOnly=requiresAdmin(path);
+  let auth;try{auth=await getAuth().verifyIdToken(token,adminOnly)}catch{res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401)}
+  if(adminOnly&&auth.admin!==true)deny('Admin only',403);
+  const uid=id(auth.uid), mine=root('users',uid);
+  await enforceQuota(uid,path);
   let r={ok:true};
   if(path==='me'){
-   const profile=await d(mine);
-   const pending=await db.collection('friendships').where('members','array-contains',uid).limit(75).get();
-   const groups=await db.collection('groups').where('members','array-contains',uid).limit(40).get();
-   const applications=await db.collection('creatorApplications').doc(uid).get();
-   const saved=await mine.collection('saved').orderBy('time','desc').limit(200).get();
-   const ledger=await mine.collection('ledger').orderBy('time','desc').limit(25).get();
-   r={uid,profile:profile||null,admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
-      saved:saved.docs.map(x=>x.id),friends:pending.docs.map(result),groups:groups.docs.map(result),ledger:ledger.docs.map(result)};
+   const [profile,pending,groups,applications,saved,ledger]=await Promise.all([
+    d(mine),db.collection('friendships').where('members','array-contains',uid).limit(75).get(),
+    db.collection('groups').where('members','array-contains',uid).limit(40).get(),db.collection('creatorApplications').doc(uid).get(),
+    mine.collection('saved').orderBy('time','desc').limit(200).get(),mine.collection('ledger').orderBy('time','desc').limit(25).get()
+   ]);
+   const connections=pending.docs.map(x=>project(x,['members','status','to']));
+   if(b.friendNames===true){
+    const peers=[...new Set(connections.map(x=>x.members.find(y=>y!==uid)).filter(idOK))];
+    const names=new Map(peers.length?(await db.getAll(...peers.map(x=>root('users',x)),{fieldMask:['name']})).map(x=>[x.id,x.data()?.name]):[]);
+    for(const connection of connections)connection.peerName=names.get(connection.members.find(x=>x!==uid))||null;
+   }
+   r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
+      saved:saved.docs.map(x=>x.id),friends:connections,
+      groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
   }else if(path==='profile'){
    const name=clean(b.name,36);if(name.length<2)deny('Use a display name with at least two characters');
    await mine.set({name,updated:now()},{merge:true});
@@ -90,14 +129,14 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
       if(now()-previous<700)deny('Wait before sending again',429);
       t.set(stamp,{last:now()});t.create(message,{sender:uid,text,time:now()});
     });
-   }else r={messages:(await messages.orderBy('time','desc').limit(40).get()).docs.map(result).reverse()};
+   }else r={messages:(await messages.orderBy('time','desc').limit(40).get()).docs.map(x=>project(x,['sender','text','time'])).reverse()};
   }else if(path==='meeting-list'||path==='meeting-create'||path==='meeting-rsvp'){
    const ref=b.groupId?(await group(b.groupId,uid))[0]:root('friendships',key(uid,id(b.userId)));
    if(!b.groupId&&!await friends(uid,b.userId))deny('Friends only',403);
    const meetings=ref.collection('meetings');
    if(path==='meeting-list'){
     const resultSet=await meetings.where('when','>=',now()).orderBy('when').limit(20).get();
-    r={meetings:resultSet.docs.map(result)};
+    r={meetings:resultSet.docs.map(x=>project(x,['title','when','attending']))};
    }else if(path==='meeting-create'){
     const title=clean(b.title,60), when=b.when;
     if(!title||!Number.isSafeInteger(when)||when<now()+60000||when>now()+90*86400000)deny('Enter a title and a time 1 minute to 90 days away');
@@ -120,7 +159,7 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
    const authors=[uid,...links.docs.map(x=>x.data()).filter(x=>x.status==='accepted').map(x=>x.members.find(y=>y!==uid))];
    const date=Math.floor(now()/86400000);
    const rows=await db.getAll(...authors.slice(0,25).flatMap(x=>[root('stories',x+'_'+date),root('stories',x+'_'+(date-1))]));
-   r={stories:rows.filter(x=>x.exists&&x.data().expires>now()).map(result).sort((a,b)=>b.time-a.time)};
+   r={stories:rows.filter(x=>x.exists&&x.data().expires>now()).map(x=>project(x,['text','gameId','time','expires'])).sort((a,b)=>b.time-a.time)};
   }else if(path==='apply-creator'){
    const note=clean(b.note,400);if(!note)deny('Tell us what you want to make');
    const ref=root('creatorApplications',uid);
@@ -131,7 +170,7 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
    if(auth.admin!==true)deny('Admin only',403);
    const apps=await db.collection('creatorApplications').where('status','==','pending').limit(50).get();
    const drafts=await db.collection('drafts').where('status','in',['Submitted','Under Review']).limit(50).get();
-   r={applications:apps.docs.map(result),drafts:drafts.docs.map(result)};
+   r={applications:apps.docs.map(x=>project(x,['uid','note','status','time'])),drafts:drafts.docs.map(x=>project(x,['revision','status','config','time']))};
   }else if(path==='admin-creator'){
    if(auth.admin!==true)deny('Admin only',403);
    const ref=root('creatorApplications',id(b.userId));
@@ -145,7 +184,7 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
    });
    const [ref]=b.groupId?await group(b.groupId,uid):[mine];
    const prior=await d(ref);const revision=prior?.revision||0;
-   if(revision!==Number(b.revision||0))deny('Draft changed. Reload before editing.',409);
+   if(revision!==(b.revision??0))deny('Draft changed. Reload before editing.',409);
    const generated=await makeDraft({prompt,current:prior?.config});
    if(!generated.recognized){r={...generated,revision};return res.json(r)}
    await db.runTransaction(async t=>{const state=(await t.get(ref)).data();if((state?.revision||0)!==revision)deny('Draft changed',409);
@@ -195,5 +234,10 @@ exports.api=onRequest({maxInstances:4,region:'us-central1'},async(req,res)=>{
    });
   }else deny('Not found',404);
   res.json(r);
- }catch(e){if(!e.status)console.error(e.message);res.status(e.status||500).json({error:e.status?e.message:'Server error'})}
+ }catch(e){
+  const {status,message,retryAfter}=errorResponse(e);
+  if(status>=500)console.error('Kiro API operation failed',{route:parsePath(req.path),status});
+  if(status===429)res.set('Retry-After',String(retryAfter||2));
+  res.status(status).json({error:message});
+ }
 });

@@ -1,0 +1,48 @@
+'use strict';
+const MAX_BODY=16000;
+class RequestError extends Error {
+ constructor(message,status=400,retryAfter){super(message);this.status=status;this.retryAfter=retryAfter;}
+}
+function deny(message,status){throw new RequestError(message,status);}
+const uid=x=>typeof x==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(x);
+const txt=max=>x=>typeof x==='string'&&x.length<=max&&Boolean(x.trim());
+const bool=x=>typeof x==='boolean';
+const int=x=>Number.isSafeInteger(x)&&x>=0;
+const level=x=>Number.isSafeInteger(x)&&x>=1&&x<=3;
+const scope={userId:uid,groupId:uid};
+const routes=Object.freeze(Object.assign(Object.create(null),{
+ me:{friendNames:bool}, profile:{name:txt(36)}, 'saved-set':{gameId:uid,saved:bool}, search:{userId:uid}, 'friend-request':{userId:uid}, 'friend-decision':{id:uid,accept:bool},
+ 'group-create':{title:txt(45),members:x=>Array.isArray(x)&&x.length<=4&&x.every(uid)}, 'chat-send':{...scope,text:txt(500)}, 'chat-list':scope,
+ 'meeting-list':scope,'meeting-create':{...scope,title:txt(60),when:int}, 'meeting-rsvp':{...scope,id:uid,attend:bool}, 'story-post':{text:txt(150),gameId:uid},stories:{},
+ 'apply-creator':{note:txt(400)},'admin-list':{},'admin-creator':{userId:uid,approve:bool}, 'draft-generate':{groupId:uid,prompt:txt(400),revision:int},'draft-submit':{groupId:uid},
+ 'draft-review':{id:uid,status:x=>['Under Review','Approved','Rejected'].includes(x)},'my-games':{},published:{},'puzzle-start':{level},
+ 'puzzle-claim':{level,session:x=>typeof x==='string'&&/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(x),moves:x=>Array.isArray(x)&&x.length>0&&x.length<=200&&x.every(Number.isSafeInteger)}
+}));
+const optional=new Set(['groupId','level','revision','accept','approve','members','friendNames']);
+const adminRoutes=new Set(['admin-list','admin-creator','draft-review']);
+function requiresAdmin(path){return adminRoutes.has(path);}
+function parsePath(value){return typeof value==='string'&&value.match(/^\/(?:api\/online\/)?([a-z-]{1,44})\/?$/)?.[1]||'';}
+function parseRequest(req,path){
+ if(!Object.hasOwn(routes,path))deny('Not found',404);
+ if(req.rawBody?.length>MAX_BODY)deny('Request too large',413);
+ if(!/^application\/json(?:\s*;|\s*$)/i.test(req.get('content-type')||''))deny('Send application/json',415);
+ const body=req.body;
+ if(!body||Object.getPrototypeOf(body)!==Object.prototype)deny('Send an object');
+ if(!req.rawBody&&Buffer.byteLength(JSON.stringify(body))>MAX_BODY)deny('Request too large',413);
+ const fields=routes[path];
+ for(const key of Object.keys(body))if(!Object.hasOwn(fields,key)||!fields[key](body[key]))deny('Invalid request fields');
+ const isConversation=Object.hasOwn(fields,'groupId')&&Object.hasOwn(fields,'userId');
+ if(isConversation&&(Number(Object.hasOwn(body,'groupId'))+Number(Object.hasOwn(body,'userId'))!==1))deny('Choose one conversation');
+ for(const key of Object.keys(fields))if(!optional.has(key)&&!(isConversation&&key==='userId')&&!Object.hasOwn(body,key))deny('Missing request fields');
+ return body;
+}
+function readToken(header){return typeof header==='string'&&header.length<=8200?header.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i)?.[1]:undefined;}
+const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12});
+const heavy=new Set(['my-games','published','search','chat-list','meeting-list']);
+const summary=new Set(['me','stories','admin-list']);
+function quotaScope(path){return path==='draft-generate'?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
+function errorResponse(err){
+ if(!(err instanceof RequestError))return {status:500,message:'Server error'};
+ return {status:err.status,message:err.message,retryAfter:err.retryAfter};
+}
+module.exports={deny,RequestError,errorResponse,parsePath,parseRequest,readToken,requiresAdmin,quotaScope,quotas};
