@@ -14,9 +14,9 @@ def screenshot(name):
     with open(os.path.join(OUT, name + ".png"), "wb") as f:
         f.write(adb("exec-out", "screencap", "-p"))
 
-def locate(*names):
+def locate(*names, tries=14):
     targets = {name.lower().strip() for name in names}
-    for _ in range(14):
+    for _ in range(tries):
         try:
             adb("shell", "uiautomator", "dump", "/sdcard/kiro-qa.xml")
             for item in ET.fromstring(adb("shell", "cat", "/sdcard/kiro-qa.xml")).iter("node"):
@@ -59,12 +59,46 @@ try:
     tap("Profile")
     locate("Create your first game")
     screenshot("05-profile")
+    adb("shell", "input", "keyevent", "4")
+    locate("No games saved yet.")
+    adb("shell", "input", "keyevent", "4")
+    locate("Recommended for you", "Most played on this device")
+    screenshot("05b-android-back-to-discover")
     tap("Home")
     tap("Play game")
     locate("Close game")
-    screenshot("06-game")
-    tap("Close game")
+    locate("Play preview")
+    screenshot("06-runner-ready")
+    tap("Play preview")
+    locate("Run complete", "Run again")
+    screenshot("07-runner-finished")
+    adb("shell", "input", "keyevent", "4")
     locate("Play game")
-    print("PASS: release APK installed; Android sign-up, Home, Discover, My Games, Profile, Play and return rendered.")
+    screenshot("08-return-to-feed")
+    tap("Discover")
+    # WebView doesn't always expose the search placeholder in the native tree.
+    # Scroll the visible catalog and tap the named Prism game instead.
+    for _ in range(7):
+        try:
+            x,y=locate("Prism Slide", "▣ Prism Slide", "▣Prism Slide", tries=1)
+            adb("shell", "input", "tap", str(x), str(y))
+            break
+        except AssertionError:
+            adb("shell", "input", "swipe", "530", "1830", "530", "620", "400")
+    else:
+        raise AssertionError("Prism game tile did not render in Discover")
+    tap("Start")
+    locate("Pause")
+    screenshot("09-puzzle-playing")
+    tap("Close game")
+    locate("Recommended for you", "Most played on this device", "All games")
+    print("PASS: Android preview signup, Home/Discover/Saved/Profile; embedded runner reached an end state; inline puzzle started; Android Back restored recent screens and closed the runner; both games returned safely.")
 finally:
     screenshot("last-screen")
+    try:
+        adb("shell", "uiautomator", "dump", "/sdcard/kiro-qa.xml")
+        with open(os.path.join(OUT, "last-ui.xml"), "wb") as f:
+            f.write(adb("shell", "cat", "/sdcard/kiro-qa.xml"))
+    except subprocess.SubprocessError:
+        pass
+
