@@ -1,3 +1,3 @@
 # Android runtime smoke
 
-This QA branch checks the published Kiro 0.2.1 debug APK on a hardware-accelerated Android 14 emulator. It uses only a synthetic offline test account. Screenshots are saved by the workflow to distinguish working tabs from rendered WebView content. Firebase deployment and sign-in are not covered by this smoke test.
+This QA branch checks the published Kiro 0.2.2 offline APK on a hardware-accelerated Android 14 emulator. It uses a synthetic offline test account and checks that the player renders, starts and closes; Android Back restores the recent pages. Firebase is not tested by this run.
