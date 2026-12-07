@@ -1,6 +1,6 @@
 # Kiro backend: security and capacity
 
-**Deployment:** No live Kiro Firebase Hosting, Functions, or Firestore deployment is verified. The signed 0.2.2 APK is an offline preview and does not use a live Firebase project. Firebase Authentication, Firestore rules and workflows are exercised with the local emulators. The separate Firebase development project, authorized deployment access, Firestore configuration, and user-approved billing for Functions are still required. See [deployment](firebase-deployment.md).
+**Deployment:** The Kiro development project has a private default Firestore database in Mumbai (asia-south1) and Email/Password enabled. Firebase Hosting and Cloud Functions are not deployed. The signed 0.2.2 APK is an offline preview and does not use a live Firebase project. Firebase Authentication, Firestore rules and workflows are exercised with the local emulators. Full deployment still needs authorized CLI access and user-approved billing for Functions; neither is implied by console access or database provisioning. See [deployment](firebase-deployment.md).
 
 ## Request and data controls
 
@@ -15,7 +15,7 @@
 
 ## Capacity and abuse handling
 
-- Functions: maximum 4 instances, up to 20 concurrent requests per instance, 30-second request timeout. The nominal cap of 80 simultaneous handlers is not a throughput result. It constrains cost/concurrency but can cause queueing and shedding under load.
+- Functions: Mumbai (asia-south1), colocated with Firestore; maximum 4 instances, up to 20 concurrent requests per instance, 30-second request timeout. The nominal cap of 80 simultaneous handlers is not a throughput result. It constrains cost/concurrency but can cause queueing and shedding under load.
 - Private requests: Firestore-backed budgets are shared by instances and separated per authenticated account: 90 reads, 20 account summaries, 50 mutations, and 12 draft requests per minute. A rejected call returns HTTP 429 with Retry-After. This adds a counter transaction per accepted request and cannot stop traffic before token verification or protect against coordinated account creation.
 - Reads: Query limits cap each response. The public catalog is coalesced and cached for 30 seconds. Club resolves friend display names with a batched read instead of a per-friend request loop.
 - Before external rollout: verify monitoring for latency, 429s, 5xx, Firestore reads/writes and quota activity; configure budget alerts and request-budget document TTL; run a staged load test in the dedicated project and tune from evidence. App Check or front-door abuse protection must be configured and tested with the connected clients before enforcement. Current settings are not a denial-of-service guarantee.

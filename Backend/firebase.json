@@ -18,7 +18,7 @@
         "source": "/api/online/**",
         "function": {
           "functionId": "api",
-          "region": "us-central1"
+          "region": "asia-south1"
         }
       },
       {

@@ -54,7 +54,7 @@ async function enforceQuota(uid,path){
   t.set(ref,{bucket,used:used+1,expireAt:new Date(time+86400000)});
  });
 }
-exports.api=onRequest({maxInstances:4,concurrency:20,timeoutSeconds:30,region:'us-central1'},async(req,res)=>{
+exports.api=onRequest({maxInstances:4,concurrency:20,timeoutSeconds:30,region:'asia-south1'},async(req,res)=>{
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   const path=parsePath(req.path);
