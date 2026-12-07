@@ -13,7 +13,20 @@ const pw='TestOnly-'+randomUUID();
 async function identity(method,email){const url='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:'+method+'?key=demo-key';
  const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:pw,returnSecureToken:true})});
  const b=await r.json();if(!r.ok)throw Error(JSON.stringify(b));return b}
-async function register(label){const email=label+'-'+randomUUID()+'@example.test';return {email,...await identity('signUp',email)}}
+async function registerUnverified(label){const email=label+'-'+randomUUID()+'@example.test';return {email,...await identity('signUp',email)}}
+async function verifyAccount(account){
+ const root='http://127.0.0.1:9099';
+ const origin=root+'/identitytoolkit.googleapis.com/v1/accounts:';
+ const send=await fetch(origin+'sendOobCode?key=demo-key',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestType:'VERIFY_EMAIL',idToken:account.idToken})});
+ assert.equal(send.status,200,'Verification email request');
+ const r=await fetch(root+'/emulator/v1/projects/demo-kiro/oobCodes');
+ const code=(await r.json()).oobCodes.find(x=>x.email===account.email&&x.requestType==='VERIFY_EMAIL');
+ assert.ok(code?.oobCode,'Emulator did not create an email verification link');
+ const apply=await fetch(origin+'update?key=demo-key',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({oobCode:code.oobCode})});
+ assert.equal(apply.status,200,'Verification link failed');
+ return {email:account.email,...await identity('signInWithPassword',account.email)};
+}
+async function register(label){return verifyAccount(await registerUnverified(label))}
 async function call(user,route,body={},expected=200){
  const headers={'content-type':'application/json'};if(user)headers.authorization='Bearer '+user.idToken;
  const r=await fetch(root+'/api/online/'+route,{method:'POST',headers,body:JSON.stringify(body)});const txt=await r.text();
@@ -30,6 +43,16 @@ function solve(initial){
  }throw Error('Invalid puzzle');
 }
 (async()=>{
+ const pendingVerification=await registerUnverified('unverified');
+ const denied=(await call(pendingVerification,'me',{},403)).error;
+ assert.match(denied,/verify your email/i);
+ await call(pendingVerification,'profile',{name:'Not allowed'},403);
+ await call(pendingVerification,'saved-set',{gameId:'slide',saved:true},403);
+ const verified=await verifyAccount(pendingVerification);
+ assert.equal(verified.localId,pendingVerification.localId);
+ await call(pendingVerification,'profile',{name:'Stale token'},403);
+ await call(verified,'profile',{name:'Verified test'});
+ assert.equal((await call(verified,'me')).profile.name,'Verified test');
  const alice=await register('alice'), bob=await register('bob'), outsider=await register('outsider');
  await call(null,'me',{},401);await call(alice,'profile',{name:'Alice Arcade'});await call(bob,'profile',{name:'Bob Builder'});
  await call(alice,'friend-request',{userId:bob.localId});

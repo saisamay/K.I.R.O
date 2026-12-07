@@ -1,11 +1,13 @@
 import {initializeApp} from '@firebase/app';
-import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,sendPasswordResetEmail,signInWithEmailAndPassword,signOut,updateProfile} from '@firebase/auth';
+import {connectAuthEmulator,createUserWithEmailAndPassword,getAuth,onAuthStateChanged,reload,sendEmailVerification,sendPasswordResetEmail,signInWithEmailAndPassword,signOut,updateProfile} from '@firebase/auth';
 import {clientConfig,emulator} from './web-config.js';
 const auth=getAuth(initializeApp(clientConfig));
 if(emulator)connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
-const pack=x=>x?{uid:x.uid,email:x.email,name:x.displayName}:null;
+const pack=x=>x?{uid:x.uid,email:x.email,name:x.displayName,verified:x.emailVerified===true}:null;
 async function api(path,body={}){
- const token=await auth.currentUser?.getIdToken();if(!token)throw Error('Sign in first.');
+ const current=auth.currentUser;if(!current)throw Error('Sign in first.');
+ if(!current.emailVerified)throw Error('Verify your email before using Kiro.');
+ const token=await current.getIdToken();
  const r=await fetch('/api/online/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
  const result=await r.json();if(!r.ok)throw Error(result.error||'Try again.');return result;
 }
@@ -15,10 +17,22 @@ export const cloudAuth={
   if(mode==='signup'){
    if(!name||name.length<2)throw Error('Enter a display name.');
    const {user}=await createUserWithEmailAndPassword(auth,email,password);
-   await updateProfile(user,{displayName:name});await api('profile',{name});
-   return pack(user);
+   await updateProfile(user,{displayName:name});
+   try{await sendEmailVerification(user);return {...pack(user),verificationSent:true}}
+   catch{return {...pack(user),verificationSent:false}}
   }
   return pack((await signInWithEmailAndPassword(auth,email,password)).user);
+ },
+ async checkVerification(){
+  const current=auth.currentUser;if(!current)return null;
+  await reload(current);
+  if(auth.currentUser?.uid!==current.uid)return null;
+  if(current.emailVerified)await current.getIdToken(true);
+  return pack(current);
+ },
+ async resendVerification(){
+  const current=auth.currentUser;if(!current)throw Error('Sign in first.');
+  await sendEmailVerification(current);
  },
  async reset(email){
   try{await sendPasswordResetEmail(auth,email.trim())}

@@ -69,6 +69,7 @@ exports.api=onRequest({maxInstances:4,concurrency:20,timeoutSeconds:30,region:'a
   if(!token){res.set('WWW-Authenticate','Bearer');deny('Sign in first',401);}
   const b=parseRequest(req,path), adminOnly=requiresAdmin(path);
   let auth;try{auth=await getAuth().verifyIdToken(token,adminOnly)}catch{res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401)}
+  if(auth.email_verified!==true)deny('Verify your email before using Kiro.',403);
   if(adminOnly&&auth.admin!==true)deny('Admin only',403);
   const uid=id(auth.uid), mine=root('users',uid);
   await enforceQuota(uid,path);

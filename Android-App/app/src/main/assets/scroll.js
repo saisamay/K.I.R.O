@@ -2,7 +2,7 @@
 (()=>{
 const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
 const built=window.ARC_GAMES;
-let games=[...built], user=null, d=null, route='home', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
+let games=[...built], user=null, verificationPane=null, d=null, route='home', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
 const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x};
 const b=(text,fn,cls)=>{const x=el('button',text,cls);x.type='button';x.onclick=async()=>{try{await fn()}catch(e){message(e.message,true)}};return x};
 const a=(text,url)=>{const x=el('a',text,'link');x.href=url;return x};
@@ -90,12 +90,44 @@ $('#auth-form').onsubmit=async e=>{
  catch(err){ const s=err.code||'';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
  finally{$('#auth-submit').disabled=false}
 };
+function clearVerificationPane(){
+ if(!verificationPane)return;
+ verificationPane.remove();verificationPane=null;$('#auth-form').hidden=false;$('#login').setAttribute('aria-labelledby','login-title');
+}
+function verifyEmailPane(account){
+ const login=$('#login'), form=$('#auth-form');
+ login.hidden=false;$('#shell').hidden=true;form.hidden=true;
+ // Explicit display override as the login form has its own CSS layout.
+ form.style.display='none';
+ verificationPane=el('div','','verification-pane');login.setAttribute('aria-labelledby','verify-title');
+ const title=el('h1','Verify your email');title.id='verify-title';
+ const info=el('p',account.verificationSent===false?'Email could not be sent. Try resending.':'Open the verification email, then return here.');
+ info.setAttribute('role','status');
+ const run=(label,fn)=>{
+  const btn=el('button',label);btn.type='button';btn.onclick=async()=>{
+   btn.disabled=true;try{await fn()}catch(e){info.textContent=e?.code==='auth/too-many-requests'?'Too many requests. Wait before trying again.':'Could not complete that step. Try again.'}
+   finally{btn.disabled=false}
+  };return btn;
+ };
+ verificationPane.append(title,el('p',account.email),info,
+  run('I verified my email',async()=>{
+   const next=await auth.checkVerification();
+   if(!next||next.verified){await access(next);return}
+   info.textContent='This address is not verified yet. Open the link in your inbox first.';
+  }),
+  run('Resend verification email',async()=>{await auth.resendVerification();info.textContent='Verification email sent. Check your inbox or spam folder.'}),
+  run('Sign out',async()=>{await auth.close();await access(null)}));
+ login.append(verificationPane);
+}
 async function access(next){
- user=next;model=null;pending=null;gateReset();screen.replaceChildren();
+ clearVerificationPane();$('#auth-form').style.removeProperty('display');
+ user=null;model=null;pending=null;gateReset();screen.replaceChildren();notifyNative();
+ if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
+ user=next;
  if(!user){visibility();authMode='login';authForm();return}
  d=restore();status();
  let syncFailed=false;
- if(auth.hosted){try{await refresh()}catch{syncFailed=true}}
+ if(auth.hosted){try{await refresh();if(user?.uid===next.uid&&!model?.profile?.name&&next.name){await api('profile',{name:next.name});await refresh()}}catch{syncFailed=true}}
  visibility();go('home');
  if(syncFailed)status('Signed in, but Kiro could not load the backend. Check your connection and reload to sync online data.');
  const id=new URLSearchParams(location.hash.slice(1)).get('play');

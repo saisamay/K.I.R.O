@@ -1,3 +1,4 @@
+const {verifyFromTestInbox}=require('./firebase-email-browser-helper.cjs');
 const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
@@ -9,6 +10,9 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   await click('Create account');
   await p.getByLabel('Display name').fill('Prism Pilot');await p.getByLabel('Email',{exact:true}).fill(email);await p.getByLabel('Password',{exact:true}).fill('TestReach12345');
   await click('Sign up');
+  await p.getByRole('heading',{name:'Verify your email'}).waitFor();
+  await verifyFromTestInbox(email);
+  await click('I verified my email');
   await click('Discover');await p.getByLabel('Search games').fill('prism');await p.getByRole('button',{name:/Prism Slide/}).click();
   await click('Level 1');
   const cells=p.locator('.cells button');await cells.first().waitFor();
