@@ -92,32 +92,19 @@ $('#auth-form').onsubmit=async e=>{
 };
 function clearVerificationPane(){
  if(!verificationPane)return;
- verificationPane.remove();verificationPane=null;$('#auth-form').hidden=false;$('#login').setAttribute('aria-labelledby','login-title');
+ verificationPane.dispose();verificationPane.element.remove();verificationPane=null;
+ $('#auth-form').hidden=false;$('#login').setAttribute('aria-labelledby','login-title');
 }
 function verifyEmailPane(account){
  const login=$('#login'), form=$('#auth-form');
- login.hidden=false;$('#shell').hidden=true;form.hidden=true;
- // Explicit display override as the login form has its own CSS layout.
- form.style.display='none';
- verificationPane=el('div','','verification-pane');login.setAttribute('aria-labelledby','verify-title');
- const title=el('h1','Verify your email');title.id='verify-title';
- const info=el('p',account.verificationSent===false?'Email could not be sent. Try resending.':'Open the verification email, then return here.');
- info.setAttribute('role','status');
- const run=(label,fn)=>{
-  const btn=el('button',label);btn.type='button';btn.onclick=async()=>{
-   btn.disabled=true;try{await fn()}catch(e){info.textContent=e?.code==='auth/too-many-requests'?'Too many requests. Wait before trying again.':'Could not complete that step. Try again.'}
-   finally{btn.disabled=false}
-  };return btn;
- };
- verificationPane.append(title,el('p',account.email),info,
-  run('I verified my email',async()=>{
-   const next=await auth.checkVerification();
-   if(!next||next.verified){await access(next);return}
-   info.textContent='This address is not verified yet. Open the link in your inbox first.';
-  }),
-  run('Resend verification email',async()=>{await auth.resendVerification();info.textContent='Verification email sent. Check your inbox or spam folder.'}),
-  run('Sign out',async()=>{await auth.close();await access(null)}));
- login.append(verificationPane);
+ login.hidden=false;$('#shell').hidden=true;form.hidden=true;form.style.display='none';
+ login.setAttribute('aria-labelledby','verify-title');
+ verificationPane=window.KiroEmailVerificationUI.mount({
+  titleId:'verify-title',email:account.email,initialStatus:account.verificationSent,
+  async check(){const next=await auth.checkVerification();if(!next||next.verified){await access(next);return true}return false},
+  resend:()=>auth.resendVerification(),change:async()=>{await auth.close();await access(null)}
+ });
+ login.append(verificationPane.element);
 }
 async function access(next){
  clearVerificationPane();$('#auth-form').style.removeProperty('display');

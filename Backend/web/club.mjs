@@ -18,10 +18,12 @@ async function api(path,body={}){
  const r=await fetch('/api/online/'+path,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
  const result=await r.json();if(!r.ok)throw Error(result.error||'Try again.');return result;
 }
+let activeVerifyCard=null, verificationDelivery=null;
 function login(){
  const p=panel('Sign in or register'), email=field('Email','email'), password=field('Password','password',60);
  email.autocomplete='email';password.autocomplete='current-password';
- p.append(email,password,button('Sign in',()=>signInWithEmailAndPassword(auth,email.value,password.value)),button('Register',async()=>{const r=await createUserWithEmailAndPassword(auth,email.value,password.value);await sendEmailVerification(r.user);display('Verification email sent. Check your inbox or spam folder.')}));
+ p.append(email,password,button('Sign in',()=>signInWithEmailAndPassword(auth,email.value,password.value)),button('Register',async()=>{const r=await createUserWithEmailAndPassword(auth,email.value,password.value);try{await sendEmailVerification(r.user);verificationDelivery={uid:r.user.uid,sent:true};if(auth.currentUser?.uid===r.user.uid)activeVerifyCard?.sent()}
+ catch(e){verificationDelivery={uid:r.user.uid,sent:false};if(auth.currentUser?.uid===r.user.uid)activeVerifyCard?.say('The email couldn’t be sent. Tap “Resend email” to try again.')}}));
  host.replaceChildren(p);display('Use a development account for this prototype.');
 }
 function getPreview(config){return '/index.html?preview='+encodeURIComponent(JSON.stringify(config))}
@@ -64,16 +66,20 @@ function studio(scope,source,approved){
 const clubSections=['friends','groups','ledger'];
 const clubPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{}),...(section==='friends'?{friendNames:true}:{})});
 async function render(previous){
- if(!auth.currentUser){login();return}
+ activeVerifyCard?.dispose();activeVerifyCard=null;
+ if(!auth.currentUser){verificationDelivery=null;login();return}
  if(!auth.currentUser.emailVerified){
-  const p=panel('Verify your email'), current=auth.currentUser;
-  p.append(elem('p',current.email),button('I verified my email',async()=>{
-   await reload(current);if(auth.currentUser?.uid!==current.uid)return;
-   if(!current.emailVerified){display('Not verified yet. Open the link in your inbox.');return}
-   await current.getIdToken(true);await render();
-  }),button('Resend verification email',async()=>{await sendEmailVerification(current);display('Verification email sent. Check your inbox or spam folder.');}),
-   button('Sign out',()=>signOut(auth)));
-  host.replaceChildren(p);display('You must verify your address before using Kiro.');return;
+  const current=auth.currentUser;
+  activeVerifyCard=window.KiroEmailVerificationUI.mount({
+   titleId:'club-verify-title',email:current.email,initialStatus:verificationDelivery?.uid===current.uid?verificationDelivery.sent:undefined,
+   async check(){
+    await reload(current);if(auth.currentUser?.uid!==current.uid)return;
+    if(!current.emailVerified)return false;
+    await current.getIdToken(true);await render();return true;
+   },
+   resend:()=>sendEmailVerification(current),change:()=>signOut(auth)
+  });
+  host.replaceChildren(activeVerifyCard.element);display('');return;
  }
  display('Loading your club…');
  const uid=auth.currentUser.uid;

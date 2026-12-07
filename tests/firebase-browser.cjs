@@ -18,7 +18,7 @@ const {verifyFromTestInbox}=require('./firebase-email-browser-helper.cjs');
   await p.getByRole('heading',{name:'Verify your email'}).waitFor();
   assert.equal(await p.getByRole('button',{name:'Profile',exact:true}).isVisible(),false);
   await p.getByRole('button',{name:'I verified my email',exact:true}).click();
-  await p.getByText(/address is not verified yet/).waitFor();
+  await p.getByText(/not verified yet/i).waitFor();
   await verifyFromTestInbox(email);
   await p.getByRole('button',{name:'I verified my email',exact:true}).click();
   await p.getByRole('button',{name:'Profile',exact:true}).click();
