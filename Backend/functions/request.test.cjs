@@ -36,6 +36,9 @@ test('distinguishes internal errors and cost buckets',()=>{
  const upstream=new Error('Private details from upstream');upstream.status=404;
  assert.deepEqual(errorResponse(upstream),{status:500,message:'Server error'});
  assert.deepEqual(errorResponse(new RequestError('Try again',429,5)),{status:429,message:'Try again',retryAfter:5});
+ assert.deepEqual(parseRequest(req({}),'home-data'),{});
+ reject(()=>parseRequest(req({uid:'other'}),'home-data'),400);
+ assert.equal(quotaScope('home-data'),'summary');
  assert.equal(quotaScope('me'),'summary');assert.equal(quotaScope('draft-generate'),'studio');assert.equal(quotaScope('chat-send'),'mutate');
  assert.ok(quotas.studio<quotas.summary&&quotas.summary<quotas.read);
 });

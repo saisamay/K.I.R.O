@@ -2,7 +2,9 @@
 (()=>{
 const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
 const built=window.ARC_GAMES;
-let authPane=null, accessEpoch=0;
+let authPane=null, accessEpoch=0,homePromise=null,authBusy=false;
+const loginMetrics={};window.KiroLoginMetrics=loginMetrics;
+function measure(name,start){loginMetrics[name]=Math.round(performance.now()-start)}
 const mfaChoice=new Set();
 let games=[...built], user=null, verificationPane=null, d=null, route='home', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
 const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x};
@@ -89,10 +91,10 @@ $('#auth-reset').onclick=async()=>{
 };
 $('#auth-toggle').onclick=()=>{authMode=authMode==='signup'?'login':'signup';authForm()};
 $('#auth-form').onsubmit=async e=>{
- e.preventDefault();$('#auth-submit').disabled=true;
- try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);$('#password').value='';await access(next)}
+ e.preventDefault();if(authBusy)return;authBusy=true;const start=performance.now();Object.keys(loginMetrics).forEach(k=>delete loginMetrics[k]);const submit=$('#auth-submit'),toggle=$('#auth-toggle'),reset=$('#auth-reset');submit.disabled=toggle.disabled=reset.disabled=true;submit.textContent=authMode==='signup'?'Creating account…':'Signing in…';$('#auth-error').textContent='';
+ try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);measure('firebaseMs',start);$('#password').value='';await access(next)}
  catch(err){ const s=err.code||'';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
- finally{$('#auth-submit').disabled=false}
+ finally{authBusy=false;submit.disabled=toggle.disabled=reset.disabled=false;submit.textContent=authMode==='signup'?'Sign up':'Log in'}
 };
 function clearVerificationPane(){
  if(authPane){authPane.remove();authPane=null;$('#auth-form').hidden=false;}
@@ -126,7 +128,7 @@ function challengeGate(next){
  const g=gate('Two-factor verification','Enter the six-digit code from your authenticator app.');
  const select=control('select','Authenticator');for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}g.pane.append(select);
  const code=g.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
- g.action('Verify and log in',async()=>{const result=await auth.resolveTotp(select.value,code.value.trim());code.value='';await access(result)});g.cancel();
+ g.action('Verify and log in',async()=>{const started=performance.now();const result=await auth.resolveTotp(select.value,code.value.trim());measure('totpMs',started);code.value='';await access(result)});g.cancel();
 }
 function enrollGate(next){
  const g=gate('Secure your account','Optional: use an authenticator app for two-factor authentication.');
@@ -156,36 +158,65 @@ function connectionGate(next){
  g.action('Retry',()=>access(next));g.cancel();
 }
 async function access(next){
- const epoch=++accessEpoch, prior=user?.uid; if(auth.hosted&&prior&&prior!==next?.uid){try{localStorage.removeItem('afterglow:profile:v2:'+prior)}catch{}} if(!next)mfaChoice.clear();
+ const started=performance.now(),epoch=++accessEpoch, prior=user?.uid;homePromise=null; if(auth.hosted&&prior&&prior!==next?.uid){try{localStorage.removeItem('afterglow:profile:v2:'+prior)}catch{}} if(!next)mfaChoice.clear();
  clearVerificationPane();$('#auth-form').style.removeProperty('display');
  gateReset();user=null;model=null;d=null;pending=null;screen.replaceChildren();$('#shell').hidden=true;$('#login').hidden=false;notifyNative();
  if(auth.hosted&&next?.challenge){challengeGate(next);return}
  if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
  if(auth.hosted&&next){
+  const checkStarted=performance.now();$('#auth-error').textContent='Checking your account…';
   let state;try{state=await auth.api('onboarding-status',{})}catch{if(epoch===accessEpoch)connectionGate(next);return}
-  if(epoch!==accessEpoch)return;
+  if(epoch!==accessEpoch)return;measure('accountCheckMs',checkStarted);
   if(!state.complete){if(!next.totp&&!mfaChoice.has(next.uid)){enrollGate(next);return}profileGate(next);return}
   next={...next,name:state.profile.name};
+  model={uid:next.uid,profile:state.profile,homeReady:false,mineReady:false,mine:[],cursors:{},loading:{},failed:{},saved:[],friends:[],groups:[],ledger:[]};
  }
  user=next;
  if(!user){visibility();authMode='login';authForm();return}
  d=restore();status();
- let syncFailed=false;
- if(auth.hosted){try{await refresh()}catch{syncFailed=true}}
  if(epoch!==accessEpoch)return;
- visibility();go('home');
- if(syncFailed)status('Signed in, but Kiro could not load the backend. Check your connection and reload to sync online data.');
- const id=new URLSearchParams(location.hash.slice(1)).get('play');
- const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}
+ visibility();go('home');measure('verifiedToHomeMs',started);
+ if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
+function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}}
 function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
+function redrawAfterSync(){if(!user||userDialog.open)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
+function applyHome(current,result){
+ Object.assign(current,{uid:result.uid,profile:result.profile,admin:result.admin,creator:result.creator,homeReady:true});
+ current.saved=result.saved.items;current.cursors.saved=result.saved.nextCursor;
+ d.saved=[...current.saved];write();
+ games=[...built,...result.published.map(row=>fromGame(row.config,row.id,row.creatorName||'Community'))];
+}
+async function loadHome(){
+ if(homePromise)return homePromise;
+ const current=model,epoch=accessEpoch,started=performance.now();if(!current||!user)return;
+ current.loading.home=true;delete current.failed.home;
+ const task=(async()=>{try{
+  const result=await api('home-data',{});if(model!==current||epoch!==accessEpoch||result.uid!==user?.uid)return;
+  applyHome(current,result);measure('homeSyncMs',started);status();redrawAfterSync();if(route==='home'&&!userDialog.open)openSharedGame();
+ }catch(error){if(model===current&&epoch===accessEpoch){current.failed.home=true;status('Game sync failed. Open My Games or Profile to retry.');redrawAfterSync()}throw error}
+ finally{current.loading.home=false;if(homePromise===task)homePromise=null}})();
+ homePromise=task;return task;
+}
+function loadMine(){
+ const current=model;if(!current?.homeReady||current.mineReady||current.loading.mine||current.failed.mine)return;
+ current.loading.mine=true;const epoch=accessEpoch;
+ api('my-games').then(result=>{if(model===current&&epoch===accessEpoch){current.mine=result.games||[];current.mineReady=true}},()=>{if(model===current&&epoch===accessEpoch)current.failed.mine=true}).finally(()=>{current.loading.mine=false;if(model===current&&route==='profile'&&!authPane)redrawAfterSync()});
+}
+function loadingScreen(label,failed,retry){
+ const panel=wrap(el('h1',label),el('p',failed?'Could not load your account data. Try again.':'Loading your online data…','fine'));
+ if(failed)panel.append(b('Retry',retry,'brand-button'));
+ if(route==='profile')panel.append(b('Log out',async()=>{await auth.close();await access(null)}));
+}
 async function refresh(){
+ if(homePromise)await homePromise.catch(()=>{});
+ if(!user)return;
  const uid=user.uid, epoch=accessEpoch;
  const [me,mine,published,saved]=await Promise.all([api('me',{compact:true}),api('my-games'),api('published'),sectionPage('saved')]);
  if(user?.uid!==uid||epoch!==accessEpoch)return;
- model={...me,mine:mine.games||[],cursors:{saved:saved.nextCursor},loading:{},failed:{}};
+ model={...me,homeReady:true,mineReady:true,mine:mine.games||[],cursors:{saved:saved.nextCursor},loading:{},failed:{}};
  accountSections.forEach(section=>{model[section]=section==='saved'?saved.items:[]});
  d.saved=[...model.saved];write();
  games=[...built,...(published.games||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'))];
@@ -229,6 +260,8 @@ function render(){
  $('#screen-name').textContent=({home:'Game Scroll',discover:'Discover',saved:'My Games',mog:'Make Your Own Game',profile:'Profile',inbox:'Friends & chat'})[route]||'';
  const view=++liveView;
  try{
+ if(auth.hosted&&['saved','profile','mog','discover'].includes(route)&&!model?.homeReady){loadingScreen('Loading Kiro',model?.failed.home,()=>loadHome());return}
+ if(auth.hosted&&route==='profile'&&!model.mineReady){loadMine();loadingScreen('Your profile',model.failed.mine,()=>{delete model.failed.mine;render()});return}
  if(route==='home')showFeed();
  else if(route==='saved')showSaved();
  else if(route==='discover')showDiscover();
@@ -243,7 +276,7 @@ function render(){
  }
 }
 function ranked(){return [...games].sort((l,r)=>(d.counts[r.genre]||0)-(d.counts[l.genre]||0));}
-async function toggleSaved(id){const current=d,epoch=accessEpoch,saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
+async function toggleSaved(id){if(auth.hosted&&!model?.homeReady)throw Error('Saved games are still syncing.');const current=d,epoch=accessEpoch,saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
 function tile(game){const t=b('',()=>launch(game),'tile');t.setAttribute('aria-label',game.title);t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
 function grid(list){const g=el('div','','grid');g.append(...list.map(tile));return g}
@@ -260,7 +293,7 @@ function showFeed(){
    if(key==='liked')d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d[key].includes(g.id)?1:-1));
    write();x.setAttribute('aria-pressed',String(d[key].includes(g.id)));
   });
-   x.append(el('strong',icon),document.createTextNode(label));x.setAttribute('aria-label',label);x.setAttribute('aria-pressed',String(d[key].includes(g.id)));return x;
+   x.append(el('strong',icon),document.createTextNode(label));x.setAttribute('aria-label',label);x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&auth.hosted&&!model?.homeReady)x.disabled=true;return x;
   }
   const send=b('',()=>share(g));send.setAttribute('aria-label','Share');send.append(el('strong','↗'),document.createTextNode('Share'));
   controls.append(toggle('liked','Like','♡'),toggle('saved','Save','▱'),send);row.append(label,controls);root.append(row);
@@ -502,6 +535,7 @@ function closeGame(restoreFocus=true){
  notifyNative();
  const trigger=returnFocus;returnFocus=null;
  if(restoreFocus&&trigger?.isConnected)trigger.focus({preventScroll:true});
+ if(restoreFocus&&auth.hosted&&model?.homeReady&&route==='home'&&$('.game-feed button[aria-label="Save"]:disabled'))redrawAfterSync();
  return true;
 }
 window.KiroCloseGame=()=>closeGame();

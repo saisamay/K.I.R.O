@@ -67,6 +67,9 @@ async function getConnections(docs,uid,withNames){
  return connections;
 }
 return async(req,res)=>{
+ const started=performance.now(),timings=[];let tick=started;
+ const mark=(name)=>{const end=performance.now();timings.push(name+';dur='+Math.round(end-tick));tick=end};
+ const timing=()=>res.set('Server-Timing',[...timings,'total;dur='+Math.round(performance.now()-started)].join(', '));
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   const path=parsePath(req.path);
@@ -87,16 +90,28 @@ return async(req,res)=>{
   if(!token){res.set('WWW-Authenticate','Bearer');deny('Sign in first',401);}
   const b=parseRequest(req,path), adminOnly=requiresAdmin(path);
   let auth;try{auth=await authProvider.verifyIdToken(token,adminOnly)}catch{res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401)}
+  mark('token');
   if(auth.email_verified!==true)deny('Verify your email before using Kiro.',403);
   if(adminOnly&&auth.admin!==true)deny('Admin only',403);
   const uid=id(auth.uid), mine=root('users',uid);
-  await enforceQuota(uid,path);
+  await enforceQuota(uid,path);mark('quota');
   let r={ok:true};
-  if(path==='onboarding-status')return res.json(await users.status(auth));
+  if(path==='onboarding-status'){const result=await users.status(auth);mark('account');timing();return res.json(result)}
   if(path==='onboarding-complete')return res.json({profile:await users.onboard(auth,b)});
-  if(!(await users.status(auth)).complete)deny('Complete your profile first',403);
+  const profile=await users.load(auth);mark('account');
+  if(!profile?.onboardingComplete)deny('Complete your profile first',403);
+  if(path==='home-data'){
+   const [application,saved,published]=await Promise.all([
+    d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{limit:20},FieldPath.documentId()),
+    db.collection('publishedGames').orderBy('published','desc').limit(30).get()
+   ]);
+   mark('data');timing();
+   return res.json({uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied',
+    saved:{items:saved.docs.map(x=>x.id),nextCursor:saved.nextCursor},
+    published:published.docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))});
+  }
   if(path==='me'&&b.compact===true){
-   const [profile,application]=await Promise.all([d(mine),d(root('creatorApplications',uid))]);
+   const application=await d(root('creatorApplications',uid));
    r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied'};
   }else if(path==='account-page'){
    const section=b.section;

@@ -17,11 +17,13 @@ function details(b){
 function createUserRepository(db,clock=Date.now){
  const root=(n,id)=>db.collection(n).doc(id);
  const profile=(uid)=>root('users',uid);
- async function status(auth){
+ async function load(auth){
   const {uid,email}=identity(auth);const row=(await profile(uid).get()).data();
   if(row?.accountStatus&&row.accountStatus!=='active')deny('Account unavailable',403);
   if(row?.onboardingComplete&&row.email!==email)deny('Account identity changed; contact support',409);
-  return {complete:row?.onboardingComplete===true,profile:row?.onboardingComplete===true?publicOwn(row):null};
+  return row;
+ }
+ async function status(auth){const row=await load(auth);return {complete:row?.onboardingComplete===true,profile:row?.onboardingComplete===true?publicOwn(row):null};
  }
  function publicOwn(row){return Object.fromEntries(['uid','email','username','firstName','lastName','name','bio','avatarUrl','coins','accountStatus','signupDate'].filter(k=>row[k]!==undefined).map(k=>[k,row[k]]))}
  async function onboard(auth,body){
@@ -46,6 +48,6 @@ function createUserRepository(db,clock=Date.now){
    return publicOwn(row);
   });
  }
- return {status,onboard};
+ return {status,onboard,load};
 }
 module.exports={createUserRepository,emailKey,details,identity};

@@ -12,7 +12,7 @@ const int=x=>Number.isSafeInteger(x)&&x>=0;
 const level=x=>Number.isSafeInteger(x)&&x>=1&&x<=3;
 const scope={userId:uid,groupId:uid};
 const routes=Object.freeze(Object.assign(Object.create(null),{
- 'onboarding-status':{}, 'onboarding-complete':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300},
+ 'onboarding-status':{}, 'home-data':{}, 'onboarding-complete':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300},
  me:{friendNames:bool,compact:bool}, 'account-page':{section:x=>SECTIONS.includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256,friendNames:bool}, profile:{name:txt(36)}, 'saved-set':{gameId:uid,saved:bool}, search:{userId:uid}, 'friend-request':{userId:uid}, 'friend-decision':{id:uid,accept:bool},
  'group-create':{title:txt(45),members:x=>Array.isArray(x)&&x.length<=4&&x.every(uid)}, 'chat-send':{...scope,text:txt(500)}, 'chat-list':scope,
  'meeting-list':scope,'meeting-create':{...scope,title:txt(60),when:int}, 'meeting-rsvp':{...scope,id:uid,attend:bool}, 'story-post':{text:txt(150),gameId:uid},stories:{},
@@ -42,7 +42,7 @@ function parseRequest(req,path){
 function readToken(header){return typeof header==='string'&&header.length<=8200?header.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i)?.[1]:undefined;}
 const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12});
 const heavy=new Set(['account-page','my-games','published','search','chat-list','meeting-list']);
-const summary=new Set(['me','stories','admin-list']);
+const summary=new Set(['me','home-data','stories','admin-list']);
 function quotaScope(path){return path==='draft-generate'?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
 function errorResponse(err){
  if(!(err instanceof RequestError))return {status:500,message:'Server error'};

@@ -59,6 +59,8 @@ function solve(initial){
  const alice=await register('alice'), bob=await register('bob'), outsider=await register('outsider');
  const duplicate=await verifyAccount(await registerUnverified('duplicate'));
  const aliceProfile=(await call(alice,'onboarding-status')).profile;
+ const home=await call(alice,'home-data');assert.equal(home.uid,alice.localId);assert.equal(home.profile.username,aliceProfile.username);assert.deepEqual(home.saved.items,[]);assert.ok(Array.isArray(home.published));
+ await call(duplicate,'home-data',{},403);
  await call(duplicate,'onboarding-complete',{username:aliceProfile.username.toUpperCase(),firstName:'Other',lastName:'Player'},409);
  await call(duplicate,'onboarding-complete',{username:'u_'+randomUUID().replace(/-/g,'').slice(0,20),firstName:'Other',lastName:'Player',coins:900},400);
  const race1=await verifyAccount(await registerUnverified('race1')),race2=await verifyAccount(await registerUnverified('race2'));
