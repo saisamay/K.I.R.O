@@ -54,4 +54,28 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(len(missing),len(docs)-2)
         self.assertEqual(len(planned),15)
         self.assertEqual((ready,building),(0,0))
+    def test_index_inventory_uses_database_scoped_cli_once(self):
+        import json
+        from unittest.mock import patch
+        from admin import Api
+        api=Api.__new__(Api)
+        api.project="kiro-db28d"
+        row={"name":"projects/kiro-db28d/databases/(default)/collectionGroups/games/indexes/example","state":"READY"}
+        with patch("admin.subprocess.check_output",return_value=json.dumps([row])) as cli:
+            self.assertEqual(api.index_list("games"),[row])
+            self.assertEqual(api.index_list("stories"),[])
+            cli.assert_called_once()
+            self.assertIn("--database=(default)",cli.call_args.args[0])
+    def test_http_error_identifies_endpoint_without_body(self):
+        import io, urllib.error
+        from unittest.mock import patch
+        from admin import Api
+        api=Api.__new__(Api)
+        api.base="https://firestore.googleapis.com/v1/projects/test/databases/(default)"
+        api.token="not-a-real-token"
+        error=urllib.error.HTTPError(api.base,400,"bad request",{},io.BytesIO(b'{"error":{"status":"INVALID_ARGUMENT","message":"private detail"}}'))
+        with patch("admin.urllib.request.urlopen",side_effect=error):
+            with self.assertRaisesRegex(RuntimeError,r"Firestore GET /documents/games/slide: HTTP 400 \(INVALID_ARGUMENT\)") as caught:
+                api.call("GET","/documents/games/slide")
+            self.assertNotIn("private detail",str(caught.exception))
 if __name__=="__main__": unittest.main()

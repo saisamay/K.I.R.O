@@ -96,8 +96,15 @@ class Api:
             with urllib.request.urlopen(req,timeout=60) as r: return json.load(r)
         except urllib.error.HTTPError as e:
             if allow404 and e.code==404: return None
-            # Do not print tokens, document values, or arbitrary service response bodies.
-            raise RuntimeError(f"Firestore {method} {suffix.split('?')[0].split(':')[-1].split('/')[0]}: HTTP {e.code}") from None
+            # Report only known schema endpoint paths and the canonical API status, not response messages or data.
+            try:
+                status = json.loads(e.read()).get("error", {}).get("status", "")
+            except (ValueError, OSError, AttributeError):
+                status = ""
+            if not isinstance(status, str) or not re.fullmatch(r"[A-Z_]{1,48}", status):
+                status = "UNKNOWN"
+            endpoint = suffix.split("?", 1)[0]
+            raise RuntimeError(f"Firestore {method} {endpoint}: HTTP {e.code} ({status})") from None
     def root_collections(self):
         result=[]; token=None
         while True:
@@ -111,12 +118,19 @@ class Api:
         docs=r.get("documents",[])
         return sorted(docs[0].get("fields",{})) if docs else []
     def index_list(self, group):
-        rows=[]; token=None
-        while True:
-            q=urllib.parse.urlencode({"pageSize":100,**({"pageToken":token} if token else {})})
-            r=self.call("GET","/collectionGroups/"+group+"/indexes?"+q)
-            rows.extend(r.get("indexes",[]));token=r.get("nextPageToken")
-            if not token:return rows
+        # List once at database scope through the supported Cloud SDK.
+        if not hasattr(self, "_indexes"):
+            raw = subprocess.check_output(["gcloud", "firestore", "indexes", "composite", "list", "--project="+self.project, "--database=(default)", "--format=json"], text=True, timeout=120)
+            rows = json.loads(raw)
+            if not isinstance(rows, list):
+                raise RuntimeError("Unexpected composite index inventory response")
+            self._indexes = {}
+            for row in rows:
+                match = re.fullmatch(r"projects/[^/]+/databases/[^/]+/collectionGroups/([^/]+)/indexes/[^/]+", row.get("name", ""))
+                if not match:
+                    raise RuntimeError("Unexpected composite index resource name")
+                self._indexes.setdefault(match.group(1), []).append(row)
+        return self._indexes.get(group, [])
     def get_doc(self,path):
         return self.call("GET","/documents/"+path,allow404=True)
     def create_docs(self,docs):
@@ -157,8 +171,11 @@ def main():
     schema=load(SCHEMA); seed=load(SEED); indexes=load(INDEXES)
     docs=desired_docs(schema,seed,int(time.time()*1000))
     api=Api(args.project)
+    print('Audit: listing existing collections (read-only)',file=sys.stderr,flush=True)
     roots=api.root_collections()
+    print('Audit: checking foundation documents and composite indexes (read-only)',file=sys.stderr,flush=True)
     missing,conflicts,existing,planned,ready,building=inventory(api,docs,indexes)
+    print('Audit: sampling existing field names (read-only)',file=sys.stderr,flush=True)
     report={"project":args.project,"mode":"apply" if args.apply else "audit","existingRootCollections":roots,"existingRootFieldSamples":{c:api.sample_fields(c) for c in roots if c in {"users","publishedGames","creatorApplications","drafts","groups","friendships","stories","games","uniqueEmails","uniqueUsernames"}},"logicalEntities":len(schema["entities"]),"catalogGames":len(seed["games"]),"foundationDocumentsMissing":len(missing),"foundationDocumentsMatching":len(existing),"conflicts":conflicts,"indexesReady":ready,"indexesBuildingOrOther":building,"indexesMissing":len(planned),"writesPerformed":False}
     print(json.dumps(report,indent=2),flush=True)
     if conflicts: raise RuntimeError("Existing foundation documents differ; stop and review. No writes performed.")
@@ -172,5 +189,5 @@ def main():
     print(json.dumps({"createdDocuments":len(missing),"indexBuildsRequested":len(planned),"note":"Re-run audit; indexes may still be building. Existing user and legacy collections untouched."},indent=2))
 if __name__=="__main__":
     try: main()
-    except (RuntimeError,ValueError,subprocess.CalledProcessError) as e:
+    except (RuntimeError,ValueError,subprocess.CalledProcessError,subprocess.TimeoutExpired,urllib.error.URLError) as e:
         print(str(e),file=sys.stderr);sys.exit(1)
