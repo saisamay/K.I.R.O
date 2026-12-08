@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      KIRO_PREVIEW_ORIGIN: https://kiro-app-staging-hrlglvl4f-saisamaysilla-7057.vercel.app
+      KIRO_PREVIEW_ORIGIN: https://kiro-app-staging-lw9y2ivyz-saisamaysilla-7057.vercel.app
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
