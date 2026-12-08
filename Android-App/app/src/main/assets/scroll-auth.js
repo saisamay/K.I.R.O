@@ -30,5 +30,5 @@ async function open(mode,email,password,name){
  localStorage.setItem(active,row.uid);return {uid:row.uid,name:row.name,email:row.email};
 }
 async function close(){if(hosted)return (await cloud()).close();localStorage.removeItem(active);}
-return {init,open,close,hosted,checkVerification:async()=>(await cloud()).checkVerification(),resendVerification:async()=>(await cloud()).resendVerification(),reset:async email=>(await cloud()).reset(email),api:async(path,body)=>(await cloud()).api(path,body)};
+return {init,open,close,hosted,resolveTotp:async(...args)=>(await cloud()).resolveTotp(...args),beginTotp:async(...args)=>(await cloud()).beginTotp(...args),finishTotp:async(...args)=>(await cloud()).finishTotp(...args),cancelTotp:async()=>(await cloud()).cancelTotp(),checkVerification:async()=>(await cloud()).checkVerification(),resendVerification:async()=>(await cloud()).resendVerification(),reset:async email=>(await cloud()).reset(email),api:async(path,body)=>(await cloud()).api(path,body)};
 })();

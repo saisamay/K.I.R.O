@@ -35,7 +35,7 @@ function workspace(row,personal=false){
  if(!row)return null;
  const revision=Number.isSafeInteger(row.revision)?row.revision:0;
  const config=row.config?patchConfig(null,row.config):undefined;
- return personal?{name:row.name,coins:row.coins,revision,config}:{title:row.title,revision,config};
+ return personal?{name:row.name,username:row.username,firstName:row.firstName,lastName:row.lastName,bio:row.bio,coins:row.coins,revision,config}:{title:row.title,revision,config};
 }
 let catalog, catalogUntil=0, catalogFetch;
 async function getPublicCatalog(){

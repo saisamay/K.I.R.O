@@ -67,8 +67,9 @@ const clubSections=['friends','groups','ledger'];
 const clubPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{}),...(section==='friends'?{friendNames:true}:{})});
 async function render(previous){
  activeVerifyCard?.dispose();activeVerifyCard=null;
- if(!auth.currentUser){verificationDelivery=null;login();return}
- if(!auth.currentUser.emailVerified){
+ if(!auth.currentUser){location.replace('/scroll.html');return}
+ if(!auth.currentUser.emailVerified){location.replace('/scroll.html');return;}
+ if(false){
   const current=auth.currentUser;
   activeVerifyCard=window.KiroEmailVerificationUI.mount({
    titleId:'club-verify-title',email:current.email,initialStatus:verificationDelivery?.uid===current.uid?verificationDelivery.sent:undefined,
@@ -83,6 +84,7 @@ async function render(previous){
  }
  display('Loading your club…');
  const uid=auth.currentUser.uid;
+ const onboarding=await api('onboarding-status');if(!onboarding.complete){location.replace('/scroll.html');return;}
  let me=previous;
  if(!me||me.uid!==uid){
   const [compact,...pages]=await Promise.all([api('me',{compact:true}),...clubSections.map(x=>clubPage(x))]);
@@ -100,7 +102,7 @@ async function render(previous){
   }));
  }
  name.value=me.profile?.name||'';
- self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',()=>signOut(auth)));
+ self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',async()=>{try{localStorage.removeItem('afterglow:profile:v2:'+uid)}catch{}await signOut(auth);location.replace('/scroll.html')}));
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
  ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
  more('ledger','Load more rewards',ledger);

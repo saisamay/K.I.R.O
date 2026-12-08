@@ -2,13 +2,15 @@
 (()=>{
 const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
 const built=window.ARC_GAMES;
+let authPane=null, accessEpoch=0;
+const mfaChoice=new Set();
 let games=[...built], user=null, verificationPane=null, d=null, route='home', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
 const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x};
 const b=(text,fn,cls)=>{const x=el('button',text,cls);x.type='button';x.onclick=async()=>{try{await fn()}catch(e){message(e.message,true)}};return x};
 const a=(text,url)=>{const x=el('a',text,'link');x.href=url;return x};
 const defaults=()=>({saved:[],liked:[],counts:{},played:{},best:{},coins:0,wins:[],drafts:{},made:[],groups:[],creator:'not_applied'});
 const backing=()=> 'afterglow:profile:v2:'+user.uid;
-const write=()=>{try{localStorage.setItem(backing(),JSON.stringify(d))}catch{status('This device could not save your progress.')}};
+const write=()=>{if(!user||!d)return;try{localStorage.setItem(backing(),JSON.stringify(auth.hosted?{liked:d.liked,counts:d.counts,played:d.played,best:d.best,wins:d.wins}:d))}catch{status('This device could not save your progress.')}};
 function status(text=''){const bar=$('#app-status');bar.textContent=text;bar.hidden=!text}
 function restore(){
  try{
@@ -72,7 +74,7 @@ function authForm(){
  $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';
  $('#auth-submit').textContent=authMode==='signup'?'Sign up':'Log in';
  $('#auth-toggle').textContent=authMode==='signup'?'Back to login':'Create account';
- const show=authMode==='signup';$('#name-label').hidden=!show;$('#account-name').hidden=!show;$('#account-name').required=show;
+ const show=authMode==='signup',showName=show&&!auth.hosted;$('#name-label').hidden=!showName;$('#account-name').hidden=!showName;$('#account-name').required=showName;
  $('#password').autocomplete=show?'new-password':'current-password';
  $('#auth-error').textContent='';
  $('#auth-reset').hidden=show||!auth.hosted;
@@ -91,6 +93,8 @@ $('#auth-form').onsubmit=async e=>{
  finally{$('#auth-submit').disabled=false}
 };
 function clearVerificationPane(){
+ if(authPane){authPane.remove();authPane=null;$('#auth-form').hidden=false;}
+
  if(!verificationPane)return;
  verificationPane.dispose();verificationPane.element.remove();verificationPane=null;
  $('#auth-form').hidden=false;$('#login').setAttribute('aria-labelledby','login-title');
@@ -106,15 +110,63 @@ function verifyEmailPane(account){
  });
  login.append(verificationPane.element);
 }
+function gate(title,description){
+ clearVerificationPane();
+ const form=$('#auth-form');form.hidden=true;form.style.display='none';$('#login').hidden=false;$('#shell').hidden=true;
+ const pane=el('section','','auth-gate');authPane=pane;pane.append(el('p','Kiro','wordmark'),el('h1',title),el('p',description));$('#login').append(pane);
+ const feedback=el('p');feedback.setAttribute('role','status');
+ const input=(label,type='text',max=60)=>{const x=control('input',label);x.type=type;x.maxLength=max;x.placeholder=label;pane.append(el('p',label),x);return x};
+ const action=(label,fn)=>{const btn=el('button',label,'brand-button');btn.type='button';btn.onclick=async()=>{btn.disabled=true;feedback.textContent='';try{await fn()}catch(e){feedback.textContent=e.message||'Try again.'}finally{btn.disabled=false}};pane.append(btn);return btn};
+ const cancel=()=>action('Sign out / change account',async()=>{await auth.cancelTotp();await auth.close();await access(null)});
+ pane.append(feedback);return {pane,input,action,cancel,feedback};
+}
+function challengeGate(next){
+ const g=gate('Two-factor verification','Enter the six-digit code from your authenticator app.');
+ const select=control('select','Authenticator');for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}g.pane.append(select);
+ const code=g.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
+ g.action('Verify and log in',async()=>{const result=await auth.resolveTotp(select.value,code.value.trim());code.value='';await access(result)});g.cancel();
+}
+function enrollGate(next){
+ const g=gate('Secure your account','Optional: use an authenticator app for two-factor authentication.');
+ const password=g.input('Confirm password','password',100);password.autocomplete='current-password';
+ g.action('Set up authenticator',async()=>{let key;try{key=await auth.beginTotp(password.value)}finally{password.value=''}
+  if(authPane!==g.pane)return;
+  const setup=gate('Connect authenticator','In your authenticator app, add a time-based account named Kiro using this setup key. Keep it private.');
+  const secret=el('code',key);secret.style.overflowWrap='anywhere';setup.pane.append(secret);
+  const code=setup.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
+  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.trim());code.value='';secret.textContent='';mfaChoice.add(result.uid);await access(result)});
+  setup.action('Back',async()=>{await auth.cancelTotp();secret.textContent='';enrollGate(next)});setup.cancel();
+ });
+ g.action('Skip for now',async()=>{await auth.cancelTotp();mfaChoice.add(next.uid);await access(next)});g.cancel();
+}
+function profileGate(next){
+ const g=gate('Complete your profile','Choose a unique username and enter your personal details.');
+ const first=g.input('First name'),last=g.input('Last name'),username=g.input('Username','text',24),bio=g.input('Bio (optional)','text',300);
+ username.autocomplete='username';first.autocomplete='given-name';last.autocomplete='family-name';
+ g.action('Create profile',async()=>{await auth.api('onboarding-complete',{firstName:first.value.trim(),lastName:last.value.trim(),username:username.value.trim(),bio:bio.value.trim()});await access(next)});g.cancel();
+}
+function connectionGate(next){
+ const g=gate('Connection unavailable','We could not verify your account with the Kiro backend. Your account and data have not been deleted.');
+ g.action('Retry',()=>access(next));g.cancel();
+}
 async function access(next){
+ const epoch=++accessEpoch, prior=user?.uid; if(auth.hosted&&prior&&prior!==next?.uid){try{localStorage.removeItem('afterglow:profile:v2:'+prior)}catch{}} if(!next)mfaChoice.clear();
  clearVerificationPane();$('#auth-form').style.removeProperty('display');
- user=null;model=null;pending=null;gateReset();screen.replaceChildren();notifyNative();
+ user=null;model=null;d=null;pending=null;gateReset();screen.replaceChildren();notifyNative();
+ if(auth.hosted&&next?.challenge){challengeGate(next);return}
  if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
+ if(auth.hosted&&next){
+  let state;try{state=await auth.api('onboarding-status',{})}catch{if(epoch===accessEpoch)connectionGate(next);return}
+  if(epoch!==accessEpoch)return;
+  if(!state.complete){if(!next.totp&&!mfaChoice.has(next.uid)){enrollGate(next);return}profileGate(next);return}
+  next={...next,name:state.profile.name};
+ }
  user=next;
  if(!user){visibility();authMode='login';authForm();return}
  d=restore();status();
  let syncFailed=false;
- if(auth.hosted){try{await refresh();if(user?.uid===next.uid&&!model?.profile?.name&&next.name){await api('profile',{name:next.name});await refresh()}}catch{syncFailed=true}}
+ if(auth.hosted){try{await refresh()}catch{syncFailed=true}}
+ if(epoch!==accessEpoch)return;
  visibility();go('home');
  if(syncFailed)status('Signed in, but Kiro could not load the backend. Check your connection and reload to sync online data.');
  const id=new URLSearchParams(location.hash.slice(1)).get('play');
@@ -124,9 +176,9 @@ function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';sele
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 async function refresh(){
- const uid=user.uid;
+ const uid=user.uid, epoch=accessEpoch;
  const [me,mine,published,saved]=await Promise.all([api('me',{compact:true}),api('my-games'),api('published'),sectionPage('saved')]);
- if(user?.uid!==uid)return;
+ if(user?.uid!==uid||epoch!==accessEpoch)return;
  model={...me,mine:mine.games||[],cursors:{saved:saved.nextCursor},loading:{},failed:{}};
  accountSections.forEach(section=>{model[section]=section==='saved'?saved.items:[]});
  d.saved=[...model.saved];write();
@@ -508,5 +560,6 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&userDialog.open){e.preventDefault();closeGame()}
 });
 authForm();visibility();
+window.addEventListener('pageshow',e=>{if(auth.hosted&&e.persisted)auth.init().then(access).catch(()=>access(null))});
 auth.init().then(access).catch(e=>{$('#auth-error').textContent=e.message});
 })();
