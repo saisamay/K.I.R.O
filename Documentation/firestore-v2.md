@@ -1,6 +1,6 @@
 # Firestore is Kiro's permanent database
 
-The original design lists 37 named entities (although the cover says 36), across six domains. The versioned machine-readable manifest `Backend/database/schema.v2.json` maps every one to a Firestore document path, fields/types, keys and integrity obligations. No PostgreSQL or dual-write database is planned.
+The original design lists 37 named entities (although the cover says 36), across six domains. The versioned machine-readable manifest `Backend/database/schema.v2.json` maps every one to a Firestore document path, fields/types, keys, explicit entity references and integrity obligations. No PostgreSQL or dual-write database is planned.
 
 ## Compatibility and rollout
 
@@ -16,7 +16,7 @@ Keep current deny-all Firestore rules for direct clients. Server SDK bypasses ru
 
 ## Safe admin operation (Cloud Shell)
 
-Clone the feature branch and execute `python3 Backend/database/admin.py --project=kiro-db28d` for a read-only inventory; output contains collection names, counts and conflicting catalog paths only. Inspect before adding `--apply`. Apply creates only missing real catalog/category/version documents, one schema metadata document and missing indexes. Existing mismatching seed paths stop execution. Uses active gcloud account and never prints access tokens. No fake users, chat, rewards or transactions, no placeholders for empty collections. Firestore creates other collections when legitimate first writes occur. If index creation fails after the atomic document commit, the next audit shows what remains; no rollback deleting real data. Run audit again until all declared indexes READY.
+Clone the feature branch and execute `python3 Backend/database/admin.py --project=kiro-db28d` for a read-only inventory; output contains collection names, sampled field names (not values), counts and conflicting catalog paths only. Inspect before adding `--apply`. Apply creates only missing real catalog/category/version documents, one schema metadata document and missing indexes. Existing mismatching seed paths stop execution. Uses active gcloud account and never prints access tokens. No fake users, chat, rewards or transactions, no placeholders for empty collections. Firestore creates other collections when legitimate first writes occur. If index creation fails after the atomic document commit, the next audit shows what remains; no rollback deleting real data. Run audit again until all declared indexes READY.
 
 ## Acceptance gates still outstanding
 

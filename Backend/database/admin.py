@@ -69,7 +69,7 @@ def desired_docs(schema, seed, now):
         gid = g["id"]
         if not typed(gid,"id") or "gameCategories/"+g["categoryId"] not in docs:
             raise ValueError("invalid game or category")
-        docs["games/"+gid] = validate(schema,"game",dict(ownerUid=None,categoryId=g["categoryId"],parentGameId=None,title=g["title"],description=g["description"],thumbnailUrl=None,isMultiplayer=False,maxPlayers=1,allowRemix=True,status="approved",playCount=0,activeVersionId="1",createdAt=now,publishedAt=now,source="builtin"))
+        docs["games/"+gid] = validate(schema,"game",dict(ownerUid=None,categoryId=g["categoryId"],parentGameId=None,title=g["title"],description=g["description"],thumbnailUrl=None,isMultiplayer=False,maxPlayers=1,allowRemix=True,status="approved",playCount=0,activeVersionId="1",createdAt=now,publishedAt=now,source="builtin",genre=g["genre"],icon=g["icon"],color=g["color"]))
         docs["games/"+gid+"/versions/1"] = validate(schema,"game_version",dict(gameId=gid,versionNumber=1,promptText=None,authorUid=None,aiModelName=None,engineVersion="kiro-bundled-v1",sdkVersion="kiro-sdk-v1",stylePresetId=None,bundleUrl=None,runtimeEntry=g["runtimeEntry"],config=g["config"],createdAt=now))
     docs["schemaMetadata/current"] = {"version":schema["version"],"manifestSha256":manifest_hash,"catalogSha256":catalog_hash,"initializedAt":now,"entityCount":len(schema["entities"]),"status":"foundation_initialized"}
     return docs
@@ -106,6 +106,10 @@ class Api:
             r=self.call("POST","/documents:listCollectionIds",body)
             result.extend(r.get("collectionIds",[])); token=r.get("nextPageToken")
             if not token: return sorted(result)
+    def sample_fields(self, collection):
+        r=self.call("GET","/documents/"+urllib.parse.quote(collection,safe="")+"?pageSize=1")
+        docs=r.get("documents",[])
+        return sorted(docs[0].get("fields",{})) if docs else []
     def index_list(self, group):
         rows=[]; token=None
         while True:
@@ -155,7 +159,7 @@ def main():
     api=Api(args.project)
     roots=api.root_collections()
     missing,conflicts,existing,planned,ready,building=inventory(api,docs,indexes)
-    report={"project":args.project,"mode":"apply" if args.apply else "audit","existingRootCollections":roots,"logicalEntities":len(schema["entities"]),"catalogGames":len(seed["games"]),"foundationDocumentsMissing":len(missing),"foundationDocumentsMatching":len(existing),"conflicts":conflicts,"indexesReady":ready,"indexesBuildingOrOther":building,"indexesMissing":len(planned),"writesPerformed":False}
+    report={"project":args.project,"mode":"apply" if args.apply else "audit","existingRootCollections":roots,"existingRootFieldSamples":{c:api.sample_fields(c) for c in roots if c in {"users","publishedGames","creatorApplications","drafts","groups","friendships","stories","games","uniqueEmails","uniqueUsernames"}},"logicalEntities":len(schema["entities"]),"catalogGames":len(seed["games"]),"foundationDocumentsMissing":len(missing),"foundationDocumentsMatching":len(existing),"conflicts":conflicts,"indexesReady":ready,"indexesBuildingOrOther":building,"indexesMissing":len(planned),"writesPerformed":False}
     print(json.dumps(report,indent=2),flush=True)
     if conflicts: raise RuntimeError("Existing foundation documents differ; stop and review. No writes performed.")
     if not args.apply: return

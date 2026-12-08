@@ -26,7 +26,8 @@
         "onboardingComplete": "bool",
         "schemaVersion": "uint"
       },
-      "integrity": "uniqueEmails/{sha256(normalizedEmail)}, uniqueUsernames/{username}; existing fields and auth unchanged; approval source creatorApplications; coins server-only"
+      "integrity": "uniqueEmails/{sha256(normalizedEmail)}, uniqueUsernames/{username}; existing fields and auth unchanged; approval source creatorApplications; coins server-only",
+      "references": {}
     },
     {
       "entity": "follower",
@@ -38,7 +39,11 @@
         "followedUid": "id",
         "createdAt": "ms"
       },
-      "integrity": "both users exist; no self-follow; directional"
+      "integrity": "both users exist; no self-follow; directional",
+      "references": {
+        "followerUid": "app_user",
+        "followedUid": "app_user"
+      }
     },
     {
       "entity": "friendship",
@@ -53,7 +58,12 @@
         "time": "ms",
         "updatedAt": "ms?"
       },
-      "integrity": "exactly two sorted members for new records; from/to are members; no self friendship; only recipient accepts; legacy field compatibility"
+      "integrity": "exactly two sorted members for new records; from/to are members; no self friendship; only recipient accepts; legacy field compatibility",
+      "references": {
+        "members": "app_user[]",
+        "from": "app_user",
+        "to": "app_user"
+      }
     },
     {
       "entity": "creator_application",
@@ -70,7 +80,11 @@
         "submittedAt": "ms?",
         "reviewedAt": "ms?"
       },
-      "integrity": "existing per-user current application; review history can be immutable subcollection; server admin only"
+      "integrity": "existing per-user current application; review history can be immutable subcollection; server admin only",
+      "references": {
+        "{uid}": "app_user",
+        "reviewedByAdminUid": "app_user?"
+      }
     },
     {
       "entity": "game_category",
@@ -81,7 +95,8 @@
         "name": "text",
         "iconUrl": "url?"
       },
-      "integrity": "unique normalized name; stable key"
+      "integrity": "unique normalized name; stable key",
+      "references": {}
     },
     {
       "entity": "ai_style_preset",
@@ -94,7 +109,8 @@
         "promptModifier": "text",
         "config": "map"
       },
-      "integrity": "unique normalized name; admin controlled"
+      "integrity": "unique normalized name; admin controlled",
+      "references": {}
     },
     {
       "entity": "game",
@@ -116,9 +132,18 @@
         "activeVersionId": "id?",
         "createdAt": "ms",
         "publishedAt": "ms?",
-        "source": "enum(builtin|creator)"
+        "source": "enum(builtin|creator)",
+        "genre": "text?",
+        "icon": "text?",
+        "color": "text?"
       },
-      "integrity": "owner required for creator games; builtin owner null (system); category exists; active version belongs to game; only approved visible; playCount atomic"
+      "integrity": "owner required for creator games; builtin owner null (system); category exists; active version belongs to game; only approved visible; playCount atomic",
+      "references": {
+        "ownerUid": "app_user?",
+        "categoryId": "game_category",
+        "parentGameId": "game?",
+        "activeVersionId": "game_version? (same game)"
+      }
     },
     {
       "entity": "game_version",
@@ -139,7 +164,12 @@
         "config": "map",
         "createdAt": "ms"
       },
-      "integrity": "immutable; creator author exists; builtin author null; version belongs to game; bundle or bundled runtime required"
+      "integrity": "immutable; creator author exists; builtin author null; version belongs to game; bundle or bundled runtime required",
+      "references": {
+        "gameId": "game",
+        "authorUid": "app_user?",
+        "stylePresetId": "ai_style_preset?"
+      }
     },
     {
       "entity": "game_collaborator",
@@ -154,7 +184,11 @@
         "inviteStatus": "enum(pending|accepted)",
         "joinedAt": "ms?"
       },
-      "integrity": "accepted payout splits sum 10000 basis points; owner matches game; no float accounting"
+      "integrity": "accepted payout splits sum 10000 basis points; owner matches game; no float accounting",
+      "references": {
+        "gameId": "game",
+        "uid": "app_user"
+      }
     },
     {
       "entity": "game_submission_review",
@@ -171,7 +205,13 @@
         "submittedAt": "ms",
         "reviewedAt": "ms?"
       },
-      "integrity": "version belongs to game; approved creator/editor submits; admin review; publish pointer atomically"
+      "integrity": "version belongs to game; approved creator/editor submits; admin review; publish pointer atomically",
+      "references": {
+        "gameId": "game",
+        "versionId": "game_version (same game)",
+        "submittedByUid": "app_user",
+        "reviewerAdminUid": "app_user?"
+      }
     },
     {
       "entity": "saved_game",
@@ -181,7 +221,11 @@
       "fields": {
         "time": "ms"
       },
-      "integrity": "existing path and timestamp retained; parent user and game exist; unique pair"
+      "integrity": "existing path and timestamp retained; parent user and game exist; unique pair",
+      "references": {
+        "{uid}": "app_user",
+        "{gameId}": "game"
+      }
     },
     {
       "entity": "game_reaction",
@@ -193,7 +237,11 @@
         "reactionType": "enum(like|fire|mindblown|laugh)",
         "createdAt": "ms"
       },
-      "integrity": "one reaction per user/game; user and game exist"
+      "integrity": "one reaction per user/game; user and game exist",
+      "references": {
+        "{gameId}": "game",
+        "uid": "app_user"
+      }
     },
     {
       "entity": "game_comment",
@@ -207,7 +255,12 @@
         "createdAt": "ms",
         "replyToCommentId": "id?"
       },
-      "integrity": "parent reply in same game; soft delete; bounded text"
+      "integrity": "parent reply in same game; soft delete; bounded text",
+      "references": {
+        "{gameId}": "game",
+        "authorUid": "app_user",
+        "replyToCommentId": "game_comment? (same game)"
+      }
     },
     {
       "entity": "game_share",
@@ -221,7 +274,12 @@
         "sharedAt": "ms",
         "conversationId": "id?"
       },
-      "integrity": "conversation membership for in-app share; game exists"
+      "integrity": "conversation membership for in-app share; game exists",
+      "references": {
+        "gameId": "game",
+        "sharedByUid": "app_user",
+        "conversationId": "conversation?"
+      }
     },
     {
       "entity": "story",
@@ -238,7 +296,12 @@
         "gameId": "id?",
         "sessionId": "id?"
       },
-      "integrity": "expiresAt=createdAt+86400000; read filter enforced; legacy time/expires/text adapter; no TTL required for logical expiry"
+      "integrity": "expiresAt=createdAt+86400000; read filter enforced; legacy time/expires/text adapter; no TTL required for logical expiry",
+      "references": {
+        "owner": "app_user",
+        "gameId": "game?",
+        "sessionId": "game_session?"
+      }
     },
     {
       "entity": "story_view",
@@ -250,7 +313,11 @@
         "reactionEmoji": "text?",
         "viewedAt": "ms"
       },
-      "integrity": "unique viewer/story; story visible to viewer and not expired"
+      "integrity": "unique viewer/story; story visible to viewer and not expired",
+      "references": {
+        "{storyId}": "story",
+        "viewerUid": "app_user"
+      }
     },
     {
       "entity": "conversation",
@@ -265,7 +332,10 @@
         "createdAt": "ms",
         "lastMessageAt": "ms?"
       },
-      "integrity": "direct pair unique; canonical membership subcollection; legacy groups/friendships remain until migration"
+      "integrity": "direct pair unique; canonical membership subcollection; legacy groups/friendships remain until migration",
+      "references": {
+        "createdByUid": "app_user"
+      }
     },
     {
       "entity": "conversation_member",
@@ -279,7 +349,12 @@
         "joinedAt": "ms",
         "lastReadMessageId": "id?"
       },
-      "integrity": "last read belongs to same conversation; owner/admin changes membership"
+      "integrity": "last read belongs to same conversation; owner/admin changes membership",
+      "references": {
+        "{conversationId}": "conversation",
+        "uid": "app_user",
+        "lastReadMessageId": "chat_message? (same conversation)"
+      }
     },
     {
       "entity": "chat_message",
@@ -297,7 +372,15 @@
         "replyToMessageId": "id?",
         "createdAt": "ms"
       },
-      "integrity": "sender member; payload matches type; reply in same conversation; append-only except moderation"
+      "integrity": "sender member; payload matches type; reply in same conversation; append-only except moderation",
+      "references": {
+        "{conversationId}": "conversation",
+        "senderUid": "app_user",
+        "gameId": "game?",
+        "challengeId": "score_challenge?",
+        "lobbyId": "play_lobby?",
+        "replyToMessageId": "chat_message? (same conversation)"
+      }
     },
     {
       "entity": "call_session",
@@ -312,7 +395,11 @@
         "startedAt": "ms?",
         "endedAt": "ms?"
       },
-      "integrity": "members only; RTC transport external; terminal states"
+      "integrity": "members only; RTC transport external; terminal states",
+      "references": {
+        "{conversationId}": "conversation",
+        "initiatedByUid": "app_user"
+      }
     },
     {
       "entity": "call_participant",
@@ -325,7 +412,12 @@
         "joinedAt": "ms?",
         "leftAt": "ms?"
       },
-      "integrity": "conversation member; valid join/leave times"
+      "integrity": "conversation member; valid join/leave times",
+      "references": {
+        "{conversationId}": "conversation",
+        "{callId}": "call_session (same conversation)",
+        "uid": "app_user"
+      }
     },
     {
       "entity": "play_lobby",
@@ -343,7 +435,12 @@
         "startedAt": "ms?",
         "endedAt": "ms?"
       },
-      "integrity": "unique 8-character join code via lobbyCodes; capacity checked in transaction; host member"
+      "integrity": "unique 8-character join code via lobbyCodes; capacity checked in transaction; host member",
+      "references": {
+        "gameId": "game",
+        "hostUid": "app_user",
+        "conversationId": "conversation?"
+      }
     },
     {
       "entity": "play_lobby_member",
@@ -357,7 +454,11 @@
         "rankPosition": "positive?",
         "joinedAt": "ms"
       },
-      "integrity": "capacity/ready gates; authoritative result only"
+      "integrity": "capacity/ready gates; authoritative result only",
+      "references": {
+        "{lobbyId}": "play_lobby",
+        "uid": "app_user"
+      }
     },
     {
       "entity": "game_session",
@@ -377,7 +478,13 @@
         "completedAt": "ms?",
         "status": "enum(active|completed|abandoned)"
       },
-      "integrity": "game/version match; verified ownership; terminal once; bounded events; server proof"
+      "integrity": "game/version match; verified ownership; terminal once; bounded events; server proof",
+      "references": {
+        "uid": "app_user",
+        "gameId": "game",
+        "versionId": "game_version (same game)",
+        "lobbyId": "play_lobby?"
+      }
     },
     {
       "entity": "game_progress",
@@ -392,7 +499,11 @@
         "totalPlaySec": "uint",
         "updatedAt": "ms"
       },
-      "integrity": "monotonic verified best/level and cumulative duration; bounded save state; idempotent completed sessions"
+      "integrity": "monotonic verified best/level and cumulative duration; bounded save state; idempotent completed sessions",
+      "references": {
+        "{uid}": "app_user",
+        "gameId": "game"
+      }
     },
     {
       "entity": "reward_rule",
@@ -408,7 +519,10 @@
         "maxClaimsPerUser": "positive",
         "isActive": "bool"
       },
-      "integrity": "unique game/event; admin only; versioned policy at session/claim; validator strategy required"
+      "integrity": "unique game/event; admin only; versioned policy at session/claim; validator strategy required",
+      "references": {
+        "gameId": "game"
+      }
     },
     {
       "entity": "user_reward_claim",
@@ -424,7 +538,14 @@
         "coinTransactionId": "id",
         "claimedAt": "ms"
       },
-      "integrity": "max claims enforced by counter transaction; session proof; one claim and ledger credit atomically; unique session/rule operation"
+      "integrity": "max claims enforced by counter transaction; session proof; one claim and ledger credit atomically; unique session/rule operation",
+      "references": {
+        "uid": "app_user",
+        "gameId": "game",
+        "ruleId": "reward_rule (same game)",
+        "sessionId": "game_session (same user/game)",
+        "coinTransactionId": "coin_transaction (same user)"
+      }
     },
     {
       "entity": "user_streak",
@@ -437,7 +558,10 @@
         "lastActiveDate": "date",
         "freezeTokensCount": "uint"
       },
-      "integrity": "calendar policy UTC; at most one update per day; longest >= current"
+      "integrity": "calendar policy UTC; at most one update per day; longest >= current",
+      "references": {
+        "{uid}": "app_user"
+      }
     },
     {
       "entity": "friendship_streak",
@@ -449,7 +573,10 @@
         "longestStreakDays": "uint",
         "lastCoopDate": "date"
       },
-      "integrity": "accepted friendship; verified co-op session; one update per day"
+      "integrity": "accepted friendship; verified co-op session; one update per day",
+      "references": {
+        "{pairId}": "friendship"
+      }
     },
     {
       "entity": "quest_definition",
@@ -464,7 +591,8 @@
         "rewardCoins": "positive",
         "isActive": "bool"
       },
-      "integrity": "admin configuration; unique code"
+      "integrity": "admin configuration; unique code",
+      "references": {}
     },
     {
       "entity": "user_quest_progress",
@@ -478,7 +606,12 @@
         "isCompleted": "bool",
         "claimedTxId": "id?"
       },
-      "integrity": "unique user/quest/day; verified activity; credit once atomically"
+      "integrity": "unique user/quest/day; verified activity; credit once atomically",
+      "references": {
+        "{uid}": "app_user",
+        "questId": "quest_definition",
+        "claimedTxId": "coin_transaction? (same user)"
+      }
     },
     {
       "entity": "leaderboard_entry",
@@ -493,7 +626,12 @@
         "bestSessionId": "id",
         "updatedAt": "ms"
       },
-      "integrity": "verified completed session; monotonic best; deterministic tie ordering"
+      "integrity": "verified completed session; monotonic best; deterministic tie ordering",
+      "references": {
+        "gameId": "game",
+        "uid": "app_user",
+        "bestSessionId": "game_session (same game/user)"
+      }
     },
     {
       "entity": "score_challenge",
@@ -512,7 +650,14 @@
         "conversationId": "id?",
         "winnerUid": "id?"
       },
-      "integrity": "different users; verified result; wager escrow/refund atomic; virtual coins only"
+      "integrity": "different users; verified result; wager escrow/refund atomic; virtual coins only",
+      "references": {
+        "gameId": "game",
+        "challengerUid": "app_user",
+        "targetUid": "app_user",
+        "conversationId": "conversation?",
+        "winnerUid": "app_user?"
+      }
     },
     {
       "entity": "coin_transaction",
@@ -529,7 +674,10 @@
         "idempotencyKey": "text",
         "createdAt": "ms"
       },
-      "integrity": "append-only; global operation reservation; balance >=0; existing legacy ledger rows read by adapter; do not change prior amounts"
+      "integrity": "append-only; global operation reservation; balance >=0; existing legacy ledger rows read by adapter; do not change prior amounts",
+      "references": {
+        "uid": "app_user"
+      }
     },
     {
       "entity": "store_item",
@@ -545,7 +693,8 @@
         "isConsumable": "bool",
         "isActive": "bool"
       },
-      "integrity": "unique SKU; admin controlled"
+      "integrity": "unique SKU; admin controlled",
+      "references": {}
     },
     {
       "entity": "user_inventory",
@@ -558,7 +707,11 @@
         "isEquipped": "bool",
         "acquiredAt": "ms"
       },
-      "integrity": "unique user/item; quantity nonnegative; purchase atomic with debit"
+      "integrity": "unique user/item; quantity nonnegative; purchase atomic with debit",
+      "references": {
+        "{uid}": "app_user",
+        "itemId": "store_item"
+      }
     },
     {
       "entity": "creator_tip",
@@ -573,7 +726,12 @@
         "senderTxId": "id",
         "createdAt": "ms"
       },
-      "integrity": "accepted collaborator basis-point split; deterministic integer remainder; sum credits equals debit; one atomic operation"
+      "integrity": "accepted collaborator basis-point split; deterministic integer remainder; sum credits equals debit; one atomic operation",
+      "references": {
+        "senderUid": "app_user",
+        "gameId": "game",
+        "senderTxId": "coin_transaction (sender)"
+      }
     }
   ],
   "internal": [

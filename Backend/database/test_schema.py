@@ -12,6 +12,8 @@ class SchemaTests(unittest.TestCase):
         for e in entities:
             self.assertEqual(len(e["path"].split("/"))%2,0)
             self.assertTrue(e["fields"] and e["integrity"] and e["key"])
+            for key, target in e["references"].items():
+                self.assertIn(target.split(" ")[0].rstrip("?").removesuffix("[]"),{x["entity"] for x in entities})
     def test_seed(self):
         docs=desired_docs(self.schema,self.seed,1000)
         self.assertEqual(len(self.seed["games"]),15)
@@ -37,4 +39,19 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(value(0),{"integerValue":"0"})
         self.assertEqual(value(False),{"booleanValue":False})
         self.assertEqual(value(None),{"nullValue":None})
+    def test_audit_never_overwrites_conflicts(self):
+        from admin import inventory
+        docs=desired_docs(self.schema,self.seed,1000)
+        class Fake:
+            def get_doc(self,path):
+                if path=="games/slide": return {"fields":{"title":value("different")}}
+                if path=="gameCategories/puzzle": return {"fields":{k:value(v) for k,v in docs[path].items()}}
+                return None
+            def index_list(self,group): return []
+        missing,conflicts,existing,planned,ready,building=inventory(Fake(),docs,self.indexes)
+        self.assertEqual(conflicts,["games/slide"])
+        self.assertEqual(existing,["gameCategories/puzzle"])
+        self.assertEqual(len(missing),len(docs)-2)
+        self.assertEqual(len(planned),15)
+        self.assertEqual((ready,building),(0,0))
 if __name__=="__main__": unittest.main()
