@@ -42,3 +42,7 @@ test('distinguishes internal errors and cost buckets',()=>{
  assert.equal(quotaScope('me'),'summary');assert.equal(quotaScope('draft-generate'),'studio');assert.equal(quotaScope('chat-send'),'mutate');
  assert.ok(quotas.studio<quotas.summary&&quotas.summary<quotas.read);
 });
+
+test('initial saved page preserves time ordering and cursor',async()=>{
+ const {readPage,decodeCursor}=require('./pagination.cjs');const operations=[];const rows=Array.from({length:21},(_,i)=>({id:'game'+i,get:key=>key==='time'?100-i:undefined}));const q={orderBy(...args){operations.push(args);return this},limit(n){assert.equal(n,21);return this},async get(){return {docs:rows}}};const result=await readPage(q,{section:'saved',limit:20},'docId');assert.deepEqual(operations,[['time','desc'],['docId','desc']]);assert.equal(result.docs.length,20);assert.deepEqual(decodeCursor('saved',result.nextCursor),{id:'game19',time:81});
+});

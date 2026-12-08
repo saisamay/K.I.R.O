@@ -102,7 +102,7 @@ return async(req,res)=>{
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(path==='home-data'){
    const [application,saved,published]=await Promise.all([
-    d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{limit:20},FieldPath.documentId()),
+    d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
     db.collection('publishedGames').orderBy('published','desc').limit(30).get()
    ]);
    mark('data');timing();

@@ -182,7 +182,7 @@ function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).g
 function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
-function redrawAfterSync(){if(!user||userDialog.open)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
+function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
 function applyHome(current,result){
  Object.assign(current,{uid:result.uid,profile:result.profile,admin:result.admin,creator:result.creator,homeReady:true});
  current.saved=result.saved.items;current.cursors.saved=result.saved.nextCursor;
@@ -601,6 +601,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&userDialog.open){e.preventDefault();closeGame()}
 });
 authForm();visibility();
+if(auth.hosted){authBusy=true;$('#auth-submit').disabled=true;$('#auth-toggle').disabled=true;$('#auth-reset').disabled=true;$('#auth-error').textContent='Restoring your session…';}
 window.addEventListener('pageshow',e=>{if(auth.hosted&&e.persisted)auth.init().then(access).catch(()=>access(null))});
-auth.init().then(access).catch(e=>{$('#auth-error').textContent=e.message});
+auth.init().then(access).catch(e=>{$('#auth-error').textContent=e.message}).finally(()=>{authBusy=false;$('#auth-submit').disabled=false;$('#auth-toggle').disabled=false;$('#auth-reset').disabled=false});
 })();

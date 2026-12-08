@@ -40,3 +40,5 @@ test('competing requests in serialized transaction model',async()=>{
  assert.equal(result.filter(x=>x.status==='fulfilled').length,1);
  assert.equal(result.filter(x=>x.status==='rejected').length,1);
 });
+
+test('load reuses the verified account row without allowing changed identity',async()=>{const {db}=memory(),r=createUserRepository(db);await r.onboard(auth('a'),body());assert.equal((await r.load(auth('a'))).onboardingComplete,true);await assert.rejects(r.load(auth('a','other@example.com')),conflict);await assert.rejects(r.load({...auth('a'),email_verified:false}),e=>e.status===403)});
