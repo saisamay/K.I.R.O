@@ -1,0 +1,617 @@
+{
+  "version": 2,
+  "database": "(default)",
+  "engine": "Cloud Firestore Standard",
+  "timeConvention": "UTC epoch milliseconds for application fields; YYYY-MM-DD UTC for dates; native timestamps only for explicit TTL fields",
+  "source": "Kiro Database Design Document, pp. 3–8; stated 36, enumerated 37",
+  "entities": [
+    {
+      "entity": "app_user",
+      "domain": "identity",
+      "path": "users/{uid}",
+      "key": "uid=Firebase UID",
+      "fields": {
+        "uid": "id",
+        "email": "email",
+        "username": "slug",
+        "firstName": "text",
+        "lastName": "text",
+        "name": "text",
+        "avatarUrl": "url?",
+        "bio": "text",
+        "coins": "uint",
+        "isApprovedCreator": "bool?",
+        "accountStatus": "enum(active|suspended|disabled)",
+        "signupDate": "ms",
+        "onboardingComplete": "bool",
+        "schemaVersion": "uint"
+      },
+      "integrity": "uniqueEmails/{sha256(normalizedEmail)}, uniqueUsernames/{username}; existing fields and auth unchanged; approval source creatorApplications; coins server-only"
+    },
+    {
+      "entity": "follower",
+      "domain": "identity",
+      "path": "followers/{pairId}",
+      "key": "hash(followerUid,followedUid) ordered",
+      "fields": {
+        "followerUid": "id",
+        "followedUid": "id",
+        "createdAt": "ms"
+      },
+      "integrity": "both users exist; no self-follow; directional"
+    },
+    {
+      "entity": "friendship",
+      "domain": "identity",
+      "path": "friendships/{pairId}",
+      "key": "existing hash(sorted UIDs joined by colon), first 40 hex",
+      "fields": {
+        "members": "ids",
+        "from": "id",
+        "to": "id",
+        "status": "enum(pending|accepted|blocked)",
+        "time": "ms",
+        "updatedAt": "ms?"
+      },
+      "integrity": "exactly two sorted members for new records; from/to are members; no self friendship; only recipient accepts; legacy field compatibility"
+    },
+    {
+      "entity": "creator_application",
+      "domain": "identity",
+      "path": "creatorApplications/{uid}",
+      "key": "uid",
+      "fields": {
+        "uid": "id?",
+        "portfolioUrl": "url?",
+        "note": "text",
+        "status": "enum(pending|approved|rejected)",
+        "reviewedByAdminUid": "id?",
+        "reviewNotes": "text?",
+        "submittedAt": "ms?",
+        "reviewedAt": "ms?"
+      },
+      "integrity": "existing per-user current application; review history can be immutable subcollection; server admin only"
+    },
+    {
+      "entity": "game_category",
+      "domain": "studio",
+      "path": "gameCategories/{categoryId}",
+      "key": "normalized category slug",
+      "fields": {
+        "name": "text",
+        "iconUrl": "url?"
+      },
+      "integrity": "unique normalized name; stable key"
+    },
+    {
+      "entity": "ai_style_preset",
+      "domain": "studio",
+      "path": "aiStylePresets/{presetId}",
+      "key": "normalized preset slug",
+      "fields": {
+        "name": "text",
+        "type": "enum(visual_theme|engine_template|mechanic_mod)",
+        "promptModifier": "text",
+        "config": "map"
+      },
+      "integrity": "unique normalized name; admin controlled"
+    },
+    {
+      "entity": "game",
+      "domain": "studio",
+      "path": "games/{gameId}",
+      "key": "stable catalog id or random id",
+      "fields": {
+        "ownerUid": "id?",
+        "categoryId": "id",
+        "parentGameId": "id?",
+        "title": "text",
+        "description": "text",
+        "thumbnailUrl": "url?",
+        "isMultiplayer": "bool",
+        "maxPlayers": "uint",
+        "allowRemix": "bool",
+        "status": "enum(draft|submitted|under_review|approved|rejected|archived)",
+        "playCount": "uint",
+        "activeVersionId": "id?",
+        "createdAt": "ms",
+        "publishedAt": "ms?",
+        "source": "enum(builtin|creator)"
+      },
+      "integrity": "owner required for creator games; builtin owner null (system); category exists; active version belongs to game; only approved visible; playCount atomic"
+    },
+    {
+      "entity": "game_version",
+      "domain": "studio",
+      "path": "games/{gameId}/versions/{versionId}",
+      "key": "positive decimal version number",
+      "fields": {
+        "gameId": "id",
+        "versionNumber": "positive",
+        "promptText": "text?",
+        "authorUid": "id?",
+        "aiModelName": "text?",
+        "engineVersion": "text",
+        "sdkVersion": "text",
+        "stylePresetId": "id?",
+        "bundleUrl": "url?",
+        "runtimeEntry": "text?",
+        "config": "map",
+        "createdAt": "ms"
+      },
+      "integrity": "immutable; creator author exists; builtin author null; version belongs to game; bundle or bundled runtime required"
+    },
+    {
+      "entity": "game_collaborator",
+      "domain": "studio",
+      "path": "games/{gameId}/collaborators/{uid}",
+      "key": "uid",
+      "fields": {
+        "gameId": "id",
+        "uid": "id",
+        "role": "enum(owner|co_creator|prompt_editor|playtester)",
+        "tipSplitBps": "uint",
+        "inviteStatus": "enum(pending|accepted)",
+        "joinedAt": "ms?"
+      },
+      "integrity": "accepted payout splits sum 10000 basis points; owner matches game; no float accounting"
+    },
+    {
+      "entity": "game_submission_review",
+      "domain": "studio",
+      "path": "gameSubmissions/{submissionId}",
+      "key": "hash(gameId,versionId)",
+      "fields": {
+        "gameId": "id",
+        "versionId": "id",
+        "submittedByUid": "id",
+        "reviewerAdminUid": "id?",
+        "status": "enum(submitted|under_review|approved|rejected)",
+        "feedbackNotes": "text?",
+        "submittedAt": "ms",
+        "reviewedAt": "ms?"
+      },
+      "integrity": "version belongs to game; approved creator/editor submits; admin review; publish pointer atomically"
+    },
+    {
+      "entity": "saved_game",
+      "domain": "studio",
+      "path": "users/{uid}/saved/{gameId}",
+      "key": "gameId",
+      "fields": {
+        "time": "ms"
+      },
+      "integrity": "existing path and timestamp retained; parent user and game exist; unique pair"
+    },
+    {
+      "entity": "game_reaction",
+      "domain": "engagement",
+      "path": "games/{gameId}/reactions/{uid}",
+      "key": "uid",
+      "fields": {
+        "uid": "id",
+        "reactionType": "enum(like|fire|mindblown|laugh)",
+        "createdAt": "ms"
+      },
+      "integrity": "one reaction per user/game; user and game exist"
+    },
+    {
+      "entity": "game_comment",
+      "domain": "engagement",
+      "path": "games/{gameId}/comments/{commentId}",
+      "key": "random id",
+      "fields": {
+        "authorUid": "id",
+        "text": "text",
+        "isDeleted": "bool",
+        "createdAt": "ms",
+        "replyToCommentId": "id?"
+      },
+      "integrity": "parent reply in same game; soft delete; bounded text"
+    },
+    {
+      "entity": "game_share",
+      "domain": "engagement",
+      "path": "gameShares/{shareId}",
+      "key": "random id or operation id",
+      "fields": {
+        "gameId": "id",
+        "sharedByUid": "id",
+        "channel": "enum(in_app_chat|whatsapp|copy_link|external)",
+        "sharedAt": "ms",
+        "conversationId": "id?"
+      },
+      "integrity": "conversation membership for in-app share; game exists"
+    },
+    {
+      "entity": "story",
+      "domain": "engagement",
+      "path": "stories/{storyId}",
+      "key": "random id; legacy uid_day stays",
+      "fields": {
+        "owner": "id",
+        "mediaUrl": "url?",
+        "mediaType": "enum(image|clip)?",
+        "caption": "text?",
+        "createdAt": "ms",
+        "expiresAt": "ms",
+        "gameId": "id?",
+        "sessionId": "id?"
+      },
+      "integrity": "expiresAt=createdAt+86400000; read filter enforced; legacy time/expires/text adapter; no TTL required for logical expiry"
+    },
+    {
+      "entity": "story_view",
+      "domain": "engagement",
+      "path": "stories/{storyId}/views/{uid}",
+      "key": "uid",
+      "fields": {
+        "viewerUid": "id",
+        "reactionEmoji": "text?",
+        "viewedAt": "ms"
+      },
+      "integrity": "unique viewer/story; story visible to viewer and not expired"
+    },
+    {
+      "entity": "conversation",
+      "domain": "communication",
+      "path": "conversations/{conversationId}",
+      "key": "random group id or deterministic direct pair",
+      "fields": {
+        "createdByUid": "id",
+        "type": "enum(direct|group)",
+        "title": "text?",
+        "avatarUrl": "url?",
+        "createdAt": "ms",
+        "lastMessageAt": "ms?"
+      },
+      "integrity": "direct pair unique; canonical membership subcollection; legacy groups/friendships remain until migration"
+    },
+    {
+      "entity": "conversation_member",
+      "domain": "communication",
+      "path": "conversations/{conversationId}/members/{uid}",
+      "key": "uid",
+      "fields": {
+        "uid": "id",
+        "role": "enum(admin|member)",
+        "isMuted": "bool",
+        "joinedAt": "ms",
+        "lastReadMessageId": "id?"
+      },
+      "integrity": "last read belongs to same conversation; owner/admin changes membership"
+    },
+    {
+      "entity": "chat_message",
+      "domain": "communication",
+      "path": "conversations/{conversationId}/messages/{messageId}",
+      "key": "random id or operation id",
+      "fields": {
+        "senderUid": "id",
+        "type": "enum(text|media|game_card|challenge_card|lobby_invite|story_reply)",
+        "bodyText": "text?",
+        "mediaUrl": "url?",
+        "gameId": "id?",
+        "challengeId": "id?",
+        "lobbyId": "id?",
+        "replyToMessageId": "id?",
+        "createdAt": "ms"
+      },
+      "integrity": "sender member; payload matches type; reply in same conversation; append-only except moderation"
+    },
+    {
+      "entity": "call_session",
+      "domain": "communication",
+      "path": "conversations/{conversationId}/calls/{callId}",
+      "key": "random id",
+      "fields": {
+        "initiatedByUid": "id",
+        "type": "enum(video|audio)",
+        "status": "enum(ringing|active|ended|missed)",
+        "rtcRoomId": "id",
+        "startedAt": "ms?",
+        "endedAt": "ms?"
+      },
+      "integrity": "members only; RTC transport external; terminal states"
+    },
+    {
+      "entity": "call_participant",
+      "domain": "communication",
+      "path": "conversations/{conversationId}/calls/{callId}/participants/{uid}",
+      "key": "uid",
+      "fields": {
+        "uid": "id",
+        "joinStatus": "enum(joined|declined|missed)",
+        "joinedAt": "ms?",
+        "leftAt": "ms?"
+      },
+      "integrity": "conversation member; valid join/leave times"
+    },
+    {
+      "entity": "play_lobby",
+      "domain": "communication",
+      "path": "playLobbies/{lobbyId}",
+      "key": "random id",
+      "fields": {
+        "gameId": "id",
+        "hostUid": "id",
+        "joinCode": "slug",
+        "status": "enum(waiting|in_progress|completed|cancelled)",
+        "maxPlayers": "positive",
+        "conversationId": "id?",
+        "createdAt": "ms",
+        "startedAt": "ms?",
+        "endedAt": "ms?"
+      },
+      "integrity": "unique 8-character join code via lobbyCodes; capacity checked in transaction; host member"
+    },
+    {
+      "entity": "play_lobby_member",
+      "domain": "communication",
+      "path": "playLobbies/{lobbyId}/members/{uid}",
+      "key": "uid",
+      "fields": {
+        "uid": "id",
+        "isReady": "bool",
+        "finalScore": "uint?",
+        "rankPosition": "positive?",
+        "joinedAt": "ms"
+      },
+      "integrity": "capacity/ready gates; authoritative result only"
+    },
+    {
+      "entity": "game_session",
+      "domain": "gameplay",
+      "path": "gameSessions/{sessionId}",
+      "key": "random opaque session id",
+      "fields": {
+        "uid": "id",
+        "gameId": "id",
+        "versionId": "id",
+        "lobbyId": "id?",
+        "score": "uint",
+        "levelReached": "uint",
+        "outcome": "enum(win|lose|abandoned)?",
+        "durationSec": "uint",
+        "startedAt": "ms",
+        "completedAt": "ms?",
+        "status": "enum(active|completed|abandoned)"
+      },
+      "integrity": "game/version match; verified ownership; terminal once; bounded events; server proof"
+    },
+    {
+      "entity": "game_progress",
+      "domain": "gameplay",
+      "path": "users/{uid}/gameProgress/{gameId}",
+      "key": "gameId",
+      "fields": {
+        "gameId": "id",
+        "highestLevel": "uint",
+        "bestScore": "uint",
+        "saveState": "map",
+        "totalPlaySec": "uint",
+        "updatedAt": "ms"
+      },
+      "integrity": "monotonic verified best/level and cumulative duration; bounded save state; idempotent completed sessions"
+    },
+    {
+      "entity": "reward_rule",
+      "domain": "gameplay",
+      "path": "games/{gameId}/rewardRules/{ruleId}",
+      "key": "normalized event code",
+      "fields": {
+        "gameId": "id",
+        "eventCode": "slug",
+        "type": "enum(level_complete|milestone|challenge)",
+        "difficulty": "text?",
+        "coinAmount": "positive",
+        "maxClaimsPerUser": "positive",
+        "isActive": "bool"
+      },
+      "integrity": "unique game/event; admin only; versioned policy at session/claim; validator strategy required"
+    },
+    {
+      "entity": "user_reward_claim",
+      "domain": "gameplay",
+      "path": "users/{uid}/rewardClaims/{claimId}",
+      "key": "hash(gameId,ruleId,claimNumber)",
+      "fields": {
+        "uid": "id",
+        "gameId": "id",
+        "ruleId": "id",
+        "claimNumber": "positive",
+        "sessionId": "id",
+        "coinTransactionId": "id",
+        "claimedAt": "ms"
+      },
+      "integrity": "max claims enforced by counter transaction; session proof; one claim and ledger credit atomically; unique session/rule operation"
+    },
+    {
+      "entity": "user_streak",
+      "domain": "gameplay",
+      "path": "users/{uid}/streaks/activity",
+      "key": "fixed activity",
+      "fields": {
+        "currentStreakDays": "uint",
+        "longestStreakDays": "uint",
+        "lastActiveDate": "date",
+        "freezeTokensCount": "uint"
+      },
+      "integrity": "calendar policy UTC; at most one update per day; longest >= current"
+    },
+    {
+      "entity": "friendship_streak",
+      "domain": "gameplay",
+      "path": "friendships/{pairId}/streaks/coop",
+      "key": "fixed coop",
+      "fields": {
+        "currentStreakDays": "uint",
+        "longestStreakDays": "uint",
+        "lastCoopDate": "date"
+      },
+      "integrity": "accepted friendship; verified co-op session; one update per day"
+    },
+    {
+      "entity": "quest_definition",
+      "domain": "gameplay",
+      "path": "questDefinitions/{questId}",
+      "key": "normalized quest code",
+      "fields": {
+        "questCode": "slug",
+        "title": "text",
+        "targetAction": "enum(play_games|remix_game|group_play|beat_challenge)",
+        "targetCount": "positive",
+        "rewardCoins": "positive",
+        "isActive": "bool"
+      },
+      "integrity": "admin configuration; unique code"
+    },
+    {
+      "entity": "user_quest_progress",
+      "domain": "gameplay",
+      "path": "users/{uid}/questProgress/{questProgressId}",
+      "key": "hash(questId,questDate)",
+      "fields": {
+        "questId": "id",
+        "questDate": "date",
+        "currentCount": "uint",
+        "isCompleted": "bool",
+        "claimedTxId": "id?"
+      },
+      "integrity": "unique user/quest/day; verified activity; credit once atomically"
+    },
+    {
+      "entity": "leaderboard_entry",
+      "domain": "gameplay",
+      "path": "games/{gameId}/leaderboards/{entryId}",
+      "key": "hash(periodKey,uid)",
+      "fields": {
+        "gameId": "id",
+        "uid": "id",
+        "periodKey": "text",
+        "bestScore": "uint",
+        "bestSessionId": "id",
+        "updatedAt": "ms"
+      },
+      "integrity": "verified completed session; monotonic best; deterministic tie ordering"
+    },
+    {
+      "entity": "score_challenge",
+      "domain": "gameplay",
+      "path": "scoreChallenges/{challengeId}",
+      "key": "random id",
+      "fields": {
+        "gameId": "id",
+        "challengerUid": "id",
+        "targetUid": "id",
+        "targetScore": "uint",
+        "coinWager": "uint",
+        "status": "enum(open|won_by_target|won_by_challenger|expired)",
+        "expiresAt": "ms",
+        "createdAt": "ms",
+        "conversationId": "id?",
+        "winnerUid": "id?"
+      },
+      "integrity": "different users; verified result; wager escrow/refund atomic; virtual coins only"
+    },
+    {
+      "entity": "coin_transaction",
+      "domain": "economy",
+      "path": "users/{uid}/ledger/{txId}",
+      "key": "hash(global operation id, uid, leg)",
+      "fields": {
+        "uid": "id",
+        "txType": "enum(game_reward|quest_reward|store_purchase|tip_sent|tip_received|wager_lock|wager_payout|creator_milestone)",
+        "amount": "int",
+        "balanceAfter": "uint",
+        "referenceType": "text",
+        "referenceId": "id",
+        "idempotencyKey": "text",
+        "createdAt": "ms"
+      },
+      "integrity": "append-only; global operation reservation; balance >=0; existing legacy ledger rows read by adapter; do not change prior amounts"
+    },
+    {
+      "entity": "store_item",
+      "domain": "economy",
+      "path": "storeItems/{itemId}",
+      "key": "normalized SKU",
+      "fields": {
+        "skuCode": "slug",
+        "name": "text",
+        "type": "enum(avatar_frame|profile_badge|sticker_pack|streak_freeze|ai_prompt_credits)",
+        "coinPrice": "positive",
+        "assetUrl": "url?",
+        "isConsumable": "bool",
+        "isActive": "bool"
+      },
+      "integrity": "unique SKU; admin controlled"
+    },
+    {
+      "entity": "user_inventory",
+      "domain": "economy",
+      "path": "users/{uid}/inventory/{itemId}",
+      "key": "itemId",
+      "fields": {
+        "itemId": "id",
+        "quantity": "uint",
+        "isEquipped": "bool",
+        "acquiredAt": "ms"
+      },
+      "integrity": "unique user/item; quantity nonnegative; purchase atomic with debit"
+    },
+    {
+      "entity": "creator_tip",
+      "domain": "economy",
+      "path": "creatorTips/{tipId}",
+      "key": "operation id",
+      "fields": {
+        "senderUid": "id",
+        "gameId": "id",
+        "totalCoins": "positive",
+        "message": "text?",
+        "senderTxId": "id",
+        "createdAt": "ms"
+      },
+      "integrity": "accepted collaborator basis-point split; deterministic integer remainder; sum credits equals debit; one atomic operation"
+    }
+  ],
+  "internal": [
+    {
+      "path": "uniqueEmails/{hash}",
+      "purpose": "existing email uniqueness"
+    },
+    {
+      "path": "uniqueUsernames/{username}",
+      "purpose": "existing username uniqueness"
+    },
+    {
+      "path": "lobbyCodes/{code}",
+      "purpose": "unique active lobby code"
+    },
+    {
+      "path": "operationKeys/{hash}",
+      "purpose": "global idempotency reservation"
+    },
+    {
+      "path": "users/{uid}/rewardCounters/{ruleKey}",
+      "purpose": "transactional claim cap"
+    },
+    {
+      "path": "schemaMetadata/current",
+      "purpose": "applied schema version and manifest hash"
+    },
+    {
+      "path": "requestBudgets/{key}",
+      "purpose": "existing API quotas"
+    },
+    {
+      "path": "chatRate/{uid}",
+      "purpose": "existing chat throttle"
+    },
+    {
+      "path": "studioRate/{uid}",
+      "purpose": "existing studio throttle"
+    }
+  ]
+}
