@@ -15,11 +15,13 @@ function status(text=''){const bar=$('#app-status');bar.textContent=text;bar.hid
 function restore(){
  try{
   const raw=JSON.parse(localStorage.getItem(backing())||'{}'), clean=defaults();
+  const allowed=auth.hosted?new Set(['liked','counts','played','best','wins']):null;
   for(const [k,v] of Object.entries(clean)){
+   if(allowed&&!allowed.has(k))continue;
    const val=raw?.[k];
    if(Array.isArray(v)?Array.isArray(val):v!==null&&typeof v==='object'?val&&typeof val==='object'&&!Array.isArray(val):typeof v===typeof val)clean[k]=val;
   }
-  if(Array.isArray(raw?.ledger))clean.ledger=raw.ledger;
+  if(!auth.hosted&&Array.isArray(raw?.ledger))clean.ledger=raw.ledger;
   return clean;
  }catch{return defaults()}
 }
@@ -116,7 +118,7 @@ function gate(title,description){
  const pane=el('section','','auth-gate');authPane=pane;pane.append(el('p','Kiro','wordmark'),el('h1',title),el('p',description));$('#login').append(pane);
  const feedback=el('p');feedback.setAttribute('role','status');
  const input=(label,type='text',max=60)=>{const x=control('input',label);x.type=type;x.maxLength=max;x.placeholder=label;pane.append(el('p',label),x);return x};
- const action=(label,fn)=>{const btn=el('button',label,'brand-button');btn.type='button';btn.onclick=async()=>{btn.disabled=true;feedback.textContent='';try{await fn()}catch(e){feedback.textContent=e.message||'Try again.'}finally{btn.disabled=false}};pane.append(btn);return btn};
+ const action=(label,fn)=>{const btn=el('button',label,'brand-button');btn.type='button';btn.onclick=async()=>{if(authPane!==pane)return;const buttons=[...pane.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);feedback.textContent='';try{await fn()}catch(e){if(authPane===pane)feedback.textContent=e.message||'Try again.'}finally{buttons.forEach(x=>x.disabled=false)}};pane.append(btn);return btn};
  const cancel=()=>action('Sign out / change account',async()=>{await auth.cancelTotp();await auth.close();await access(null)});
  pane.append(feedback);return {pane,input,action,cancel,feedback};
 }
@@ -152,7 +154,7 @@ function connectionGate(next){
 async function access(next){
  const epoch=++accessEpoch, prior=user?.uid; if(auth.hosted&&prior&&prior!==next?.uid){try{localStorage.removeItem('afterglow:profile:v2:'+prior)}catch{}} if(!next)mfaChoice.clear();
  clearVerificationPane();$('#auth-form').style.removeProperty('display');
- user=null;model=null;d=null;pending=null;gateReset();screen.replaceChildren();notifyNative();
+ gateReset();user=null;model=null;d=null;pending=null;screen.replaceChildren();$('#shell').hidden=true;$('#login').hidden=false;notifyNative();
  if(auth.hosted&&next?.challenge){challengeGate(next);return}
  if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
  if(auth.hosted&&next){
@@ -237,7 +239,7 @@ function render(){
  }
 }
 function ranked(){return [...games].sort((l,r)=>(d.counts[r.genre]||0)-(d.counts[l.genre]||0));}
-async function toggleSaved(id){const saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
+async function toggleSaved(id){const current=d,epoch=accessEpoch,saved=!d.saved.includes(id);if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);write()}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
 function tile(game){const t=b('',()=>launch(game),'tile');t.setAttribute('aria-label',game.title);t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
 function grid(list){const g=el('div','','grid');g.append(...list.map(tile));return g}

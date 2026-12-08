@@ -1,4 +1,5 @@
 'use strict';
+const {diagnostic}=require('./diagnostics.cjs');
 function createReadiness(probe,{clock=Date.now,timeoutMs=1500,healthyMs=20000,unhealthyMs=5000}={}){
  let checked,validUntil=0,pending,rawInFlight=false;
  return function ready(){
@@ -6,7 +7,7 @@ function createReadiness(probe,{clock=Date.now,timeoutMs=1500,healthyMs=20000,un
   if(pending)return pending;
   if(rawInFlight)return Promise.resolve(false);
   rawInFlight=true;
-  const raw=Promise.resolve().then(probe).then(()=>true,()=>false).finally(()=>{rawInFlight=false;});
+  const raw=Promise.resolve().then(probe).then(()=>true,error=>{diagnostic('firestore_readiness',error);return false}).finally(()=>{rawInFlight=false;});
   let timer;
   const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),timeoutMs);});
   pending=Promise.race([raw,timeout]).then(ok=>{

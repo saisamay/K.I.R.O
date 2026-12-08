@@ -26,7 +26,8 @@ async function verifyAccount(account){
  assert.equal(apply.status,200,'Verification link failed');
  return {email:account.email,...await identity('signInWithPassword',account.email)};
 }
-async function register(label){return verifyAccount(await registerUnverified(label))}
+async function register(label){const user=await verifyAccount(await registerUnverified(label));await onboard(user);return user}
+async function onboard(user){return call(user,'onboarding-complete',{username:'u_'+randomUUID().replace(/-/g,'').slice(0,20),firstName:'Test',lastName:'Player'})}
 async function call(user,route,body={},expected=200){
  const headers={'content-type':'application/json'};if(user)headers.authorization='Bearer '+user.idToken;
  const r=await fetch(root+'/api/online/'+route,{method:'POST',headers,body:JSON.stringify(body)});const txt=await r.text();
@@ -51,9 +52,20 @@ function solve(initial){
  const verified=await verifyAccount(pendingVerification);
  assert.equal(verified.localId,pendingVerification.localId);
  await call(pendingVerification,'profile',{name:'Stale token'},403);
+ await call(verified,'profile',{name:'Verified test'},403);
+ await onboard(verified);
  await call(verified,'profile',{name:'Verified test'});
  assert.equal((await call(verified,'me')).profile.name,'Verified test');
  const alice=await register('alice'), bob=await register('bob'), outsider=await register('outsider');
+ const duplicate=await verifyAccount(await registerUnverified('duplicate'));
+ const aliceProfile=(await call(alice,'onboarding-status')).profile;
+ await call(duplicate,'onboarding-complete',{username:aliceProfile.username.toUpperCase(),firstName:'Other',lastName:'Player'},409);
+ await call(duplicate,'onboarding-complete',{username:'u_'+randomUUID().replace(/-/g,'').slice(0,20),firstName:'Other',lastName:'Player',coins:900},400);
+ const race1=await verifyAccount(await registerUnverified('race1')),race2=await verifyAccount(await registerUnverified('race2'));
+ const raceBody={username:'r_'+randomUUID().replace(/-/g,'').slice(0,20),firstName:'Race',lastName:'Player'};
+ const race=await Promise.allSettled([call(race1,'onboarding-complete',raceBody),call(race2,'onboarding-complete',raceBody)]);
+ assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+ assert.match(String(race.find(x=>x.status==='rejected').reason),/Username unavailable/);
  await call(null,'me',{},401);await call(alice,'profile',{name:'Alice Arcade'});await call(bob,'profile',{name:'Bob Builder'});
  await call(alice,'friend-request',{userId:bob.localId});
  const request=(await call(bob,'me')).friends[0];
@@ -118,6 +130,6 @@ function solve(initial){
  if(remainder<1000)await new Promise(resolve=>setTimeout(resolve,remainder+25));
  await db.collection('requestBudgets').doc(outsider.localId+'_mutate').set({bucket:Math.floor(Date.now()/60000),used:50});
  await call(outsider,'profile',{name:'Outsider'},429);
- assert.equal((await call(outsider,'me')).profile,null);
+ assert.equal((await call(outsider,'me')).profile.name,'Test Player');
  console.log('PASS: Firebase Auth, profile, friend acceptance, DM/group access, Stories, creator/admin review, shared versioning, publication and saved-game isolation and three replay-safe verified reward levels, batched peer names, and quota enforcement.');
 })().catch(e=>{console.error(e);process.exitCode=1});

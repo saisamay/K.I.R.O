@@ -6,6 +6,7 @@ const {makeDraft}=require('./studio.cjs');
 const crypto=require('node:crypto');
 const {RequestError,errorResponse,deny,parsePath,parseRequest,readToken,requiresAdmin,quotaScope,quotas}=require('./request.cjs');
 const {createReadiness}=require('./health.cjs');
+const {diagnostic}=require('./diagnostics.cjs');
 const {readPage}=require('./pagination.cjs');
 const {createUserRepository}=require('./user-repository.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
@@ -264,7 +265,7 @@ return async(req,res)=>{
   res.json(r);
  }catch(e){
   const {status,message,retryAfter}=errorResponse(e);
-  if(status>=500)console.error('Kiro API operation failed',{route:parsePath(req.path),status});
+  if(status>=500){console.error('Kiro API operation failed',{route:parsePath(req.path),status});diagnostic('api_operation',e)}
   if(status===429)res.set('Retry-After',String(retryAfter||2));
   res.status(status).json({error:message});
  }
