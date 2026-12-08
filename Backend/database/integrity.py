@@ -72,7 +72,7 @@ def check(users, emails, names, apps):
         if row.get("status") not in ("pending","approved","rejected"):issues["invalid_creator_status"]+=1
     return dict(issues)
 
-def rules_source_matches(api):
+def deployed_rules_sources(api):
     def get(path):
         url="https://firebaserules.googleapis.com/v1/"+path
         req=urllib.request.Request(url,headers={"Authorization":"Bearer "+api.token})
@@ -85,6 +85,10 @@ def rules_source_matches(api):
     if not re.fullmatch(r"projects/"+re.escape(api.project)+r"/rulesets/[A-Za-z0-9_-]+",name):
         raise RuntimeError("Unexpected ruleset reference")
     sources=get(name).get("source",{}).get("files",[])
+    return sources
+
+def rules_source_matches(api):
+    sources=deployed_rules_sources(api)
     expected=(HERE.parent/"firestore.rules").read_text().strip()
     return len(sources)==1 and sources[0].get("content","").strip()==expected
 
