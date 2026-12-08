@@ -56,11 +56,14 @@ export const cloudAuth={
   await reauthenticateWithCredential(current,EmailAuthProvider.credential(current.email,password));
   const secret=await TotpMultiFactorGenerator.generateSecret(await multiFactor(current).getSession());
   if(auth.currentUser!==current||epoch!==operationEpoch)throw Error('Session changed.');
-  enrollment={current,secret};return secret.secretKey;
+  enrollment={current,secret};return {key:secret.secretKey,uri:secret.generateQrCodeUrl(current.email,'Kiro'),deadline:secret.enrollmentCompletionDeadline,interval:secret.codeIntervalSeconds};
  },
  async finishTotp(code){
   const pending=enrollment;if(!pending||auth.currentUser!==pending.current||!/^\d{6}$/.test(code))throw Error('Enter a valid authenticator code.');
-  await multiFactor(pending.current).enroll(TotpMultiFactorGenerator.assertionForEnrollment(pending.secret,code),'Kiro Authenticator');
+  if(Date.parse(pending.secret.enrollmentCompletionDeadline)<=Date.now()){enrollment=null;throw Error('Setup expired. Start again to generate a new QR code.')}
+  try{await multiFactor(pending.current).enroll(TotpMultiFactorGenerator.assertionForEnrollment(pending.secret,code),'Kiro Authenticator')}
+  catch(e){const c=String(e.code||'');const messages={'auth/invalid-verification-code':'Code rejected. Check automatic time, the new Kiro entry, and try a fresh code.','auth/code-expired':'Code expired. Start setup again if needed.','auth/session-expired':'Setup expired. Start again.','auth/invalid-multi-factor-session':'Setup session invalid or expired. Start again.','auth/requires-recent-login':'Please start setup again and confirm your password.','auth/operation-not-allowed':'TOTP enrollment is not allowed by Firebase configuration.','auth/network-request-failed':'Network error. Check your connection.'};throw Error((messages[c]||'Firebase could not enroll the authenticator.')+( /^auth\/[a-z-]+$/.test(c)?' ('+c+')':''))}
+
   enrollment=null;await pending.current.getIdToken(true);return pack(pending.current);
  },
  cancelTotp(){clearPending()},

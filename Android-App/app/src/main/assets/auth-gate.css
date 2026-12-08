@@ -1,1 +1,3 @@
 .auth-gate{width:min(100%,420px);padding:24px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}.auth-gate input,.auth-gate select,.auth-gate button{width:100%;box-sizing:border-box;min-height:44px}.auth-gate p{margin:0}.auth-gate code{user-select:text;padding:12px;border:1px solid currentColor;border-radius:8px}.auth-gate [role=status]{min-height:1em}
+
+.totp-qr{width:min(100%,260px);height:auto;align-self:center;background:white;padding:8px;box-sizing:border-box;image-rendering:pixelated}.auth-gate details code{display:block;margin-top:8px}.auth-gate details summary{cursor:pointer}

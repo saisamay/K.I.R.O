@@ -131,13 +131,17 @@ function challengeGate(next){
 function enrollGate(next){
  const g=gate('Secure your account','Optional: use an authenticator app for two-factor authentication.');
  const password=g.input('Confirm password','password',100);password.autocomplete='current-password';
- g.action('Set up authenticator',async()=>{let key;try{key=await auth.beginTotp(password.value)}finally{password.value=''}
+ g.action('Set up authenticator',async()=>{let data;try{data=await auth.beginTotp(password.value)}finally{password.value=''}
   if(authPane!==g.pane)return;
-  const setup=gate('Connect authenticator','In your authenticator app, add a time-based account named Kiro using this setup key. Keep it private.');
-  const secret=el('code',key);secret.style.overflowWrap='anywhere';setup.pane.append(secret);
+  const setup=gate('Connect authenticator','In Microsoft Authenticator, tap + → Other account, then scan this QR code. Use the new Kiro entry, not an existing Microsoft account.');
+  const qr=window.qrcode(0,'M');qr.addData(data.uri,'Byte');qr.make();
+  const image=el('img');image.alt='Scan this private Kiro authenticator setup code';image.className='totp-qr';image.src=qr.createDataURL(5,20);setup.pane.append(image);
+  const manual=el('details');manual.append(el('summary','Setting up on the same phone? Enter key manually'));const secret=el('code',data.key);secret.style.overflowWrap='anywhere';manual.append(secret);setup.pane.append(manual);
+  setup.pane.append(el('p','Keep this setup key private. Enable automatic date and time on your phone. Use a fresh six-digit code from the new Kiro entry.'));
+  if(Number.isFinite(Date.parse(data.deadline)))setup.pane.append(el('p','Setup expires at '+new Date(data.deadline).toLocaleTimeString()+'. Start again if expired.'));
   const code=setup.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
-  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.trim());code.value='';secret.textContent='';mfaChoice.add(result.uid);await access(result)});
-  setup.action('Back',async()=>{await auth.cancelTotp();secret.textContent='';enrollGate(next)});setup.cancel();
+  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.replace(/\s/g,''));code.value='';secret.textContent='';image.removeAttribute('src');mfaChoice.add(result.uid);await access(result)});
+  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next)});setup.cancel();
  });
  g.action('Skip for now',async()=>{await auth.cancelTotp();mfaChoice.add(next.uid);await access(next)});g.cancel();
 }
@@ -323,6 +327,7 @@ function showProfile(){
  const gamesTab=b('▦  Games',()=>renderSection('games')), savedTab=b('▱  Saved',()=>renderSection('saved'));
  const notice=el('p','','fine');notice.id='notice';tab.append(gamesTab,savedTab);
  const actions=el('div','','row');actions.append(b('Make Your Own Game',()=>go('mog'),'brand-button'),b('Log out',async()=>{await auth.close();await access(null)}));
+ if(auth.hosted){if(user.totp)actions.append(el('p','Authenticator enabled'));else actions.append(b('Enable two-factor authentication',()=>enrollGate(user),'brand-button'));}
  const activity=el('section');
  activity.append(el('h2','Activity & progress'),el('p','Games played: '+Object.keys(d.played).length),
   el('p','Creator status: '+(model?.creator||d.creator).replace('_',' ')));
