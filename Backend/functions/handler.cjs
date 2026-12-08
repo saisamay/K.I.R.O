@@ -7,8 +7,10 @@ const crypto=require('node:crypto');
 const {RequestError,errorResponse,deny,parsePath,parseRequest,readToken,requiresAdmin,quotaScope,quotas}=require('./request.cjs');
 const {createReadiness}=require('./health.cjs');
 const {readPage}=require('./pagination.cjs');
+const {createUserRepository}=require('./user-repository.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
+ const users=createUserRepository(db,clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -89,6 +91,9 @@ return async(req,res)=>{
   const uid=id(auth.uid), mine=root('users',uid);
   await enforceQuota(uid,path);
   let r={ok:true};
+  if(path==='onboarding-status')return res.json(await users.status(auth));
+  if(path==='onboarding-complete')return res.json({profile:await users.onboard(auth,b)});
+  if(!(await users.status(auth)).complete)deny('Complete your profile first',403);
   if(path==='me'&&b.compact===true){
    const [profile,application]=await Promise.all([d(mine),d(root('creatorApplications',uid))]);
    r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied'};

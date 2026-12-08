@@ -12,6 +12,7 @@ const int=x=>Number.isSafeInteger(x)&&x>=0;
 const level=x=>Number.isSafeInteger(x)&&x>=1&&x<=3;
 const scope={userId:uid,groupId:uid};
 const routes=Object.freeze(Object.assign(Object.create(null),{
+ 'onboarding-status':{}, 'onboarding-complete':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300},
  me:{friendNames:bool,compact:bool}, 'account-page':{section:x=>SECTIONS.includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256,friendNames:bool}, profile:{name:txt(36)}, 'saved-set':{gameId:uid,saved:bool}, search:{userId:uid}, 'friend-request':{userId:uid}, 'friend-decision':{id:uid,accept:bool},
  'group-create':{title:txt(45),members:x=>Array.isArray(x)&&x.length<=4&&x.every(uid)}, 'chat-send':{...scope,text:txt(500)}, 'chat-list':scope,
  'meeting-list':scope,'meeting-create':{...scope,title:txt(60),when:int}, 'meeting-rsvp':{...scope,id:uid,attend:bool}, 'story-post':{text:txt(150),gameId:uid},stories:{},
@@ -19,7 +20,7 @@ const routes=Object.freeze(Object.assign(Object.create(null),{
  'draft-review':{id:uid,status:x=>['Under Review','Approved','Rejected'].includes(x)},'my-games':{},published:{},'puzzle-start':{level},
  'puzzle-claim':{level,session:x=>typeof x==='string'&&/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(x),moves:x=>Array.isArray(x)&&x.length>0&&x.length<=200&&x.every(Number.isSafeInteger)}
 }));
-const optional=new Set(['groupId','level','revision','accept','approve','members','friendNames','compact','limit','cursor']);
+const optional=new Set(['bio','groupId','level','revision','accept','approve','members','friendNames','compact','limit','cursor']);
 const adminRoutes=new Set(['admin-list','admin-creator','draft-review']);
 function requiresAdmin(path){return adminRoutes.has(path);}
 function parsePath(value){return typeof value==='string'&&value.match(/^\/(?:api\/online\/)?([a-z-]{1,44})\/?$/)?.[1]||'';}
