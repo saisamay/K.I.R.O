@@ -9,9 +9,11 @@ const {createReadiness}=require('./health.cjs');
 const {diagnostic}=require('./diagnostics.cjs');
 const {readPage}=require('./pagination.cjs');
 const {createUserRepository}=require('./user-repository.cjs');
+const {createFollowRepository}=require('./follow-repository.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
+ const follows=createFollowRepository(db,clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -146,6 +148,10 @@ return async(req,res)=>{
    }
   }else if(path==='search'){
    const target=id(b.userId), person=await d(root('users',target));r={userId:target,name:person?.name||null};
+  }else if(path==='follow-status'){
+   r=await follows.status(uid,b.userId);
+  }else if(path==='follow-set'){
+   r=await follows.set(uid,b.userId,b.following);
   }else if(path==='friend-request'){
    const peer=id(b.userId);if(peer===uid||!await d(root('users',peer)))deny('User not found',404);
    const ref=root('friendships',key(uid,peer));

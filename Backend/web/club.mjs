@@ -108,7 +108,30 @@ async function render(previous){
  more('ledger','Load more rewards',ledger);
  const connections=panel('Friends & group chat'), code=field('Friend code','text',128), groupName=field('New group name');
  const target=elem('div');
- connections.append(code,button('Find player',async()=>{const r=await api('search',{userId:code.value.trim()});target.textContent=r.name||'No matching player';}),button('Send friend request',async()=>{await api('friend-request',{userId:code.value.trim()});await render()}),target);
+ let searchVersion=0;
+ code.addEventListener('input',()=>{searchVersion++;target.replaceChildren()});
+ connections.append(code,button('Find player',async()=>{
+  const peer=code.value.trim(),version=++searchVersion;
+  target.replaceChildren(elem('p','Searching…'));
+  try{
+   const r=await api('search',{userId:peer});
+   if(auth.currentUser?.uid!==uid||version!==searchVersion)return;
+   if(!r.name){target.replaceChildren(elem('p','No matching player'));return}
+   const label=elem('p',r.name);target.replaceChildren(label);
+   if(peer===uid)return;
+   const state=await api('follow-status',{userId:peer});
+   if(auth.currentUser?.uid!==uid||version!==searchVersion)return;
+   let following=state.following;
+   const toggle=button(following?'Unfollow':'Follow',async()=>{
+    if(auth.currentUser?.uid!==uid||version!==searchVersion)return;
+    const result=await api('follow-set',{userId:peer,following:!following});
+    if(auth.currentUser?.uid!==uid||version!==searchVersion)return;
+    following=result.following;toggle.textContent=following?'Unfollow':'Follow';
+    display(following?'Now following '+r.name+'.':'Unfollowed '+r.name+'.');
+   });
+   target.append(toggle);
+  }catch(e){if(version===searchVersion)target.replaceChildren(elem('p','Could not load player. Try again.'));throw e}
+ }),button('Send friend request',async()=>{await api('friend-request',{userId:code.value.trim()});await render()}),target);
  const check=[];
  for(const m of me.friends){
   const peer=m.members.find(x=>x!==me.uid), row=elem('p');connections.append(row);

@@ -1,0 +1,16 @@
+name: Kiro full-stack v2 checks
+on:
+  push:
+    branches: [feat/fullstack-integration-v2]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s Backend/database -p 'test_*.py' -v
+      - run: node --test Backend/functions/*.test.cjs Backend/web/*.test.cjs
+      - run: node --check Backend/functions/handler.cjs && node --check Backend/web/club.mjs
