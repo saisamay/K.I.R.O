@@ -1,0 +1,36 @@
+name: Kiro connected authentication QA APK
+on:
+  push:
+    branches: [feat/auth-user-integrity]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KIRO_PREVIEW_ORIGIN: https://kiro-app-staging-hrlglvl4f-saisamaysilla-7057.vercel.app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27596364c9af683
+        with:
+          persist-credentials: false
+      - name: Check and build Android staging variant
+        working-directory: Android-App
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bash ./gradlew --no-daemon :app:assembleDebug -PkiroRequireFirebase=true -PkiroEmailQa=true "-PkiroClubUrl=$KIRO_PREVIEW_ORIGIN"
+          mkdir -p ../artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/Kiro-Auth-Staging.apk
+          (cd ../artifacts && sha256sum Kiro-Auth-Staging.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../artifacts/Kiro-Auth-Staging.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Kiro-Auth-Staging-APK
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
