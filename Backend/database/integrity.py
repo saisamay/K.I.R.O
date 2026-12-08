@@ -87,10 +87,19 @@ def deployed_rules_sources(api):
     sources=get(name).get("source",{}).get("files",[])
     return sources
 
+def rules_match_expected(sources, expected):
+    # Only ignore blank lines, leading/trailing line whitespace and standalone
+    # line comments. Never strip whitespace inside expressions or string literals.
+    def canonical(source):
+        return tuple(line.strip() for line in source.splitlines()
+                     if line.strip() and not line.lstrip().startswith("//"))
+    return (len(sources)==1 and isinstance(sources[0].get("content"),str)
+            and canonical(sources[0]["content"])==canonical(expected))
+
 def rules_source_matches(api):
     sources=deployed_rules_sources(api)
-    expected=(HERE.parent/"firestore.rules").read_text().strip()
-    return len(sources)==1 and sources[0].get("content","").strip()==expected
+    expected=(HERE.parent/"firestore.rules").read_text()
+    return rules_match_expected(sources,expected)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

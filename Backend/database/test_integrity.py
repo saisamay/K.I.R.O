@@ -1,6 +1,6 @@
 import hashlib
 import unittest
-from integrity import check
+from integrity import check, rules_match_expected
 
 class IntegrityTests(unittest.TestCase):
     def setUp(self):
@@ -23,4 +23,12 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(issues["orphan_or_wrong_email_reservation"],1)
         self.assertEqual(issues["creator_identity_mismatch"],1)
         self.assertEqual(issues["invalid_creator_status"],1)
+    def test_verified_rules_comment_and_blank_line_difference(self):
+        from admin import HERE
+        expected=(HERE.parent/"firestore.rules").read_text()
+        deployed="\n".join(line for line in expected.splitlines() if not line.lstrip().startswith("//")).replace("rules_version = '2';","rules_version = '2';\n")
+        self.assertTrue(rules_match_expected([{"content":deployed}],expected))
+        self.assertFalse(rules_match_expected([{"content":deployed.replace("if false","if true")}],expected))
+        self.assertFalse(rules_match_expected([{"content":deployed},{"content":deployed}],expected))
+        self.assertFalse(rules_match_expected([{"content":deployed.replace("if false","if fal se")}],expected))
 if __name__=="__main__":unittest.main()
