@@ -1,0 +1,305 @@
+{
+  "catalogSource": "Games/assets/catalog.js",
+  "categories": [
+    {
+      "id": "arcade",
+      "name": "Arcade",
+      "iconUrl": null
+    },
+    {
+      "id": "puzzle",
+      "name": "Puzzle",
+      "iconUrl": null
+    },
+    {
+      "id": "endless_runner",
+      "name": "Endless Runner",
+      "iconUrl": null
+    },
+    {
+      "id": "party",
+      "name": "Party",
+      "iconUrl": null
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "iconUrl": null
+    },
+    {
+      "id": "sequence",
+      "name": "Sequence",
+      "iconUrl": null
+    },
+    {
+      "id": "reaction",
+      "name": "Reaction",
+      "iconUrl": null
+    },
+    {
+      "id": "catch",
+      "name": "Catch",
+      "iconUrl": null
+    },
+    {
+      "id": "timing",
+      "name": "Timing",
+      "iconUrl": null
+    }
+  ],
+  "games": [
+    {
+      "id": "afterglow",
+      "title": "Kiro Run",
+      "description": "Double-jump through a neon skyline.",
+      "categoryId": "endless_runner",
+      "genre": "Runner",
+      "icon": "☄",
+      "color": "#643f92",
+      "config": {
+        "theme": "neon",
+        "speed": 220,
+        "jumps": 2
+      },
+      "runtimeEntry": "bundled:afterglow"
+    },
+    {
+      "id": "moss",
+      "title": "Moss Circuit",
+      "description": "A forgiving forest run with spaced obstacles.",
+      "categoryId": "endless_runner",
+      "genre": "Runner",
+      "icon": "❧",
+      "color": "#316e5e",
+      "config": {
+        "theme": "forest",
+        "speed": 165,
+        "spawnMs": 1900,
+        "jumps": 1
+      },
+      "runtimeEntry": "bundled:moss"
+    },
+    {
+      "id": "frost",
+      "title": "Frostline",
+      "description": "Fast ice-blue runner with dense obstacles.",
+      "categoryId": "endless_runner",
+      "genre": "Runner",
+      "icon": "❄",
+      "color": "#3a6e96",
+      "config": {
+        "theme": "ice",
+        "speed": 305,
+        "spawnMs": 1050,
+        "jumps": 2
+      },
+      "runtimeEntry": "bundled:frost"
+    },
+    {
+      "id": "tile",
+      "title": "Glyph Garden",
+      "description": "Turn over cards to match six pairs.",
+      "categoryId": "memory",
+      "genre": "Memory",
+      "icon": "✿",
+      "color": "#844875",
+      "config": {
+        "pairs": 6,
+        "seconds": 60,
+        "symbols": [
+          "✿",
+          "♠",
+          "❖",
+          "✧",
+          "✺",
+          "☀"
+        ]
+      },
+      "runtimeEntry": "bundled:tile"
+    },
+    {
+      "id": "moon",
+      "title": "Moon Archive",
+      "description": "Match eight cosmic pairs before the clock runs out.",
+      "categoryId": "memory",
+      "genre": "Memory",
+      "icon": "☾",
+      "color": "#4c549a",
+      "config": {
+        "pairs": 8,
+        "seconds": 55,
+        "symbols": [
+          "☀",
+          "☽",
+          "♃",
+          "♄",
+          "☄",
+          "✦",
+          "☁",
+          "♆"
+        ]
+      },
+      "runtimeEntry": "bundled:moon"
+    },
+    {
+      "id": "echo",
+      "title": "Echo Grid",
+      "description": "Repeat a growing pattern of lit cells.",
+      "categoryId": "sequence",
+      "genre": "Sequence",
+      "icon": "◈",
+      "color": "#57539a",
+      "config": {
+        "cells": 4,
+        "goal": 6,
+        "flash": 480
+      },
+      "runtimeEntry": "bundled:echo"
+    },
+    {
+      "id": "flare",
+      "title": "Flare Code",
+      "description": "Keep up with a faster sequence across six pads.",
+      "categoryId": "sequence",
+      "genre": "Sequence",
+      "icon": "▧",
+      "color": "#974760",
+      "config": {
+        "cells": 6,
+        "goal": 7,
+        "flash": 370
+      },
+      "runtimeEntry": "bundled:flare"
+    },
+    {
+      "id": "firefly",
+      "title": "Firefly Hunt",
+      "description": "Catch nine fireflies before the timer runs out.",
+      "categoryId": "reaction",
+      "genre": "Reaction",
+      "icon": "✹",
+      "color": "#84643b",
+      "config": {
+        "cells": 9,
+        "goal": 9,
+        "seconds": 22,
+        "shift": 1100
+      },
+      "runtimeEntry": "bundled:firefly"
+    },
+    {
+      "id": "fakes",
+      "title": "Decoy Signal",
+      "description": "Tap the lightning, not the decoys. Three misses end the round.",
+      "categoryId": "reaction",
+      "genre": "Reaction",
+      "icon": "⚡",
+      "color": "#7f454c",
+      "config": {
+        "cells": 9,
+        "goal": 12,
+        "seconds": 20,
+        "shift": 760,
+        "decoys": true
+      },
+      "runtimeEntry": "bundled:fakes"
+    },
+    {
+      "id": "comet",
+      "title": "Comet Catch",
+      "description": "Move the basket to catch nine falling comets.",
+      "categoryId": "catch",
+      "genre": "Catch",
+      "icon": "☄",
+      "color": "#445796",
+      "config": {
+        "goal": 9,
+        "seconds": 26,
+        "rate": 0.82,
+        "hazard": false,
+        "theme": "space"
+      },
+      "runtimeEntry": "bundled:comet"
+    },
+    {
+      "id": "harvest",
+      "title": "Night Orchard",
+      "description": "Catch moonfruit and dodge falling thorns.",
+      "categoryId": "catch",
+      "genre": "Catch",
+      "icon": "◉",
+      "color": "#6e6251",
+      "config": {
+        "goal": 10,
+        "seconds": 27,
+        "rate": 0.68,
+        "hazard": true,
+        "theme": "forest"
+      },
+      "runtimeEntry": "bundled:harvest"
+    },
+    {
+      "id": "dock",
+      "title": "Precision Dock",
+      "description": "Stop the moving signal inside the target zone.",
+      "categoryId": "timing",
+      "genre": "Timing",
+      "icon": "⊙",
+      "color": "#4f5f98",
+      "config": {
+        "goal": 5,
+        "speed": 1.38,
+        "zone": 0.22,
+        "seconds": 25
+      },
+      "runtimeEntry": "bundled:dock"
+    },
+    {
+      "id": "beat",
+      "title": "Pulse Break",
+      "description": "Land six hits in a moving, shrinking target zone.",
+      "categoryId": "timing",
+      "genre": "Timing",
+      "icon": "〰",
+      "color": "#83508a",
+      "config": {
+        "goal": 6,
+        "speed": 1.78,
+        "zone": 0.2,
+        "moving": true,
+        "seconds": 24
+      },
+      "runtimeEntry": "bundled:beat"
+    },
+    {
+      "id": "slide",
+      "title": "Prism Slide",
+      "description": "Slide the tiles back into numerical order.",
+      "categoryId": "puzzle",
+      "genre": "Puzzle",
+      "icon": "▣",
+      "color": "#79609e",
+      "config": {
+        "size": 3,
+        "shuffle": 16,
+        "seconds": 85
+      },
+      "runtimeEntry": "bundled:slide"
+    },
+    {
+      "id": "vault",
+      "title": "Circuit Vault",
+      "description": "Rebuild a larger 4×4 circuit before time runs out.",
+      "categoryId": "puzzle",
+      "genre": "Puzzle",
+      "icon": "▦",
+      "color": "#3f6b79",
+      "config": {
+        "size": 4,
+        "shuffle": 26,
+        "seconds": 100
+      },
+      "runtimeEntry": "bundled:vault"
+    }
+  ]
+}

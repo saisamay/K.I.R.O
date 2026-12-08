@@ -1,0 +1,40 @@
+import unittest
+from admin import load,SCHEMA,SEED,INDEXES,desired_docs,validate,index_signature,value
+class SchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.schema=load(SCHEMA);self.seed=load(SEED);self.indexes=load(INDEXES)
+    def test_all_logical_entities(self):
+        entities=self.schema["entities"]
+        self.assertEqual(len(entities),37)
+        self.assertEqual(len({e["entity"] for e in entities}),37)
+        self.assertEqual(len({e["path"] for e in entities}),37)
+        self.assertEqual(len({e["domain"] for e in entities}),6)
+        for e in entities:
+            self.assertEqual(len(e["path"].split("/"))%2,0)
+            self.assertTrue(e["fields"] and e["integrity"] and e["key"])
+    def test_seed(self):
+        docs=desired_docs(self.schema,self.seed,1000)
+        self.assertEqual(len(self.seed["games"]),15)
+        self.assertEqual(len(docs),len(self.seed["categories"])+31)
+        for g in self.seed["games"]:
+            row=docs["games/"+g["id"]]
+            self.assertEqual(row["activeVersionId"],"1")
+            self.assertEqual(row["status"],"approved")
+            self.assertIn("gameCategories/"+row["categoryId"],docs)
+            self.assertEqual(docs["games/"+g["id"]+"/versions/1"]["config"],g["config"])
+        self.assertFalse(any(p.startswith("users/") for p in docs))
+    def test_reject_invalid_data(self):
+        row=desired_docs(self.schema,self.seed,1000)["games/slide"]
+        with self.assertRaises(ValueError): validate(self.schema,"game",{**row,"playCount":-1})
+        with self.assertRaises(ValueError): validate(self.schema,"game",{**row,"status":"unknown"})
+        with self.assertRaises(ValueError): validate(self.schema,"game",{**row,"extra":1})
+    def test_index_definitions(self):
+        idx=self.indexes["indexes"]
+        self.assertEqual(len(idx),15)
+        self.assertEqual(len({(i["collectionGroup"],index_signature(i)) for i in idx}),15)
+        for i in idx: self.assertGreaterEqual(len(i["fields"]),2)
+    def test_firestore_encoding(self):
+        self.assertEqual(value(0),{"integerValue":"0"})
+        self.assertEqual(value(False),{"booleanValue":False})
+        self.assertEqual(value(None),{"nullValue":None})
+if __name__=="__main__": unittest.main()
