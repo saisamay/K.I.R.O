@@ -1,4 +1,4 @@
-name: Kiro connected game preview APK
+name: Kiro direct connected Android APK
 on:
   push:
     branches: [feat/connected-game-preview]
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      KIRO_PREVIEW_ORIGIN: https://kiro-app-staging-n5ezmz5zt-saisamaysilla-7057.vercel.app
+      KIRO_PREVIEW_ORIGIN: https://kiro-app-staging-git-feat-connected-g-802604-saisamaysilla-7057.vercel.app
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -30,14 +30,14 @@ jobs:
             test -x "$sdkmanager"
             "$sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
           fi
-          bash ./gradlew --no-daemon :app:assembleDebug -PkiroRequireFirebase=true -PkiroEmailQa=true "-PkiroClubUrl=$KIRO_PREVIEW_ORIGIN"
+          bash ./gradlew --no-daemon :app:assembleDebug -PkiroRequireFirebase=true "-PkiroClubUrl=$KIRO_PREVIEW_ORIGIN"
           mkdir -p ../artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/Kiro-Connected-Games.apk
-          (cd ../artifacts && sha256sum Kiro-Connected-Games.apk > SHA256SUMS)
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../artifacts/Kiro-Connected-Games.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/Kiro-Live.apk
+          (cd ../artifacts && sha256sum Kiro-Live.apk > SHA256SUMS)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../artifacts/Kiro-Live.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Kiro-Connected-Games-APK
+          name: Kiro-Live-APK
           path: artifacts/
           if-no-files-found: error
           retention-days: 7
