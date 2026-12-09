@@ -14,12 +14,16 @@ const server=createServer(async(req,res)=>{
    send(res,200,await makeDraft(input));return;
   }
   if(req.method!=='GET'&&req.method!=='HEAD'){send(res,405,{error:'Method not allowed'});return}
-  const name=url.pathname==='/'?'scroll.html':url.pathname.slice(1);
-  if(!/^[a-zA-Z0-9-]+\.(html|js|css)$/.test(name)){send(res,404,{error:'Not found'});return}
-  let data;
-  for(const assets of assetFolders){try{data=await fs.readFile(path.join(assets,name));break}catch(e){if(e.code!=='ENOENT')throw e}}
+  const name=url.pathname==='/'?'scroll.html':decodeURIComponent(url.pathname.slice(1));
+  if(!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9-]+\.(html|js|css)$/.test(name)||name.includes('..')){send(res,404,{error:'Not found'});return}
+  let data, resolved;
+  for(const assets of assetFolders){
+    const candidate=path.resolve(assets,name);
+    if(candidate!==assets&&!candidate.startsWith(assets+path.sep))continue;
+    try{data=await fs.readFile(candidate);resolved=candidate;break}catch(e){if(e.code!=='ENOENT')throw e}
+  }
   if(!data){send(res,404,{error:'Not found'});return}
-  res.writeHead(200,{'Content-Type':types[path.extname(name)],'X-Content-Type-Options':'nosniff'});res.end(req.method==='HEAD'?undefined:data);
+  res.writeHead(200,{'Content-Type':types[path.extname(resolved)],'X-Content-Type-Options':'nosniff'});res.end(req.method==='HEAD'?undefined:data);
  }catch{if(!res.headersSent)send(res,500,{error:'Server error'});else res.end()}
 });
 if(require.main===module)server.listen(Number(process.env.PORT)||8080,'127.0.0.1',()=>console.log('Kiro: http://127.0.0.1:'+server.address().port));

@@ -2,7 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p public
-cp ../Android-App/app/src/main/assets/* ../Games/assets/* ../Game-SDK/assets/* ../AI-Game-Builder/assets/* public/
+DEST="$PWD/public"
+copy_tree() {
+  local source="$1"
+  ( cd "$source" && find . -type f -exec cp --parents {} "$DEST" \; )
+}
+copy_tree ../Android-App/app/src/main/assets
+copy_tree ../Games/assets
+copy_tree ../Game-SDK/assets
+copy_tree ../AI-Game-Builder/assets
 cp web/club.html public/
 printf "%s\n" "window.KiroHosted = true;" > public/backend-mode.js
 cp ../AI-Game-Builder/assets/config.js functions/config.cjs
