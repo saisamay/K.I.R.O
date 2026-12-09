@@ -46,7 +46,7 @@ function capturePage(){
 function showPage(next,position=0){
  route=next;
  if(next==='home')feedPos=position;
- if(next==='profile'&&profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}
+ if(next==='profile'){profileStateAt=0;if(profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}}
  screen.scrollTop=0;
  render();
  if(next!=='home')screen.scrollTop=position;
@@ -362,7 +362,7 @@ function avatarNode(name,jpeg){
  }
  return avatar;
 }
-function profileTab(name){profilePanel=name;profilePeer=null;profileTicket++;showProfile();}
+function profileTab(name){if(profilePeer||name==='followers'||name==='following')profileStateAt=0;profilePanel=name;profilePeer=null;profileTicket++;showProfile();}
 function profileError(host,error){host.replaceChildren(el('p',error?.message||'Could not load profile. Try again.','error'),b('Back to profile',()=>profileTab('published')));}
 async function overview(uid){
  const current=user?.uid,epoch=accessEpoch;
@@ -385,7 +385,7 @@ function showProfile(){
  const stat=el('div','','kp-stats'),counts={};
  for(const [key,label,value] of [['games','Games',made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
   const number=el('strong',value===undefined?'—':String(value));counts[key]=number;
-  const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.append(number,el('span',label));stat.append(x);
+  const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.setAttribute('aria-label',label+(key==='followers'?' — accounts following you':key==='following'?' — accounts you follow':''));x.append(number,el('span',label));stat.append(x);
  }
  info.append(stat);head.append(avatar,info);root.append(head);
  root.append(el('h2',name,'kp-name'),el('p',own.bio||'Add a bio to tell players about yourself.','kp-bio'));
@@ -416,7 +416,7 @@ function showProfile(){
   if(auth.hosted){section.append(el('p',user.verified?'Email verified':'Email verification required','fine'),el('p',user.totp?'Two-factor authentication enabled':'Protect your account with an authenticator app.'),...(!user.totp?[b('Enable two-factor authentication',()=>enrollGate(user),'brand-button')]:[]),b('Send password reset email',async()=>{await auth.reset(user.email);if(valid())message('Password reset email requested. Check your inbox.')}));}
   section.append(b('Log out',async()=>{await auth.close();await access(null)},'kp-danger'),b('Back',back));
  }else if((profilePanel==='followers'||profilePanel==='following')&&auth.hosted){
-  section.append(el('h2',profilePanel==='followers'?'Followers':'Following'));renderFollowPage(section,uid,profilePanel,valid);section.append(b('Back',back));
+  section.append(el('h2',profilePanel==='followers'?'Followers':'Following'),el('p',profilePanel==='followers'?'People who follow you.':'People you follow.','fine'));renderFollowPage(section,uid,profilePanel,valid);section.append(b('Back',back));
  }else if(profilePanel==='search'&&auth.hosted){
   section.append(el('h2','Find players'));const form=el('form'),input=control('input','Search username');input.placeholder='Search exact @username';input.maxLength=25;const result=el('div');
   const search=b('Search',async()=>{const query=input.value.trim();if(!query)throw Error('Enter a username.');search.disabled=true;try{const r=await api('search-username',{username:query});if(!valid())return;result.replaceChildren(r.profile?playerRow(r.profile):el('p','No player found.'))}finally{search.disabled=false}},'brand-button');form.onsubmit=e=>{e.preventDefault();search.click()};form.append(input,search);section.append(form,result,b('Back',back));
@@ -434,7 +434,7 @@ function showProfile(){
   if(made.length){const tiles=grid(made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}
   else{const empty=el('div','','first-game');empty.append(el('h2','No published games yet'),el('p',model?.creator==='approved'?'Create your first game and submit it for review.':'Apply for creator access to publish your own games.'),b(model?.creator==='approved'?'Make a game':'Creator access',()=>go('mog'),'brand-button'));section.append(empty)}
  }
- if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings')){
+ if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
   overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
  }
 }
@@ -448,13 +448,13 @@ function renderFollowPage(host,uid,section,valid){
 }
 function renderVisitor(host,result,valid){
  const person=result.profile,head=el('div','','profile-head kp-head'),info=el('div');info.append(el('h1','@'+person.username),el('p',person.name));head.append(avatarNode(person.name,result.avatar),info);host.append(head,el('p',person.bio||'','kp-bio'));
- const stats=el('div','','kp-stats');for(const [key,label] of [['followers','Followers'],['following','Following']]){const x=b('',()=>{list.replaceChildren(el('h2',label));renderFollowPage(list,person.uid,key,valid)});x.append(el('strong',String(result[key])),el('span',label));stats.append(x)}host.append(stats);
- const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid())showProfile()}finally{follow.disabled=false}},'brand-button');actions.append(follow);
+ const stats=el('div','','kp-stats');for(const [key,label] of [['followers','Followers'],['following','Following']]){const x=b('',()=>{list.replaceChildren(el('h2',label),el('p',key==='followers'?'Accounts following @'+person.username:'Accounts @'+person.username+' follows','fine'));renderFollowPage(list,person.uid,key,valid)});x.setAttribute('aria-label',label+' of @'+person.username);x.append(el('strong',String(result[key])),el('span',label));stats.append(x)}host.append(stats);
+ const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Following · Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid()){profileStateAt=0;profileState=null;showProfile();}}finally{follow.disabled=false}},'brand-button');follow.setAttribute('aria-pressed',String(result.isFollowing));actions.append(follow);if(result.followsYou)host.append(el('p','Follows you','kp-chip'));
  const edge=result.friendship;
  if(edge?.status==='pending'){if(edge.received){actions.append(b('Accept friend',async()=>{await api('friend-decision',{id:edge.id,accept:true});if(valid())showProfile()}),b('Decline',async()=>{await api('friend-decision',{id:edge.id,accept:false});if(valid())showProfile()}));}else actions.append(b('Cancel request',async()=>{await api('friend-change',{id:edge.id,action:'cancel'});if(valid())showProfile()}));}
  else if(edge?.status==='accepted')actions.append(b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
  else if(!edge)actions.append(b('Add friend',async()=>{await api('friend-request',{userId:person.uid});if(valid())showProfile()}));
- host.append(actions,list);const published=(result.games||[]).map(g=>fromGame(g.config,g.id,person.name));list.append(el('h2','Published games'),published.length?grid(published):el('p','No published games yet.','fine'));
+ host.append(actions,el('p','Following is separate from friendship. Following a player does not automatically make them a friend.','fine'),list);const published=(result.games||[]).map(g=>fromGame(g.config,g.id,person.name));list.append(el('h2','Published games'),published.length?grid(published):el('p','No published games yet.','fine'));
 }
 async function photoJPEG(file){
  if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP image under 8 MB.');

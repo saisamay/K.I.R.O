@@ -38,16 +38,17 @@ function createProfiles(db,directory,clock=Date.now){
  async function overview(uid,peer){
   const profile=await directory.byId(peer);if(!profile)deny('Player unavailable',404);
   const col=db.collection('followers');
-  const [followers,following,image,edge,friend,application]=await Promise.all([
+  const [followers,following,image,edge,reverseEdge,friend,application]=await Promise.all([
    count(col.where('followedUid','==',peer)),count(col.where('followerUid','==',peer)),
    profile.avatarUrl?avatar(peer):null,
    uid===peer?null:col.doc(pairId(uid,peer)).get(),
+   uid===peer?null:col.doc(pairId(peer,uid)).get(),
    uid===peer?null:db.collection('friendships').doc(pairKey(uid,peer)).get(),
    db.collection('creatorApplications').doc(peer).get()
   ]);
   const row=friend?.data();
   const relationship=row?.members?.includes(uid)&&row.members.includes(peer)?{id:friend.id,status:row.status,received:row.to===uid}:null;
-  return {profile,followers,following,avatar:image,isFollowing:edge?.exists===true,friendship:relationship,approvedCreator:application.data()?.status==='approved'};
+  return {profile,followers,following,avatar:image,isFollowing:edge?.exists===true,followsYou:reverseEdge?.exists===true,friendship:relationship,approvedCreator:application.data()?.status==='approved'};
  }
  async function setAvatar(uid,jpeg){
   if(!validUid(uid))deny('Invalid identity');
