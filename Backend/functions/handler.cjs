@@ -148,6 +148,8 @@ return async(req,res)=>{
       groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
   }else if(path==='catalog-page'){
    r=await officialCatalog.page(b);
+  }else if(path==='catalog-by-ids'){
+   r={games:await officialCatalog.byIds(b.gameIds)};
   }else if(path==='catalog-detail'){
    const game=await officialCatalog.detail(b.gameId);if(!game)deny('Game unavailable',404);r={game};
   }else if(path==='profile-overview'){

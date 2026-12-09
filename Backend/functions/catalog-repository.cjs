@@ -34,6 +34,7 @@ function createCatalog(db,directory,idField,clock=Date.now){
   if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(cacheKey,{until:clock()+30000,result});return result;
  }
  async function detail(id){if(!validId(id))deny('Invalid game');const doc=await col.doc(id).get();if(!doc.exists)return null;return (await hydrate([doc]))[0]||null}
- return {page,detail};
+ async function byIds(ids){if(!Array.isArray(ids)||ids.length<1||ids.length>25||!ids.every(validId))deny('Invalid game IDs');const docs=await db.getAll(...[...new Set(ids)].map(id=>col.doc(id)));return hydrate(docs.filter(doc=>doc.exists));}
+ return {page,detail,byIds};
 }
 module.exports={createCatalog,project,cursor,readCursor};

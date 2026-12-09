@@ -13,4 +13,4 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s Backend/database -p 'test_*.py' -v
       - run: node --test Backend/functions/*.test.cjs Backend/web/*.test.cjs
-      - run: node --check Backend/functions/handler.cjs && node --check Backend/functions/profiles.cjs && node --check Backend/web/club.mjs && node --check Android-App/app/src/main/assets/scroll.js
+      - run: node --check Backend/functions/handler.cjs && node --check Backend/functions/catalog-repository.cjs && node --check Backend/functions/profiles.cjs && node --check Backend/web/club.mjs && node --check Android-App/app/src/main/assets/scroll.js
