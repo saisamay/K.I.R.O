@@ -1,5 +1,5 @@
 'use strict';
-const SECTIONS=Object.freeze(['friends','groups','saved','ledger']);
+const SECTIONS=Object.freeze(['friends','groups','saved','ledger','followers','following']);
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
 const timeOK=t=>Number.isSafeInteger(t)&&t>=0;
 const needsTime=section=>section==='saved'||section==='ledger';

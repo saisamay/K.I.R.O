@@ -154,6 +154,8 @@ return async(req,res)=>{
    const person=await directory.byId(b.userId);r={userId:b.userId,name:person?.name||null,profile:person};
   }else if(path==='search-username'){
    r={profile:await directory.byUsername(b.username)};
+  }else if(path==='follow-page'){
+   r=await follows.page(uid,b,FieldPath.documentId(),directory);
   }else if(path==='follow-status'){
    r=await follows.status(uid,b.userId);
   }else if(path==='follow-set'){

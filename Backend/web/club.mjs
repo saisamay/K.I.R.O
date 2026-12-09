@@ -103,6 +103,22 @@ async function render(previous){
  }
  first.value=me.profile?.firstName||'';last.value=me.profile?.lastName||'';bio.value=me.profile?.bio||'';
  self.append(elem('p','Your username: @'+me.profile.username),elem('p','Your friend code: '+me.uid),first,last,bio,button('Save profile',async()=>{await api('profile-edit',{firstName:first.value,lastName:last.value,bio:bio.value});await render()}),button('Sign out',async()=>{try{localStorage.removeItem('afterglow:profile:v2:'+uid)}catch{}await signOut(auth);location.replace('/scroll.html')}));
+ const social=panel('Followers & following');
+ for(const section of ['followers','following']){
+  const rows=elem('div'),heading=elem('h3',section==='followers'?'Followers':'Following');
+  let cursor=null,started=false;
+  const load=button('Load '+section,async()=>{
+   const result=await api('follow-page',{section,limit:20,...(cursor?{cursor}:{})});
+   if(auth.currentUser?.uid!==uid||!social.isConnected)return;
+   if(!started)rows.replaceChildren();
+   started=true;
+   for(const person of result.items)rows.append(elem('p',person.name+' · @'+person.username));
+   cursor=result.nextCursor;
+   if(!cursor){if(!rows.childNodes.length)rows.append(elem('p','No '+section+' yet.'));load.remove()}
+   else load.textContent='Load more';
+  });
+  social.append(heading,rows,load);
+ }
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
  ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
  more('ledger','Load more rewards',ledger);
@@ -163,7 +179,7 @@ async function render(previous){
  if(me.creator==='approved')creator.append(studio(null,me.profile,true));
  const published=panel('Community games');
  for(const row of (await api('published')).games)published.append(elem('p',row.config.theme+' runner '),link('Play approved game',getPreview(row.config)));
- host.replaceChildren(self,ledger,connections,groups,stories,creator,published);
+ host.replaceChildren(self,social,ledger,connections,groups,stories,creator,published);
  if(me.admin){
   const admin=panel('Review queue'), queue=await api('admin-list');
   for(const a of queue.applications)admin.append(elem('p',a.note),button('Approve creator',async()=>{await api('admin-creator',{userId:a.uid,approve:true});await render()}),button('Reject creator',async()=>{await api('admin-creator',{userId:a.uid});await render()}));

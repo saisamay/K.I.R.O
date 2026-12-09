@@ -36,6 +36,19 @@ function createFollowRepository(db,clock=Date.now){
    return {following};
   });
  }
- return {status,set};
+ async function page(uid,options,idField,directory){
+  const {section,limit=20}=options;
+  if(!valid(uid)||!['followers','following'].includes(section)||!Number.isInteger(limit)||limit<1||limit>50)deny('Invalid relationship page');
+  const own=section==='followers'?'followedUid':'followerUid',peer=section==='followers'?'followerUid':'followedUid';
+  const {readPage}=require('./pagination.cjs');
+  const {docs,nextCursor}=await readPage(db.collection('followers').where(own,'==',uid),{...options,limit},idField);
+  const items=await Promise.all(docs.map(async doc=>{
+   const row=doc.data(),other=row[peer];
+   if(row[own]!==uid||!valid(other)||other===uid||doc.id!==pairId(row.followerUid,row.followedUid))return null;
+   return directory.byId(other);
+  }));
+  return {section,items:items.filter(Boolean),nextCursor};
+ }
+ return {status,set,page};
 }
 module.exports={createFollowRepository,pairId};
