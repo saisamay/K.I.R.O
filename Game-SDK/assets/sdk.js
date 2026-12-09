@@ -31,9 +31,9 @@ const clear = (key) => { try { localStorage.removeItem(key); return true; } catc
 function emit(type, detail) {
   if (!events.has(type)) return false;
   const payload = {
+    ...(detail && typeof detail === 'object' ? detail : {}),
     gameId: (context && context.gameId) || DEFAULT_GAME,
     session: context ? context.session : undefined,
-    ...(detail && typeof detail === 'object' ? detail : {}),
     type
   };
   let body = '';

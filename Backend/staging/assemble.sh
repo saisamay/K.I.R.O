@@ -8,6 +8,6 @@ mkdir -p "$out/"{api,server,public}
 cp "$here"/{package.json,package-lock.json,vercel.json} "$out/"
 KIRO_EMULATOR=0 "$here/../prepare-web.sh" >&2
 cp -R "$here/../public/." "$out/public/"
-for leaf in config handler health pagination request studio verify vercel-stage user-repository diagnostics; do cp "$here/../functions/$leaf.cjs" "$out/server/"; done
+for leaf in config handler health pagination request studio verify vercel-stage user-repository diagnostics follow-repository directory creator-applications friendships; do cp "$here/../functions/$leaf.cjs" "$out/server/"; done
 printf '%s\n' "module.exports=require('../server/vercel-stage.cjs').stagingHandler;" >"$out/api/kiro.js"
 printf '%s\n' "$out"

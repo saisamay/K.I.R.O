@@ -28,7 +28,7 @@ const d=async ref=>(await ref.get()).data();
 const key=pairKey;
 const group=async(gid,uid)=>{const ref=root('groups',id(gid)),g=await d(ref);if(!g?.members?.includes(uid))deny('Group not found',404);return [ref,g]};
 const friends=async(uid,peer)=>{const pair=await d(root('friendships',key(uid,id(peer))));return pair?.status==='accepted'};
-const launchGames=new Set(['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault']);
+const launchGames=new Set(['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault','sudoku','tic-tac-toe','chess','hidden-objects','multiplication-master','tower-stack','2048','block-puzzle','water-sort','word-connect','match-three','snake','bubble-shooter','connect-four','color-flow']);
 const prismLevels=Object.freeze({
  '1':{depth:9,coins:5,ledger:'prism-first-win'},
  '2':{depth:22,coins:8,ledger:'prism-level-2'},
