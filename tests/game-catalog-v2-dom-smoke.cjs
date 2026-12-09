@@ -223,6 +223,11 @@ function nextGame(index) {
   setTimeout(() => {
     try {
       assert.equal(api.state, 'playing', game.id + ': expected playing after start');
+      if (game.id === 'sudoku') {
+        const givenCells = mount.querySelectorAll('.sd-cell').filter((cell) => cell.classList.contains('given'));
+        assert.ok(givenCells.length > 0, 'sudoku: expected given cells');
+        assert.ok(givenCells.every((cell) => cell.querySelector('.sd-val').textContent.trim() !== ''), 'sudoku: given values must render');
+      }
       api.pause();
       assert.equal(api.state, 'paused', game.id + ': expected paused');
       assert.ok(sdk.state && sdk.state.v === 2, game.id + ': expected versioned saved state');

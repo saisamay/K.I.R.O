@@ -105,6 +105,7 @@
         difficulty = saved.puzzle.difficulty || difficulty;
         givens = puzzle.map((v) => v !== 0);
         values = Int8Array.from(saved.values);
+        for (let i = 0; i < 81; i++) if (givens[i]) values[i] = puzzle[i];
         notes = saved.notes.map((list) => Array.isArray(list) ? list.filter((n) => n >= 1 && n <= 9) : []);
         while (notes.length < 81) notes.push([]);
         mistakes = Number(saved.mistakes) || 0;
@@ -129,7 +130,7 @@
         puzzle = generated.givens.slice();
         solution = generated.solution.slice();
         givens = puzzle.map((v) => v !== 0);
-        values = new Int8Array(81);
+        values = Int8Array.from(puzzle);
         notes = Array.from({ length: 81 }, () => []);
         mistakes = 0; hints = 0; elapsed = 0; selected = 50;
         notesMode = false; done = false; undoStack = [];
@@ -200,7 +201,7 @@
 
       function filledCount() {
         let count = 0;
-        for (let i = 0; i < 81; i++) if (values[i]) count++;
+        for (let i = 0; i < 81; i++) if (values[i] && !givens[i]) count++;
         return count;
       }
 
