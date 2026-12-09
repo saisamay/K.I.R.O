@@ -11,12 +11,14 @@ const {readPage}=require('./pagination.cjs');
 const {createUserRepository}=require('./user-repository.cjs');
 const {createFollowRepository}=require('./follow-repository.cjs');
 const {createDirectory}=require('./directory.cjs');
+const {createCreatorApplications}=require('./creator-applications.cjs');
 const {createFriendships,pairKey}=require('./friendships.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
  const follows=createFollowRepository(db,clock);
  const directory=createDirectory(db);
+ const creators=createCreatorApplications(db,clock);
  const friendships=createFriendships(db,clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
@@ -217,21 +219,17 @@ return async(req,res)=>{
    const rows=await db.getAll(...authors.slice(0,25).flatMap(x=>[root('stories',x+'_'+date),root('stories',x+'_'+(date-1))]));
    r={stories:rows.filter(x=>x.exists&&x.data().expires>now()).map(x=>project(x,['text','gameId','time','expires'])).sort((a,b)=>b.time-a.time)};
   }else if(path==='apply-creator'){
-   const note=clean(b.note,400);if(!note)deny('Tell us what you want to make');
-   const ref=root('creatorApplications',uid);
-   await db.runTransaction(async t=>{const p=(await t.get(ref)).data();if(p&&p.status!=='rejected')deny('Already applied',409);
-    t.set(ref,{uid,note,status:'pending',time:now()});
-   });
+   r=await creators.apply(uid,b);
+  }else if(path==='creator-status'){
+   r={application:await creators.status(uid)};
   }else if(path==='admin-list'){
    if(auth.admin!==true)deny('Admin only',403);
    const apps=await db.collection('creatorApplications').where('status','==','pending').limit(50).get();
    const drafts=await db.collection('drafts').where('status','in',['Submitted','Under Review']).limit(50).get();
-   r={applications:apps.docs.map(x=>project(x,['uid','note','status','time'])),drafts:drafts.docs.map(x=>project(x,['revision','status','config','time']))};
+   r={applications:apps.docs.map(x=>project(x,['uid','note','status','time','submittedAt','portfolioUrl'])),drafts:drafts.docs.map(x=>project(x,['revision','status','config','time']))};
   }else if(path==='admin-creator'){
    if(auth.admin!==true)deny('Admin only',403);
-   const ref=root('creatorApplications',id(b.userId));
-   await db.runTransaction(async t=>{const row=(await t.get(ref)).data();if(row?.status!=='pending')deny('No pending application',404);
-    t.update(ref,{status:b.approve===true?'approved':'rejected',reviewed:now()})});
+   r=await creators.review(uid,b.userId,b.approve===true,b.reviewNotes);
   }else if(path==='draft-generate'){
    if((await d(root('creatorApplications',uid)))?.status!=='approved')deny('Creator approval required',403);
    const prompt=clean(b.prompt,400);if(!prompt)deny('Write a game prompt');

@@ -173,9 +173,12 @@ async function render(previous){
  stories.append(game,caption,button('Post 24-hour challenge',async()=>{await api('story-post',{text:caption.value,gameId:game.value});await render()}));
  const latest=await api('stories');for(const s of latest.stories){const p=elem('p',s.text+' ');p.append(link('Play challenge','/arcade.html#play='+idOnly(s.gameId)));stories.append(p)}
  const creator=panel('Creator access');creator.append(elem('p','Status: '+me.creator.replace('_',' ')));
+ const detail=await api('creator-status');if(auth.currentUser?.uid!==uid)return;
+ if(detail.application?.reviewNotes)creator.append(elem('p','Review feedback: '+detail.application.reviewNotes));
  if(me.creator==='not_applied'||me.creator==='rejected'){
   const note=field('What would you build?','text',400);
-  creator.append(note,button('Apply',async()=>{await api('apply-creator',{note:note.value});await render()}));
+  const portfolio=field('Portfolio link (optional)','url',2048);
+  creator.append(note,portfolio,button('Apply',async()=>{await api('apply-creator',{note:note.value,...(portfolio.value.trim()?{portfolioUrl:portfolio.value.trim()}:{})});await render()}));
  }
  if(me.creator==='approved')creator.append(studio(null,me.profile,true));
  const published=panel('Community games');
@@ -183,7 +186,7 @@ async function render(previous){
  host.replaceChildren(self,social,ledger,connections,groups,stories,creator,published);
  if(me.admin){
   const admin=panel('Review queue'), queue=await api('admin-list');
-  for(const a of queue.applications)admin.append(elem('p',a.note),button('Approve creator',async()=>{await api('admin-creator',{userId:a.uid,approve:true});await render()}),button('Reject creator',async()=>{await api('admin-creator',{userId:a.uid});await render()}));
+  for(const a of queue.applications){const review=field('Review feedback (optional)','text',400),card=panel('Creator application');card.append(elem('p',a.note));if(a.portfolioUrl)card.append(elem('p','Portfolio: '+a.portfolioUrl));card.append(review,button('Approve creator',async()=>{await api('admin-creator',{userId:a.uid,approve:true,reviewNotes:review.value});await render()}),button('Reject creator',async()=>{await api('admin-creator',{userId:a.uid,approve:false,reviewNotes:review.value});await render()}));admin.append(card);}
   for(const a of queue.drafts){admin.append(elem('p','Draft '+a.revision+' · '+a.status+' '),link('Play draft',getPreview(a.config)));
    const review=async status=>{await api('draft-review',{id:a.id,status});await render()};
    if(a.status==='Submitted')admin.append(button('Begin review',()=>review('Under Review')));
