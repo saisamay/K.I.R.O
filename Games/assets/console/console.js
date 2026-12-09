@@ -46,7 +46,7 @@
     let statusTimer = 0;
     let el = null;
     let offs = [];
-    let resumeOffer = Boolean(stored && stored.state);
+    let resumeOffer = Boolean(stored && stored.state && !stored.finished);
 
     try { muted = root.localStorage.getItem('kiro:console:muted') === '1'; } catch (_) {}
     sound.setMuted(muted);
@@ -66,6 +66,7 @@
         level: Math.max(0, Math.floor(level)),
         difficulty,
         state: inner,
+        finished: state === 'completed' || state === 'failed',
         updatedAt: Date.now()
       };
     }
@@ -257,7 +258,8 @@
     }
 
     function restoreOrStart() {
-      const saved = stored && stored.state ? stored.state : null;
+      const saved = resumeOffer && stored && stored.state ? stored.state : null;
+      if (!saved) stored = null;
       resumeOffer = Boolean(saved);
       startFresh(saved);
     }

@@ -210,7 +210,7 @@ function makeSdk() {
 
 function nextGame(index) {
   if (index >= games.length) {
-    console.log('dom smoke ok for', games.length, 'games');
+    finishSuite();
     return;
   }
   const game = games[index];
@@ -252,6 +252,54 @@ function nextGame(index) {
       process.exit(1);
     }
   }, 90);
+}
+
+function finishSuite() {
+  console.log('dom smoke ok for', games.length, 'games');
+  sandbox.KiroEngines.register('smoke-finish', {
+    title: 'Smoke finish',
+    howTo: 'Synthetic console contract check.',
+    difficulties: [{ id: 'easy', label: 'Easy' }],
+    create(ctx) {
+      return {
+        start() { sandbox.__finish = () => ctx.finish({ win: true, score: 5, level: 1, detail: 'done' }); },
+        pause() {}, resume() {}, reset() {},
+        nextLevel() { return false; },
+        serialize() { return { done: true }; },
+        destroy() {}
+      };
+    }
+  });
+  const game = { id: 'smoke-finish', title: 'Smoke finish', color: '#8e9dff' };
+  const firstSdk = makeSdk();
+  firstSdk.loadState = () => null;
+  const firstMount = new Node('div');
+  const first = sandbox.KiroConsole.create({ game, mount: firstMount, sdk: firstSdk, player: 'tester', best: 0 });
+  first.open();
+  first.restart();
+  setTimeout(() => {
+    try {
+      sandbox.__finish();
+      sandbox.__finish();
+      assert.equal(first.state, 'completed', 'expected completed state');
+      assert.equal(firstSdk.events.filter((event) => event.type === 'session:complete').length, 1, 'completion must fire once');
+      assert.equal(firstSdk.state.finished, true, 'completed save must be marked finished');
+      const stored = firstSdk.state;
+      first.destroy();
+
+      const secondSdk = makeSdk();
+      secondSdk.loadState = () => stored;
+      const secondMount = new Node('div');
+      const second = sandbox.KiroConsole.create({ game, mount: secondMount, sdk: secondSdk, player: 'tester', best: 0 });
+      second.open();
+      assert.ok(!secondMount.textContent.includes('saved game'), 'a completed save must not offer Continue');
+      second.destroy();
+      console.log('dom smoke ok for completed-state resume suppression');
+    } catch (error) {
+      console.error('FAIL finish suite', error.message);
+      process.exit(1);
+    }
+  }, 120);
 }
 
 nextGame(0);

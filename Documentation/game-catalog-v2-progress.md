@@ -41,6 +41,8 @@ integration, Android ID allowlist update, focused tests, proposed seed and docs.
 - `node tests/game-catalog-v2-dom-smoke.cjs` passed for all 15 engines:
   create/start/pause/serialize/resume/nextLevel/restart/destroy, with
   `session:start`, `session:pause` and `session:resume` observed per game.
+  It also verifies a completed save is marked `finished` and does not offer
+  Continue on the next launch.
 - Playwright is not installed, so no real-browser automation was run. A
   device/browser visual and touch pass remains a release follow-up.
 

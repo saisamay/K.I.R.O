@@ -81,7 +81,10 @@ idle → loading → ready → playing → paused → playing → completed | fa
 - `session:end` and `session:complete` are emitted exactly once. `session:complete`
   includes `verified:false`; `reward:eligible` also includes `verified:false`.
 - `restart` and `nextLevel` reset console score/timer state and keep the engine alive
-  where the engine supports another round.
+  where the engine supports another round. `nextLevel` marks the engine active again,
+  because `complete()` pauses it before showing results.
+- A completed save is stored with `finished: true`. It keeps the best score but is
+  never offered as a Continue state; the next launch starts a fresh round.
 - `destroy` pauses, persists, cancels timers/listeners, stops loops and audio, removes
   the DOM and clears the engine reference.
 
@@ -149,4 +152,6 @@ node tests/game-catalog-v2-dom-smoke.cjs
 
 It uses a minimal DOM shim (not a browser) and verifies the console emits
 `session:start`, `session:pause` and `session:resume`, writes a versioned v2 state,
-and returns to `idle` after `destroy()`.
+and returns to `idle` after `destroy()`. It also checks that a completed save is
+stored with `finished: true` and is not offered as a Continue state on the next
+launch.

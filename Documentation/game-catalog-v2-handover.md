@@ -123,7 +123,8 @@ node tests/game-catalog-v2-dom-smoke.cjs
 
 Result: syntax checks pass; the rule suite reports **14 rule groups passed**, and
 the headless DOM smoke test reports **15/15 engines ok** for the full console
-lifecycle (start, pause, save, resume, next level, restart, destroy).
+lifecycle (start, pause, save, resume, next level, restart, destroy) plus
+completed-state resume suppression (a finished save is not offered as Continue).
 It covers catalogue uniqueness, Sudoku uniqueness, Tic Tac Toe minimax, Chess
 perft/checkmate/castling/en passant, multiplication choices, Water Sort
 solvability, 2048 merges, Block Puzzle clears, Word Connect formability, Color
