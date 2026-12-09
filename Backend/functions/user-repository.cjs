@@ -48,6 +48,18 @@ function createUserRepository(db,clock=Date.now){
    return publicOwn(row);
   });
  }
- return {status,onboard,load};
+ async function edit(auth,body){
+  const {uid,email}=identity(auth),user=profile(uid);
+  return db.runTransaction(async t=>{
+   const old=(await t.get(user)).data();
+   if(!old||old.uid!==uid||old.accountStatus!=='active'||old.onboardingComplete!==true)deny('Account unavailable',403);
+   if(old.email!==email)deny('Account identity changed; contact support',409);
+   const fields=details({...body,username:old.username});
+   const patch={firstName:fields.firstName,lastName:fields.lastName,bio:fields.bio,name:fields.firstName+' '+fields.lastName,updated:clock()};
+   t.set(user,patch,{merge:true});
+   return publicOwn({...old,...patch});
+  });
+ }
+ return {status,onboard,load,edit};
 }
 module.exports={createUserRepository,emailKey,details,identity};

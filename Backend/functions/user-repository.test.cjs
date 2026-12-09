@@ -42,3 +42,15 @@ test('competing requests in serialized transaction model',async()=>{
 });
 
 test('load reuses the verified account row without allowing changed identity',async()=>{const {db}=memory(),r=createUserRepository(db);await r.onboard(auth('a'),body());assert.equal((await r.load(auth('a'))).onboardingComplete,true);await assert.rejects(r.load(auth('a','other@example.com')),conflict);await assert.rejects(r.load({...auth('a'),email_verified:false}),e=>e.status===403)});
+
+test('profile edit preserves identity, reservations and reward fields',async()=>{
+ const {db,rows}=memory(),r=createUserRepository(db,()=>456);
+ await r.onboard(auth('a'),body());
+ rows.get('users/a').coins=42;
+ const result=await r.edit(auth('a'),{firstName:' New ',lastName:' Name ',bio:'Updated'});
+ assert.equal(result.name,'New Name');assert.equal(result.bio,'Updated');assert.equal(result.username,'player');assert.equal(result.coins,42);
+ assert.equal(rows.get('uniqueUsernames/player').uid,'a');assert.equal(rows.size,3);
+ await assert.rejects(r.edit(auth('a','other@example.com'),body()),conflict);
+ await assert.rejects(r.edit(auth('b'),body()),{status:403});
+ await assert.rejects(r.edit(auth('a'),{firstName:' ',lastName:'Name'}),{status:400});
+});

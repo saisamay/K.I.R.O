@@ -92,7 +92,7 @@ async function render(previous){
   clubSections.forEach((x,i)=>{me[x]=pages[i].items;me.cursors[x]=pages[i].nextCursor});
  }
  if(auth.currentUser?.uid!==uid)return;
- const self=panel('Account'), name=field('Display name','text',36);
+ const self=panel('Account'), first=field('First name','text',60), last=field('Last name','text',60), bio=field('Bio','text',300);
  function more(section,label,box){
   const cursor=me.cursors[section];if(!cursor)return;
   box.append(button(label,async()=>{
@@ -101,8 +101,8 @@ async function render(previous){
    await render({...me,[section]:[...me[section],...page.items.filter(x=>!old.has(x.id))],cursors:{...me.cursors,[section]:page.nextCursor}});
   }));
  }
- name.value=me.profile?.name||'';
- self.append(elem('p','Your friend code: '+me.uid),name,button('Save name',async()=>{await api('profile',{name:name.value});await render()}),button('Sign out',async()=>{try{localStorage.removeItem('afterglow:profile:v2:'+uid)}catch{}await signOut(auth);location.replace('/scroll.html')}));
+ first.value=me.profile?.firstName||'';last.value=me.profile?.lastName||'';bio.value=me.profile?.bio||'';
+ self.append(elem('p','Your username: @'+me.profile.username),elem('p','Your friend code: '+me.uid),first,last,bio,button('Save profile',async()=>{await api('profile-edit',{firstName:first.value,lastName:last.value,bio:bio.value});await render()}),button('Sign out',async()=>{try{localStorage.removeItem('afterglow:profile:v2:'+uid)}catch{}await signOut(auth);location.replace('/scroll.html')}));
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
  ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
  more('ledger','Load more rewards',ledger);
@@ -114,7 +114,8 @@ async function render(previous){
   const query=code.value.trim(),version=++searchVersion;
   target.replaceChildren(elem('p','Searching…'));
   try{
-   const r=query.startsWith('@')||/^[a-z0-9_]{3,24}$/i.test(query)?await api('search-username',{username:query}):await api('search',{userId:query});
+   let r=query.startsWith('@')||/^[a-z0-9_]{3,24}$/i.test(query)?await api('search-username',{username:query}):await api('search',{userId:query});
+   if(!r.profile&&!query.startsWith('@')&&idOnly(query)&&query.length<=24)r=await api('search',{userId:query});
    const person=r.profile,peer=person?.uid;
    if(auth.currentUser?.uid!==uid||version!==searchVersion)return;
    if(!person){target.replaceChildren(elem('p','No matching player'));return}

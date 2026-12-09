@@ -136,6 +136,8 @@ return async(req,res)=>{
    r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
       saved:saved.docs.map(x=>x.id),friends:connections,
       groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
+  }else if(path==='profile-edit'){
+   r={profile:await users.edit(auth,b)};
   }else if(path==='profile'){
    const name=clean(b.name,36);if(name.length<2)deny('Use a display name with at least two characters');
    await mine.set({name,updated:now()},{merge:true});
