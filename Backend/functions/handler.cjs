@@ -10,10 +10,12 @@ const {diagnostic}=require('./diagnostics.cjs');
 const {readPage}=require('./pagination.cjs');
 const {createUserRepository}=require('./user-repository.cjs');
 const {createFollowRepository}=require('./follow-repository.cjs');
+const {createDirectory}=require('./directory.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
  const follows=createFollowRepository(db,clock);
+ const directory=createDirectory(db);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -147,7 +149,9 @@ return async(req,res)=>{
     await ref.set({time:now()});
    }
   }else if(path==='search'){
-   const target=id(b.userId), person=await d(root('users',target));r={userId:target,name:person?.name||null};
+   const person=await directory.byId(b.userId);r={userId:b.userId,name:person?.name||null,profile:person};
+  }else if(path==='search-username'){
+   r={profile:await directory.byUsername(b.username)};
   }else if(path==='follow-status'){
    r=await follows.status(uid,b.userId);
   }else if(path==='follow-set'){

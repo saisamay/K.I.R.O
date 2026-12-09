@@ -16,3 +16,6 @@ New authenticated follow-status and follow-set POST routes; actor derived from v
 
 ## Acceptance
 Every slice requires bounded reads, privacy, explicit errors, schema-compatible writes, cross-account authorization tests, responsive frontend and connected staging testing. Calls/media transport and game generation require separate capability verification; no fabricated working features.
+
+## Slice 3.1b — optional discovery boundary
+Public directory uses only UID and exact normalized username reservations; no phone numbers, address books, location, contacts permissions or authentication changes. Public response allowlists UID/name/username/bio/avatar; email, coin balance and private game configuration excluded. Follow and friend operations accept resolved UID, not contact identifiers. A future opt-in contact-discovery module may call a separate identity-resolution interface and use separate consent/deletion storage; it must not change the user, follower or friendship ownership model or gate core functionality. Current search UI chooses username for short username-shaped input, friend code for longer UID; a short UID can still be resolved by API. Live tests and follower pagination remain pending.
