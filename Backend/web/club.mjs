@@ -157,8 +157,9 @@ async function render(previous){
   row.append(elem('span',peerName),elem('span',' · '+m.status+' '));
   if(m.status==='accepted'){
    const cb=field('Add '+peerName+' to next group','checkbox');cb.value=peer;check.push(cb);
-   const label=elem('label','Add to group ');label.append(cb);row.append(button('Message',()=>chat(connections,{userId:peer})),button('Meetups',()=>meetings(connections,{userId:peer})),label);
+   const label=elem('label','Add to group ');label.append(cb);row.append(button('Message',()=>chat(connections,{userId:peer})),button('Meetups',()=>meetings(connections,{userId:peer})),label,button('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:m.id,action:'remove'});await render()}));
   }else if(m.to===me.uid)row.append(button('Accept',async()=>{await api('friend-decision',{id:m.id,accept:true});await render()}),button('Decline',async()=>{await api('friend-decision',{id:m.id});await render()}));
+  else if(m.status==='pending')row.append(button('Cancel request',async()=>{await api('friend-change',{id:m.id,action:'cancel'});await render()}));
  }
  more('friends','Load more friends',connections);
  connections.append(groupName,button('Create group',async()=>{await api('group-create',{title:groupName.value,members:check.filter(x=>x.checked).map(x=>x.value)});await render()}));

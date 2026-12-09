@@ -11,17 +11,19 @@ const {readPage}=require('./pagination.cjs');
 const {createUserRepository}=require('./user-repository.cjs');
 const {createFollowRepository}=require('./follow-repository.cjs');
 const {createDirectory}=require('./directory.cjs');
+const {createFriendships,pairKey}=require('./friendships.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
  const follows=createFollowRepository(db,clock);
  const directory=createDirectory(db);
+ const friendships=createFriendships(db,clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
 const id=(x)=>idOK(x)?x:deny('Invalid id');
 const d=async ref=>(await ref.get()).data();
-const key=(x,y)=>crypto.createHash('sha256').update([x,y].sort().join(':')).digest('hex').slice(0,40);
+const key=pairKey;
 const group=async(gid,uid)=>{const ref=root('groups',id(gid)),g=await d(ref);if(!g?.members?.includes(uid))deny('Group not found',404);return [ref,g]};
 const friends=async(uid,peer)=>{const pair=await d(root('friendships',key(uid,id(peer))));return pair?.status==='accepted'};
 const launchGames=new Set(['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault']);
@@ -161,15 +163,11 @@ return async(req,res)=>{
   }else if(path==='follow-set'){
    r=await follows.set(uid,b.userId,b.following);
   }else if(path==='friend-request'){
-   const peer=id(b.userId);if(peer===uid||!await d(root('users',peer)))deny('User not found',404);
-   const ref=root('friendships',key(uid,peer));
-   await db.runTransaction(async t=>{const existing=await t.get(ref);if(!existing.exists)t.create(ref,{from:uid,to:peer,members:[uid,peer],status:'pending',time:now()})});
+   r=await friendships.request(uid,b.userId);
   }else if(path==='friend-decision'){
-   const friend=root('friendships',id(b.id));
-   await db.runTransaction(async t=>{const p=(await t.get(friend)).data();
-    if(!p||p.to!==uid||p.status!=='pending')deny('Pending request not found',404);
-    if(b.accept!==true)t.delete(friend);else t.update(friend,{status:'accepted'});
-   });
+   r=await friendships.change(uid,b.id,b.accept===true?'accept':'decline');
+  }else if(path==='friend-change'){
+   r=await friendships.change(uid,b.id,b.action);
   }else if(path==='group-create'){
    const title=clean(b.title,45);if(!title)deny('Name your group');
    const members=[...new Set([uid,...(Array.isArray(b.members)?b.members.slice(0,4).map(id):[])])];
