@@ -1,9 +1,9 @@
 (function(){
 'use strict';
-const $=s=>document.querySelector(s), content=$('#content'), stories=$('#stories'), library=[...window.ARC_GAMES], sdk=window.PreviewGameSDK;
+const $=s=>document.querySelector(s), content=$('#content'), stories=$('#stories'), legacy=[...window.ARC_GAMES], library=[...(window.ARC_GAMES_V2||window.ARC_GAMES)], sdk=window.PreviewGameSDK;
 const fresh=()=>({name:'',favorites:[],plays:{},prefs:{},best:{},ledger:[],won:[],creator:'not_applied',application:'',submissions:[]});
 function get(){try{return {...fresh(),...JSON.parse(localStorage.getItem('afterglow-arcade-v1')||'{}')}}catch{return fresh()}}
-let data=get(), tab='home',filter='',genre='All',order='listed', active=null, current=null, serial=0, appPaused=false;
+let data=get(), tab='home',filter='',genre='All',order='listed', active=null, current=null, serial=0, appPaused=false, consolePlayer=null;
 const save=()=>{try{localStorage.setItem('afterglow-arcade-v1',JSON.stringify(data))}catch{}};
 const node=(tag,value,cls)=>{const e=document.createElement(tag);if(value)e.textContent=value;if(cls)e.className=cls;return e};
 const button=(label,action,cls)=>{const el=node('button',label,cls);el.type='button';el.onclick=action;return el};
@@ -105,6 +105,22 @@ function render(){
 function play(game){
  if(game.community){location.assign('index.html?preview='+encodeURIComponent(JSON.stringify(game.rules)));return}
  if(game.genre==='Runner'){location.assign('index.html?game='+encodeURIComponent(game.id));return}
+ if(window.KiroConsole&&window.KiroEngines&&window.KiroEngines.has(game.id)){
+  current=game;serial++;appPaused=false;
+  data.plays[game.id]=(data.plays[game.id]||0)+1;data.prefs[game.genre]=(data.prefs[game.genre]||0)+1;save();
+  $('#player').hidden=false;
+  $('#playing-title').textContent=game.title;$('#points').textContent=0;$('#time').textContent='';
+  $('#game-status').textContent='Unverified preview results · no online coins';
+  $('#game-actions').hidden=true;
+  const s=$('#surface');s.replaceChildren();
+  sdk.init({gameId:game.id,session:serial,player:'preview'});
+  consolePlayer=window.KiroConsole.create({game,mount:s,sdk,player:'preview',best:data.best[game.id]||0,
+   onBest(v){data.best[game.id]=Math.max(data.best[game.id]||0,v);save()},
+   onComplete(res){data.best[game.id]=Math.max(data.best[game.id]||0,res.score||0);save();$('#game-status').textContent=(res.win?'Completed. ':'Round over. ')+'Unverified preview result · no online coins'},
+   onExit(){$('#leave').click()}});
+  consolePlayer.open();
+  return;
+ }
  current=game; serial++;appPaused=false;
  $('#player').hidden=false;
  $('#playing-title').textContent=game.title;$('#points').textContent=0;$('#time').textContent='';
@@ -125,8 +141,8 @@ function play(game){
 $('#start-mode').onclick=()=>{if(!active)return;active.start();record(current);sdk.emit('session:start',{gameId:current.id,session:serial,score:0});$('#start-mode').disabled=true;$('#pause-mode').disabled=false;$('#restart-mode').disabled=false};
 $('#pause-mode').onclick=()=>{if(!active||$('#pause-mode').disabled)return;appPaused=active.pause();$('#pause-mode').textContent=appPaused?'Resume':'Pause';sdk.emit(appPaused?'session:pause':'session:resume',{gameId:current.id,session:serial})};
 $('#restart-mode').onclick=()=>{if(!current)return;active?.destroy();play(current);$('#start-mode').click()};
-$('#leave').onclick=()=>{active?.destroy();active=null;current=null;$('#player').hidden=true;render()};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)$('#leave').click()});
+$('#leave').onclick=()=>{consolePlayer?.destroy();consolePlayer=null;active?.destroy();active=null;current=null;$('#player').hidden=true;$('#game-actions').hidden=false;render()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(active||consolePlayer))$('#leave').click()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active&&!appPaused&&!$('#pause-mode').disabled)$('#pause-mode').click()});
 render();const id=new URLSearchParams(location.hash.slice(1)).get('play');if(id){const game=library.find(x=>x.id===id);if(game)play(game)}
 if(location.hostname!=='appassets.androidplatform.net'&&location.protocol.startsWith('http')){

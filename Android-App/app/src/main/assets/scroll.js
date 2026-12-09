@@ -1,7 +1,9 @@
 'use strict';
 (()=>{
 const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
-const built=window.ARC_GAMES;
+const legacy=window.ARC_GAMES||[];
+const built=window.ARC_GAMES_V2||legacy;
+const lookup=id=>games.find(g=>g.id===id)||legacy.find(g=>g.id===id)||null;
 let authPane=null, accessEpoch=0,homePromise=null,authBusy=false;
 const loginMetrics={};window.KiroLoginMetrics=loginMetrics;
 function measure(name,start){loginMetrics[name]=Math.round(performance.now()-start)}
@@ -178,7 +180,7 @@ async function access(next){
  visibility();go('home');measure('verifiedToHomeMs',started);
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
-function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');const g=games.find(g=>g.id===id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}}
+function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');const g=lookup(id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}}
 function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
@@ -343,7 +345,7 @@ function showDiscover(){
 }
 function showSaved(){
  const root=wrap(el('h1','My Games'),el('p','Pick up a saved game or remove it from your collection.'));const notice=el('p');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
- const entries=games.filter(g=>d.saved.includes(g.id));
+ const entries=d.saved.map(lookup).filter(Boolean);
  if(!entries.length)root.append(el('p','No games shown.'),b('Browse games',()=>go('home')));
  for(const g of entries){const row=el('div','','row');row.append(tile(g),b('Remove '+g.title,()=>{return toggleSaved(g.id).then(showSaved)}));root.append(row)}
  const more=accountMore('saved','Load more saved games',showSaved);if(more)root.append(more);
@@ -364,7 +366,7 @@ function showProfile(){
  const activity=el('section');
  activity.append(el('h2','Activity & progress'),el('p','Games played: '+Object.keys(d.played).length),
   el('p','Creator status: '+(model?.creator||d.creator).replace('_',' ')));
- for(const g of games.filter(g=>d.played[g.id]))activity.append(el('p',g.title+' · best '+(d.best[g.id]||0)+(d.wins.includes(g.id)?' · milestone complete':'')));
+ for(const g of [...new Map([...games,...legacy].map(g=>[g.id,g])).values()].filter(g=>d.played[g.id]))activity.append(el('p',g.title+' · best '+(d.best[g.id]||0)+(d.wins.includes(g.id)?' · milestone complete':'')));
  const ledger=el('section');ledger.append(el('h2','Coin history'));
  const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
  if(!entries.length)ledger.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.'));
@@ -518,7 +520,7 @@ function prism(stage,game,launchSeq){
  }
  status.textContent='Choose a level to play for verified coins.';
 }
-let returnFocus=null, runnerTimeout=0, runnerReady=false;
+let returnFocus=null, runnerTimeout=0, runnerReady=false, v2Console=null;
 function playerError(game, text){
  clearTimeout(runnerTimeout);
  $('#game-state').textContent=text;
@@ -531,6 +533,7 @@ function closeGame(restoreFocus=true){
  userDialog.removeAttribute('open');
  $('#shell').inert=false;
  if(playData)sdk.emit('session:exit',{gameId:playData.id,session:seq});
+ v2Console?.destroy();v2Console=null;
  playActive?.destroy();playActive=null;playData=null;$('#stage').replaceChildren();
  notifyNative();
  const trigger=returnFocus;returnFocus=null;
@@ -562,6 +565,15 @@ function launch(g){
     runnerTimeout=setTimeout(()=>{
       if(userDialog.open&&seq===launchSeq&&!runnerReady)playerError(g,'The game did not finish loading. Please retry.');
     },8000);
+  }else if(window.KiroConsole&&window.KiroEngines&&window.KiroEngines.has(g.id)){
+    $('#game-controls').hidden=true;
+    $('#game-state').textContent='Unverified preview results · no online coins';
+    record(g);
+    v2Console=window.KiroConsole.create({game:g,mount:$('#stage'),sdk,player:user.uid,best:d.best[g.id]||0,
+      onBest(value){d.best[g.id]=Math.max(d.best[g.id]||0,value);write()},
+      onComplete(result){d.best[g.id]=Math.max(d.best[g.id]||0,result.score||0);write();$('#game-state').textContent=(result.win?'Completed. ':'Round over. ')+'Unverified preview result · no online coins';},
+      onExit(){closeGame()}});
+    v2Console.open();
   }else playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},
     time(value){$('#game-state').textContent='Time left: '+value+'s'},

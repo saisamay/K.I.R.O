@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com http://127.0.0.1:9099; object-src 'none'; base-uri 'none'; form-action 'self'">
-<title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"></head><body>
+<title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"><link rel="stylesheet" href="console/console.css"></head><body>
 <section id="login" aria-labelledby="login-title"><form id="auth-form"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p><label for="email">Email</label><input id="email" type="email" autocomplete="email" maxlength="160" required>
 <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="100" required>
 <label for="account-name" id="name-label" hidden>Display name</label><input id="account-name" autocomplete="nickname" maxlength="32" hidden>
@@ -11,5 +11,23 @@
  <button data-route="home"><span aria-hidden="true">⌂</span>Home</button><button data-route="discover"><span aria-hidden="true">⌕</span>Discover</button><button data-route="saved"><span aria-hidden="true">▱</span>My Games</button><button data-route="profile"><span aria-hidden="true">◉</span>Profile</button>
 </nav></section>
 <dialog id="game-dialog" aria-modal="true" aria-labelledby="playing"><div class="playbody"><div class="playtop"><b id="playing"></b><button id="close-game" aria-label="Close game">×</button></div><p id="game-state" role="status"></p><div id="stage"></div><div id="game-controls"><button id="run-game" class="brand-button">Start</button><button id="pause-game" disabled>Pause</button><button id="reset-game" disabled>Restart</button><span id="game-score"></span></div></div></dialog>
-<script src="boot.js" defer></script><script src="config.js" defer></script><script src="runner-source.js" defer></script><script src="sdk.js" defer></script><script src="catalog.js" defer></script><script src="games.js" defer></script><script src="backend-mode.js" defer></script><script src="scroll-auth.js" defer></script><script src="email-verification.js" defer></script><script src="qrcode.js" defer></script><script src="scroll.js" defer></script>
+<script src="boot.js" defer></script><script src="config.js" defer></script><script src="runner-source.js" defer></script>
+<script src="shared/core.js" defer></script><script src="catalog-v2.js" defer></script>
+<script src="engines/sudoku/rules.js" defer></script><script src="engines/sudoku/engine.js" defer></script>
+<script src="engines/tic-tac-toe/rules.js" defer></script><script src="engines/tic-tac-toe/engine.js" defer></script>
+<script src="engines/chess/rules.js" defer></script><script src="engines/chess/engine.js" defer></script>
+<script src="engines/hidden-objects/engine.js" defer></script>
+<script src="engines/multiplication-master/rules.js" defer></script><script src="engines/multiplication-master/engine.js" defer></script>
+<script src="engines/tower-stack/engine.js" defer></script>
+<script src="engines/2048/rules.js" defer></script><script src="engines/2048/engine.js" defer></script>
+<script src="engines/block-puzzle/rules.js" defer></script><script src="engines/block-puzzle/engine.js" defer></script>
+<script src="engines/water-sort/rules.js" defer></script><script src="engines/water-sort/engine.js" defer></script>
+<script src="engines/word-connect/rules.js" defer></script><script src="engines/word-connect/engine.js" defer></script>
+<script src="engines/match-three/rules.js" defer></script><script src="engines/match-three/engine.js" defer></script>
+<script src="engines/snake/engine.js" defer></script>
+<script src="engines/bubble-shooter/rules.js" defer></script><script src="engines/bubble-shooter/engine.js" defer></script>
+<script src="engines/connect-four/rules.js" defer></script><script src="engines/connect-four/engine.js" defer></script>
+<script src="engines/color-flow/rules.js" defer></script><script src="engines/color-flow/engine.js" defer></script>
+<script src="console/console.js" defer></script>
+<script src="sdk.js" defer></script><script src="catalog.js" defer></script><script src="games.js" defer></script><script src="backend-mode.js" defer></script><script src="scroll-auth.js" defer></script><script src="email-verification.js" defer></script><script src="qrcode.js" defer></script><script src="scroll.js" defer></script>
 </body></html>

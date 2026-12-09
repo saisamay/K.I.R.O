@@ -40,7 +40,10 @@ import org.json.JSONObject
 private const val LOCAL_ORIGIN = "https://appassets.androidplatform.net"
 private const val LOCAL_HOST = "appassets.androidplatform.net"
 private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo", "flare",
-    "firefly", "fakes", "comet", "harvest", "dock", "beat", "slide", "vault")
+    "firefly", "fakes", "comet", "harvest", "dock", "beat", "slide", "vault",
+    "sudoku", "tic-tac-toe", "chess", "hidden-objects", "multiplication-master", "tower-stack",
+    "2048", "block-puzzle", "water-sort", "word-connect", "match-three", "snake",
+    "bubble-shooter", "connect-four", "color-flow")
 
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
