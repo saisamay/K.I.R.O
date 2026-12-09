@@ -137,7 +137,7 @@
         "icon": "text?",
         "color": "text?"
       },
-      "integrity": "owner required for creator games; builtin owner null (system); category exists; active version belongs to game; only approved visible; playCount atomic",
+      "integrity": "owner required for creator and approved builtin games; historical archived builtin owner may be null; category exists; active version belongs to game; only approved visible; playCount atomic",
       "references": {
         "ownerUid": "app_user?",
         "categoryId": "game_category",
@@ -164,7 +164,7 @@
         "config": "map",
         "createdAt": "ms"
       },
-      "integrity": "immutable; creator author exists; builtin author null; version belongs to game; bundle or bundled runtime required",
+      "integrity": "immutable; author exists for creator and new official versions; legacy builtin authors may be null; version belongs to game; bundle or bundled runtime required",
       "references": {
         "gameId": "game",
         "authorUid": "app_user?",
@@ -770,6 +770,14 @@
     {
       "path": "studioRate/{uid}",
       "purpose": "existing studio throttle"
+    },
+    {
+      "path": "schemaMetadata/catalogV2",
+      "purpose": "official catalogue migration checkpoint; records owner, seed hash and counts"
+    },
+    {
+      "path": "users/{uid}/media/avatar",
+      "purpose": "bounded profile JPEG; authenticated API only"
     }
   ]
 }

@@ -1,0 +1,39 @@
+'use strict';
+const {deny}=require('./request.cjs');
+const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
+const validTime=x=>Number.isSafeInteger(x)&&x>=0;
+function cursor(owner,id,time){return Buffer.from(JSON.stringify([owner||null,id,time])).toString('base64url')}
+function readCursor(owner,token){
+ try{const row=JSON.parse(Buffer.from(token,'base64url').toString('utf8'));if(!Array.isArray(row)||row.length!==3||row[0]!== (owner||null)||!validId(row[1])||!validTime(row[2])||cursor(owner,row[1],row[2])!==token)throw Error();return {id:row[1],time:row[2]};}catch{deny('Invalid catalogue cursor')}
+}
+function project(doc,version,owner){
+ const g=doc.data(),v=version?.data();
+ if(!g||g.status!=='approved'||!validId(g.ownerUid)||!owner||owner.uid!==g.ownerUid||!validId(g.activeVersionId)||!v||v.gameId!==doc.id||String(v.versionNumber)!==g.activeVersionId||!validTime(g.publishedAt))return null;
+ // At this stage only reviewed bundled engines are supported; no arbitrary executable URLs.
+ if(g.source!=='builtin'||v.runtimeEntry!=='bundled-v2:'+doc.id||v.config?.engine!=='v2'||v.config?.gameId!==doc.id)return null;
+ if(typeof g.title!=='string'||typeof g.description!=='string'||typeof g.genre!=='string'||typeof g.icon!=='string'||!/^#[0-9a-f]{6}$/i.test(g.color||''))return null;
+ return {id:doc.id,ownerUid:g.ownerUid,creatorUsername:owner.username,creatorName:owner.name,title:g.title,description:g.description,categoryId:g.categoryId,genre:g.genre,icon:g.icon,color:g.color,thumbnailUrl:null,source:g.source,publishedAt:g.publishedAt,playCount:Number.isSafeInteger(g.playCount)&&g.playCount>=0?g.playCount:0,activeVersionId:g.activeVersionId,runtimeEntry:v.runtimeEntry};
+}
+function createCatalog(db,directory,idField,clock=Date.now){
+ const col=db.collection('games'), cache=new Map();
+ async function hydrate(docs){
+  const owners=new Map(), refs=[],valid=docs.filter(doc=>{const g=doc.data();return g?.status==='approved'&&validId(g.ownerUid)&&validId(g.activeVersionId)});
+  for(const doc of valid){const g=doc.data();refs.push(col.doc(doc.id).collection('versions').doc(g.activeVersionId));if(!owners.has(g.ownerUid))owners.set(g.ownerUid,directory.byId(g.ownerUid));}
+  const versions=refs.length?await db.getAll(...refs):[];
+  return (await Promise.all(valid.map(async(doc,i)=>project(doc,versions[i],await owners.get(doc.data().ownerUid))))).filter(Boolean);
+ }
+ async function page({ownerUid,limit=20,cursor:token}={}){
+  if(ownerUid!==undefined&&!validId(ownerUid)||!Number.isInteger(limit)||limit<1||limit>25)deny('Invalid catalogue page');
+  const key=token?readCursor(ownerUid,token):null;
+  const cacheKey=JSON.stringify([ownerUid||null,limit,token||null]),prior=cache.get(cacheKey);
+  if(prior&&prior.until>clock())return prior.result;
+  let query=col.where('status','==','approved');if(ownerUid)query=query.where('ownerUid','==',ownerUid);
+  query=query.orderBy('publishedAt','desc').orderBy(idField,'desc');if(key)query=query.startAfter(key.time,key.id);
+  const docs=(await query.limit(limit+1).get()).docs,selected=docs.slice(0,limit),last=selected.at(-1);
+  const result={games:await hydrate(selected),nextCursor:docs.length>limit?cursor(ownerUid,last.id,last.data().publishedAt):null};
+  if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(cacheKey,{until:clock()+30000,result});return result;
+ }
+ async function detail(id){if(!validId(id))deny('Invalid game');const doc=await col.doc(id).get();if(!doc.exists)return null;return (await hydrate([doc]))[0]||null}
+ return {page,detail};
+}
+module.exports={createCatalog,project,cursor,readCursor};

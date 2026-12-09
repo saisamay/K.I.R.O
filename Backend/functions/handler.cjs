@@ -14,6 +14,7 @@ const {createDirectory}=require('./directory.cjs');
 const {createCreatorApplications}=require('./creator-applications.cjs');
 const {createFriendships,pairKey}=require('./friendships.cjs');
 const {createProfiles}=require('./profiles.cjs');
+const {createCatalog}=require('./catalog-repository.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
@@ -22,6 +23,7 @@ const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const creators=createCreatorApplications(db,clock);
  const friendships=createFriendships(db,clock);
  const profiles=createProfiles(db,directory,clock);
+ const officialCatalog=createCatalog(db,directory,FieldPath.documentId(),clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -144,6 +146,10 @@ return async(req,res)=>{
    r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
       saved:saved.docs.map(x=>x.id),friends:connections,
       groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
+  }else if(path==='catalog-page'){
+   r=await officialCatalog.page(b);
+  }else if(path==='catalog-detail'){
+   const game=await officialCatalog.detail(b.gameId);if(!game)deny('Game unavailable',404);r={game};
   }else if(path==='profile-overview'){
    r=await profiles.overview(uid,b.userId);
    if(uid!==b.userId){const published=await db.collection('publishedGames').where('owner','==',b.userId).limit(25).get();r.games=published.docs.map(doc=>({id:doc.id,config:patchConfig(null,doc.data().config)}));}
@@ -163,7 +169,7 @@ return async(req,res)=>{
    const ref=mine.collection('saved').doc(gameId);
    if(!b.saved)await ref.delete();
    else{
-    if(!launchGames.has(gameId)&&!(await root('publishedGames',gameId).get()).exists)deny('Game not found',404);
+    if(!await officialCatalog.detail(gameId)&&!(await root('publishedGames',gameId).get()).exists)deny('Game not found',404);
     await ref.set({time:now()});
    }
   }else if(path==='search'){
@@ -220,8 +226,7 @@ return async(req,res)=>{
    }
   }else if(path==='story-post'){
    const text=clean(b.text,150);const gameId=id(b.gameId);if(!text)deny('Add a challenge caption');
-   const allowed=['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault'];
-   if(!allowed.includes(gameId))deny('Choose a catalog game');
+   if(!await officialCatalog.detail(gameId)&&!(await root('publishedGames',gameId).get()).exists)deny('Choose a published game');
    const date=Math.floor(now()/86400000);
    await root('stories',uid+'_'+date).set({owner:uid,text,gameId,time:now(),expires:now()+86400000});
   }else if(path==='stories'){

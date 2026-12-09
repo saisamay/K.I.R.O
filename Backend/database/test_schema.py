@@ -32,8 +32,8 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(ValueError): validate(self.schema,"game",{**row,"extra":1})
     def test_index_definitions(self):
         idx=self.indexes["indexes"]
-        self.assertEqual(len(idx),15)
-        self.assertEqual(len({(i["collectionGroup"],index_signature(i)) for i in idx}),15)
+        self.assertEqual(len(idx),16)
+        self.assertEqual(len({(i["collectionGroup"],index_signature(i)) for i in idx}),16)
         for i in idx: self.assertGreaterEqual(len(i["fields"]),2)
     def test_firestore_encoding(self):
         self.assertEqual(value(0),{"integerValue":"0"})
@@ -52,7 +52,7 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(conflicts,["games/slide"])
         self.assertEqual(existing,["gameCategories/puzzle"])
         self.assertEqual(len(missing),len(docs)-2)
-        self.assertEqual(len(planned),15)
+        self.assertEqual(len(planned),16)
         self.assertEqual((ready,building),(0,0))
     def test_index_inventory_uses_database_scoped_cli_once(self):
         import json
