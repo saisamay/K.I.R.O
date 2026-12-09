@@ -190,7 +190,7 @@
         pause() { active = false; aiPending = false; clearTimeout(aiTimer); ctx.save(); },
         resume() { active = true; if (mode === 'computer' && turn === 'O' && !finished) scheduleAI(); },
         reset() { resetBoard(true); active = true; ctx.setLevel(level); },
-        nextLevel() { level++; ctx.setLevel(level); resetBoard(true); return true; },
+        nextLevel() { level++; ctx.setLevel(level); resetBoard(true); active = true; return true; },
         serialize() { return { board: board.slice(), turn, mode, stats: { ...stats }, level, winLine: winLine.slice(), finished }; },
         destroy() { destroyed = true; active = false; clearTimeout(aiTimer); wrap.remove(); }
       };
