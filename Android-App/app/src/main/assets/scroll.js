@@ -38,6 +38,7 @@ const routes=new Set(['home','discover','saved','profile','mog','inbox']);
 const pageStack=[];
 const pagePositions=new Map();
 let nativeNavigation=false;
+let profilePanel='published',profilePeer=null,profileState=null,profileTicket=0;
 function capturePage(){
  const scroll=route==='home'?($('.game-feed')?.scrollTop??feedPos):screen.scrollTop;
  return {route,scroll};
@@ -45,6 +46,7 @@ function capturePage(){
 function showPage(next,position=0){
  route=next;
  if(next==='home')feedPos=position;
+ if(next==='profile'&&profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}
  screen.scrollTop=0;
  render();
  if(next!=='home')screen.scrollTop=position;
@@ -65,6 +67,7 @@ window.KiroBack=()=>{
   if(authMode==='signup'){authMode='login';authForm();return true}
   return false;
  }
+ if(route==='profile'&&(profilePeer||profilePanel!=='published')){profilePeer=null;profilePanel='published';profileTicket++;showProfile();return true;}
  const previous=pageStack.pop();
  if(!previous)return false;
  const here=capturePage();pagePositions.set(here.route,here.scroll);
@@ -181,7 +184,7 @@ async function access(next){
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');const g=lookup(id);if(g){history.replaceState(null,'',location.pathname+location.search);launch(g)}}
-function gateReset(){ pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
+function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=[...built]; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
@@ -351,39 +354,111 @@ function showSaved(){
  const more=accountMore('saved','Load more saved games',showSaved);if(more)root.append(more);
 }
 function profileSource(){return auth.hosted? (model?.mine||[]):d.made;}
-function showProfile(){
- hydrateAccountSection('friends','profile');hydrateAccountSection('ledger','profile');
- const name=model?.profile?.name||user.name||'Player', made=profileSource();
- const root=wrap(el('h1',name));const head=el('div','','profile-head'),avatar=el('div',name.charAt(0).toUpperCase(),'avatar');
- const info=el('div');const stats=el('div','','triad');
- for(const [n,t] of [[made.length,'Games'],[model?.friends?.filter(x=>x.status==='accepted').length||0,'Friends'],[model?.profile?.coins??d.coins,auth.hosted?'Coins':'Demo coins']]){const s=el('div');s.append(el('strong',String(n)),document.createTextNode(t));stats.append(s);if(t==='Friends'&&model){if(model.cursors.friends)s.querySelector('strong').textContent=String(n)+'+';else if(model.cursors.friends===undefined)s.querySelector('strong').textContent='…';const more=accountMore('friends','Load more friends',showProfile);if(more)s.append(more)}}
- info.append(stats,el('p',auth.hosted?'Creator profile':'Local preview profile'));head.append(avatar,info);root.append(head);
- const tab=el('div','','profile-mode'),section=el('section');
- const gamesTab=b('▦  Games',()=>renderSection('games')), savedTab=b('▱  Saved',()=>renderSection('saved'));
- const notice=el('p','','fine');notice.id='notice';tab.append(gamesTab,savedTab);
- const actions=el('div','','row');actions.append(b('Make Your Own Game',()=>go('mog'),'brand-button'),b('Log out',async()=>{await auth.close();await access(null)}));
- if(auth.hosted){if(user.totp)actions.append(el('p','Authenticator enabled'));else actions.append(b('Enable two-factor authentication',()=>enrollGate(user),'brand-button'));}
- const activity=el('section');
- activity.append(el('h2','Activity & progress'),el('p','Games played: '+Object.keys(d.played).length),
-  el('p','Creator status: '+(model?.creator||d.creator).replace('_',' ')));
- for(const g of [...new Map([...games,...legacy].map(g=>[g.id,g])).values()].filter(g=>d.played[g.id]))activity.append(el('p',g.title+' · best '+(d.best[g.id]||0)+(d.wins.includes(g.id)?' · milestone complete':'')));
- const ledger=el('section');ledger.append(el('h2','Coin history'));
- const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
- if(!entries.length)ledger.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.'));
- for(const event of entries)ledger.append(el('p','+'+event.coins+' coins · '+event.reason));
- const ledgerMore=accountMore('ledger','Load more coin history',showProfile);if(ledgerMore)ledger.append(ledgerMore);
- root.append(tab,section,activity,ledger,actions,notice);
- function renderSection(tabName){
-  gamesTab.setAttribute('aria-pressed',String(tabName==='games'));savedTab.setAttribute('aria-pressed',String(tabName==='saved'));
-  if(tabName==='saved'){const saved=games.filter(g=>d.saved.includes(g.id));section.replaceChildren(saved.length?grid(saved):el('p','No games saved yet.'));const more=accountMore('saved','Load more saved games',()=>renderSection('saved'));if(more)section.append(more);return}
-  if(!made.length){
-   const first=el('div','','first-game');first.append(el('h2','Create your first game'),el('p','Describe an idea and turn it into a game. Make it solo or with a group.'),b('Start MOG',()=>go('mog'),'brand-button'));section.replaceChildren(first);return;
-  }
-  const madeGrid=grid(made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));
-  madeGrid.setAttribute('aria-label','Games developed by '+name);
-  section.replaceChildren(madeGrid);
+function avatarNode(name,jpeg){
+ const avatar=el('div',(name||'P').charAt(0).toUpperCase(),'avatar kp-avatar');
+ if(typeof jpeg==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(jpeg)&&jpeg.length<=12000){
+  const img=el('img');img.alt='Profile photo';img.src='data:image/jpeg;base64,'+jpeg;
+  img.onerror=()=>img.remove();avatar.replaceChildren(img);
  }
- renderSection('games');
+ return avatar;
+}
+function profileTab(name){profilePanel=name;profilePeer=null;profileTicket++;showProfile();}
+function profileError(host,error){host.replaceChildren(el('p',error?.message||'Could not load profile. Try again.','error'),b('Back to profile',()=>profileTab('published')));}
+async function overview(uid){
+ const current=user?.uid,epoch=accessEpoch;
+ const data=await api('profile-overview',{userId:uid});
+ if(epoch!==accessEpoch||current!==user?.uid)throw Error('Session changed');
+ return data;
+}
+function showProfile(){
+ if(!user)return;
+ const ticket=++profileTicket,uid=user.uid,epoch=accessEpoch;
+ const valid=()=>user?.uid===uid&&epoch===accessEpoch&&route==='profile'&&ticket===profileTicket;
+ const root=wrap();root.classList.add('kp-profile');
+ const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');
+ if(profilePeer){root.append(b('‹ Back to profile',()=>profileTab('published')),el('p','Loading player…','fine'));const host=el('div');root.append(host,notice);
+  overview(profilePeer).then(result=>{if(!valid())return;root.children[1].remove();renderVisitor(host,result,valid)},error=>{if(valid())profileError(host,error)});return;
+ }
+ const name=model?.profile?.name||user.name||'Player',made=profileSource(),own=model?.profile||{};
+ const top=el('div','','kp-heading');top.append(el('h1',own.username?'@'+own.username:name),b('Settings',()=>profileTab('settings'),'kp-small'));root.append(top);
+ const head=el('div','','profile-head kp-head'),avatar=avatarNode(name,profileState?.avatar),info=el('div');
+ const stat=el('div','','kp-stats'),counts={};
+ for(const [key,label,value] of [['games','Games',made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
+  const number=el('strong',value===undefined?'—':String(value));counts[key]=number;
+  const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.append(number,el('span',label));stat.append(x);
+ }
+ info.append(stat);head.append(avatar,info);root.append(head);
+ root.append(el('h2',name,'kp-name'),el('p',own.bio||'Add a bio to tell players about yourself.','kp-bio'));
+ const badges=el('div','','kp-badges');badges.append(el('span',(model?.creator==='approved'?'Approved creator':'Player'),'kp-chip'),el('span',String(own.coins??d.coins)+' '+(auth.hosted?'coins':'demo coins'),'kp-chip'));root.append(badges);
+ const actions=el('div','','kp-actions');
+ if(auth.hosted)actions.append(b('Edit profile',()=>profileTab('edit'),'brand-button'),b('Find players',()=>profileTab('search')));
+ else actions.append(b('Local account',()=>profileTab('settings')));
+ root.append(actions);
+ const tabs=el('div','','profile-mode kp-tabs');
+ for(const [key,label] of [['published','Games'],['saved','Saved'],['activity','Activity']]){
+  const x=b(label,()=>profileTab(key));x.setAttribute('aria-pressed',String(profilePanel===key));tabs.append(x);
+ }
+ root.append(tabs);
+ const section=el('section','','kp-section');root.append(section,notice);
+ const back=()=>profileTab('published');
+ if(profilePanel==='edit'&&auth.hosted){
+  section.append(el('h2','Edit profile'));const form=el('form','','kp-form');
+  const field=(label,key,type='text',max=60)=>{const id='kp-'+key,l=el('label',label),x=control(type==='textarea'?'textarea':'input',label);x.id=id;l.htmlFor=id;if(type!=='textarea')x.type=type;x.maxLength=max;x.value=own[key]||'';form.append(l,x);return x;};
+  const username=field('Username','username','text',24),first=field('First name','firstName'),last=field('Last name','lastName'),bio=field('Bio','bio','textarea',300);username.required=first.required=last.required=true;username.autocomplete='username';first.autocomplete='given-name';last.autocomplete='family-name';username.pattern='[a-zA-Z0-9_]{3,24}';
+  const save=b('Save changes',async()=>{if(!form.reportValidity())return;save.disabled=true;try{const r=await api('profile-edit',{username:username.value.trim().toLowerCase(),firstName:first.value,lastName:last.value,bio:bio.value});if(!valid())return;Object.assign(model.profile,r.profile);user={...user,name:r.profile.name};profileState=null;back();message('Profile updated.');}finally{save.disabled=false}},'brand-button');
+  form.onsubmit=e=>{e.preventDefault();save.click()};form.append(save,b('Cancel',back));section.append(form);
+  const photo=el('div','','kp-photo');photo.append(el('h2','Profile photo'),el('p','Choose an image. Kiro crops and compresses it before upload.','fine'));
+  const input=control('input','Choose a profile photo');input.type='file';input.accept='image/jpeg,image/png,image/webp';photo.append(input);
+  const upload=b('Upload photo',async()=>{const file=input.files?.[0];if(!file)throw Error('Choose a photo first.');upload.disabled=true;try{const jpeg=await photoJPEG(file);const r=await api('profile-avatar-set',{jpeg});if(!valid())return;model.profile.avatarUrl=r.avatarUrl;profileState={...profileState,avatar:jpeg};back();message('Photo saved.');}finally{upload.disabled=false}},'brand-button');
+  photo.append(upload,b('Remove photo',async()=>{await api('profile-avatar-set',{jpeg:''});if(!valid())return;model.profile.avatarUrl=null;profileState={...profileState,avatar:null};back();message('Photo removed.')}));section.append(photo);
+ }else if(profilePanel==='settings'){
+  section.append(el('h2','Account settings'),el('p','Signed in as '+(user.email||'local account'),'kp-account'));
+  if(auth.hosted){section.append(el('p',user.verified?'Email verified':'Email verification required','fine'),el('p',user.totp?'Two-factor authentication enabled':'Protect your account with an authenticator app.'),...(!user.totp?[b('Enable two-factor authentication',()=>enrollGate(user),'brand-button')]:[]),b('Send password reset email',async()=>{await auth.reset(user.email);if(valid())message('Password reset email requested. Check your inbox.')}));}
+  section.append(b('Log out',async()=>{await auth.close();await access(null)},'kp-danger'),b('Back',back));
+ }else if((profilePanel==='followers'||profilePanel==='following')&&auth.hosted){
+  section.append(el('h2',profilePanel==='followers'?'Followers':'Following'));renderFollowPage(section,uid,profilePanel,valid);section.append(b('Back',back));
+ }else if(profilePanel==='search'&&auth.hosted){
+  section.append(el('h2','Find players'));const form=el('form'),input=control('input','Search username');input.placeholder='Search exact @username';input.maxLength=25;const result=el('div');
+  const search=b('Search',async()=>{const query=input.value.trim();if(!query)throw Error('Enter a username.');search.disabled=true;try{const r=await api('search-username',{username:query});if(!valid())return;result.replaceChildren(r.profile?playerRow(r.profile):el('p','No player found.'))}finally{search.disabled=false}},'brand-button');form.onsubmit=e=>{e.preventDefault();search.click()};form.append(input,search);section.append(form,result,b('Back',back));
+ }else if(profilePanel==='saved'){
+  const saved=games.filter(g=>d.saved.includes(g.id));section.append(saved.length?grid(saved):el('p','No games saved yet.'));const more=accountMore('saved','Load more saved games',showProfile);if(more)section.append(more);
+ }else if(profilePanel==='activity'){
+  section.append(el('h2','Activity & progress'),el('p','Games played on this device: '+Object.keys(d.played).length),el('p','Creator status: '+(model?.creator||d.creator).replaceAll('_',' ')));
+  for(const g of [...new Map([...games,...legacy].map(g=>[g.id,g])).values()].filter(g=>d.played[g.id]))section.append(el('p',g.title+' · local best '+(d.best[g.id]||0)));
+  section.append(el('h2','Coin history'));const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
+  if(!entries.length)section.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.','fine'));
+  for(const event of entries)section.append(el('p',(event.coins>=0?'+':'')+event.coins+' coins · '+event.reason));
+  if(auth.hosted){hydrateAccountSection('ledger','profile');const more=accountMore('ledger','Load more coin history',showProfile);if(more)section.append(more);}
+  section.append(b('Friends & messages',()=>go('inbox')),b('Creator studio',()=>go('mog')));
+ }else{
+  if(made.length){const tiles=grid(made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}
+  else{const empty=el('div','','first-game');empty.append(el('h2','No published games yet'),el('p',model?.creator==='approved'?'Create your first game and submit it for review.':'Apply for creator access to publish your own games.'),b(model?.creator==='approved'?'Make a game':'Creator access',()=>go('mog'),'brand-button'));section.append(empty)}
+ }
+ if(auth.hosted&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings')){
+  overview(uid).then(result=>{if(!valid())return;profileState=result;counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
+ }
+}
+function playerRow(person){
+ const row=el('button','','kp-player');row.type='button';row.append(avatarNode(person.name),el('span',person.name+' · @'+person.username));row.onclick=()=>{if(person.uid===user?.uid){profileTab('published');return}profilePeer=person.uid;profilePanel='published';showProfile()};return row;
+}
+function renderFollowPage(host,uid,section,valid){
+ const rows=el('div','','kp-list'),more=el('button','Loading…');more.type='button';more.disabled=true;host.append(rows,more);let cursor,started=false;
+ async function load(){more.disabled=true;try{const r=await api('profile-follow-page',{userId:uid,section,limit:20,...(cursor?{cursor}:{})});if(!valid())return;if(!started&&!r.items.length)rows.append(el('p','No accounts yet.','fine'));started=true;rows.append(...r.items.map(playerRow));cursor=r.nextCursor;more.hidden=!cursor;more.textContent='Load more';}catch(e){if(valid()){more.textContent='Retry';message(e.message,true)}}finally{more.disabled=false}}
+ more.onclick=load;load();
+}
+function renderVisitor(host,result,valid){
+ const person=result.profile,head=el('div','','profile-head kp-head'),info=el('div');info.append(el('h1','@'+person.username),el('p',person.name));head.append(avatarNode(person.name,result.avatar),info);host.append(head,el('p',person.bio||'','kp-bio'));
+ const stats=el('div','','kp-stats');for(const [key,label] of [['followers','Followers'],['following','Following']]){const x=b('',()=>{list.replaceChildren(el('h2',label));renderFollowPage(list,person.uid,key,valid)});x.append(el('strong',String(result[key])),el('span',label));stats.append(x)}host.append(stats);
+ const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid())showProfile()}finally{follow.disabled=false}},'brand-button');actions.append(follow);
+ const edge=result.friendship;
+ if(edge?.status==='pending'){if(edge.received){actions.append(b('Accept friend',async()=>{await api('friend-decision',{id:edge.id,accept:true});if(valid())showProfile()}),b('Decline',async()=>{await api('friend-decision',{id:edge.id,accept:false});if(valid())showProfile()}));}else actions.append(b('Cancel request',async()=>{await api('friend-change',{id:edge.id,action:'cancel'});if(valid())showProfile()}));}
+ else if(edge?.status==='accepted')actions.append(b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
+ else if(!edge)actions.append(b('Add friend',async()=>{await api('friend-request',{userId:person.uid});if(valid())showProfile()}));
+ host.append(actions,list);const published=(result.games||[]).map(g=>fromGame(g.config,g.id,person.name));list.append(el('h2','Published games'),published.length?grid(published):el('p','No published games yet.','fine'));
+}
+async function photoJPEG(file){
+ if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP image under 8 MB.');
+ const image=await createImageBitmap(file);try{const side=Math.min(image.width,image.height);if(!side)throw Error('Invalid photo.');const canvas=document.createElement('canvas');canvas.width=canvas.height=160;const ctx=canvas.getContext('2d');ctx.fillStyle='#222';ctx.fillRect(0,0,160,160);ctx.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,160,160);for(const quality of [.8,.65,.5,.35,.2]){const value=canvas.toDataURL('image/jpeg',quality).split(',')[1];if(value&&value.length<=12000)return value;}throw Error('Photo is too large. Try a simpler image.');}finally{image.close()}
 }
 function choice(name,value,holder){
  const x=b(name,()=>{selected=value;render()});x.setAttribute('aria-pressed',String(selected===value));holder.append(x);

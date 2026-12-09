@@ -13,7 +13,7 @@ const level=x=>Number.isSafeInteger(x)&&x>=1&&x<=3;
 const scope={userId:uid,groupId:uid};
 const routes=Object.freeze(Object.assign(Object.create(null),{
  'onboarding-status':{}, 'home-data':{}, 'onboarding-complete':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300},
- me:{friendNames:bool,compact:bool}, 'account-page':{section:x=>SECTIONS.includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256,friendNames:bool}, profile:{name:txt(36)}, 'profile-edit':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300}, 'profile-overview':{userId:uid}, 'profile-avatar-set':{jpeg:x=>typeof x==='string'&&x.length<=12000}, 'saved-set':{gameId:uid,saved:bool}, search:{userId:uid}, 'search-username':{username:txt(25)}, 'follow-page':{section:x=>['followers','following'].includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256}, 'follow-status':{userId:uid}, 'follow-set':{userId:uid,following:bool}, 'friend-request':{userId:uid}, 'friend-decision':{id:uid,accept:bool}, 'friend-change':{id:uid,action:x=>['cancel','remove'].includes(x)},
+ me:{friendNames:bool,compact:bool}, 'account-page':{section:x=>SECTIONS.includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256,friendNames:bool}, profile:{name:txt(36)}, 'profile-edit':{username:txt(24),firstName:txt(60),lastName:txt(60),bio:x=>typeof x==='string'&&x.length<=300}, 'profile-overview':{userId:uid}, 'profile-follow-page':{userId:uid,section:x=>['followers','following'].includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256}, 'profile-avatar-set':{jpeg:x=>typeof x==='string'&&x.length<=12000}, 'saved-set':{gameId:uid,saved:bool}, search:{userId:uid}, 'search-username':{username:txt(25)}, 'follow-page':{section:x=>['followers','following'].includes(x),limit:x=>Number.isSafeInteger(x)&&x>=1&&x<=50,cursor:x=>typeof x==='string'&&x.length<=256}, 'follow-status':{userId:uid}, 'follow-set':{userId:uid,following:bool}, 'friend-request':{userId:uid}, 'friend-decision':{id:uid,accept:bool}, 'friend-change':{id:uid,action:x=>['cancel','remove'].includes(x)},
  'group-create':{title:txt(45),members:x=>Array.isArray(x)&&x.length<=4&&x.every(uid)}, 'chat-send':{...scope,text:txt(500)}, 'chat-list':scope,
  'meeting-list':scope,'meeting-create':{...scope,title:txt(60),when:int}, 'meeting-rsvp':{...scope,id:uid,attend:bool}, 'story-post':{text:txt(150),gameId:uid},stories:{},
  'apply-creator':{note:txt(400),portfolioUrl:x=>typeof x==='string'&&x.length<=2048},'creator-status':{},'admin-list':{},'admin-creator':{userId:uid,approve:bool,reviewNotes:x=>typeof x==='string'&&x.length<=400}, 'draft-generate':{groupId:uid,prompt:txt(400),revision:int},'draft-submit':{groupId:uid},
@@ -36,12 +36,12 @@ function parseRequest(req,path){
  const isConversation=Object.hasOwn(fields,'groupId')&&Object.hasOwn(fields,'userId');
  if(isConversation&&(Number(Object.hasOwn(body,'groupId'))+Number(Object.hasOwn(body,'userId'))!==1))deny('Choose one conversation');
  for(const key of Object.keys(fields))if(!optional.has(key)&&!(path==='profile-edit'&&key==='username')&&!(isConversation&&key==='userId')&&!Object.hasOwn(body,key))deny('Missing request fields');
- if((path==='account-page'||path==='follow-page')&&Object.hasOwn(body,'cursor')&&!decodeCursor(body.section,body.cursor))deny('Invalid page cursor');
+ if((path==='account-page'||path==='follow-page'||path==='profile-follow-page')&&Object.hasOwn(body,'cursor')&&!decodeCursor(body.section,body.cursor))deny('Invalid page cursor');
  return body;
 }
 function readToken(header){return typeof header==='string'&&header.length<=8200?header.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i)?.[1]:undefined;}
 const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12});
-const heavy=new Set(['account-page','my-games','published','search','search-username','follow-status','follow-page','creator-status','profile-overview','chat-list','meeting-list']);
+const heavy=new Set(['account-page','my-games','published','search','search-username','follow-status','follow-page','creator-status','profile-overview','profile-follow-page','chat-list','meeting-list']);
 const summary=new Set(['me','home-data','stories','admin-list']);
 function quotaScope(path){return path==='draft-generate'?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
 function errorResponse(err){

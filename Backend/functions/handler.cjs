@@ -146,6 +146,10 @@ return async(req,res)=>{
       groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
   }else if(path==='profile-overview'){
    r=await profiles.overview(uid,b.userId);
+   if(uid!==b.userId){const published=await db.collection('publishedGames').where('owner','==',b.userId).limit(25).get();r.games=published.docs.map(doc=>({id:doc.id,config:patchConfig(null,doc.data().config)}));}
+  }else if(path==='profile-follow-page'){
+   if(!await directory.byId(b.userId))deny('Player unavailable',404);
+   r=await follows.page(b.userId,b,FieldPath.documentId(),directory);
   }else if(path==='profile-avatar-set'){
    r={avatarUrl:await profiles.setAvatar(uid,b.jpeg)};
   }else if(path==='profile-edit'){
