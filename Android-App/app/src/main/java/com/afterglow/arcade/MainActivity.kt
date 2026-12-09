@@ -5,6 +5,10 @@ import android.content.Intent
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebSettings
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
@@ -48,6 +52,14 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
     private var backInFlight = false
+    private var photoCallback: ValueCallback<Array<Uri>>? = null
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callback = photoCallback
+        photoCallback = null
+        val mime = uri?.let { runCatching { contentResolver.getType(it) }.getOrNull() }
+        callback?.onReceiveValue(if (uri?.scheme == "content" && mime in setOf("image/jpeg", "image/png", "image/webp")) arrayOf(uri) else null)
+    }
+    private fun cancelPhoto() { photoCallback?.onReceiveValue(null); photoCallback = null }
     private val pageError = mutableStateOf(false)
     private val nativeTab = mutableStateOf<String?>(null)
     private val tabs = listOf(Triple("home", "⌂", "Home"), Triple("discover", "⌕", "Discover"), Triple("saved", "▱", "My Games"), Triple("profile", "◉", "Profile"))
@@ -72,8 +84,21 @@ class MainActivity : ComponentActivity() {
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.setGeolocationEnabled(false)
                             settings.setSupportMultipleWindows(false)
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                                    val current = Uri.parse(webView.url.orEmpty())
+                                    val expected = Uri.parse(BuildConfig.CLUB_URL)
+                                    val allowed = BuildConfig.CLUB_URL.isNotBlank() && current.scheme == "https" && current.encodedAuthority == expected.encodedAuthority && current.path == "/scroll.html"
+                                    val imageOnly = params.acceptTypes.isNotEmpty() && params.acceptTypes.all { it in setOf("image/jpeg", "image/png", "image/webp", "image/*") }
+                                    if (!allowed || !imageOnly || params.mode != FileChooserParams.MODE_OPEN || params.isCaptureEnabled || photoCallback != null) { callback.onReceiveValue(null); return true }
+                                    photoCallback = callback
+                                    try { photoPicker.launch("image/*") } catch (_: Exception) { cancelPhoto() }
+                                    return true
+                                }
+                            }
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
+                                    cancelPhoto()
                                     nativeTab.value = null
                                     pageError.value = false
                                 }
@@ -143,7 +168,7 @@ class MainActivity : ComponentActivity() {
                             loadUrl(entry(intent))
                         }
                     },
-                    onRelease = { it.destroy(); if (arcade === it) arcade = null }
+                    onRelease = { if (arcade === it) { cancelPhoto(); arcade = null }; it.destroy() }
                 )
                 if (pageError.value) {
                     Column(Modifier.fillMaxWidth().background(Color(0xFF29233E)).padding(16.dp)) {
@@ -207,6 +232,7 @@ class MainActivity : ComponentActivity() {
             if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets/scroll.html"
             else BuildConfig.CLUB_URL + "/scroll.html"
     }
+    override fun onDestroy() { cancelPhoto(); super.onDestroy() }
     override fun onPause() { arcade?.onPause(); super.onPause() }
     override fun onResume() { super.onResume(); arcade?.onResume() }
 }

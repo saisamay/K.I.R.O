@@ -41,7 +41,7 @@ function parseRequest(req,path){
 }
 function readToken(header){return typeof header==='string'&&header.length<=8200?header.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i)?.[1]:undefined;}
 const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12});
-const heavy=new Set(['account-page','my-games','published','search','search-username','follow-status','follow-page','creator-status','profile-overview','profile-follow-page','chat-list','meeting-list']);
+const heavy=new Set(['account-page','my-games','published','search','search-username','follow-status','follow-page','creator-status','profile-overview','profile-follow-page','profile-avatar','chat-list','meeting-list']);
 const summary=new Set(['me','home-data','stories','admin-list']);
 function quotaScope(path){return path==='draft-generate'?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
 function errorResponse(err){

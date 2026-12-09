@@ -35,7 +35,7 @@ function createUserRepository(db,clock=Date.now){
    if(old?.uid&&old.uid!==uid||old?.email&&old.email!==email)deny('Account identity changed; contact support',409);
    if(e.exists&&e.data().uid!==uid)deny('Account already exists',409);
    if(n.exists&&n.data().uid!==uid)deny('Username unavailable',409);
-   if(fields.username==='kiro'&&auth.admin!==true&&old?.username!=='kiro')deny('Username unavailable',409);
+   if(fields.username==='kiro'&&old?.username!=='kiro')deny('Username unavailable',409);
    if(old?.onboardingComplete){
     if(old.username!==fields.username)deny('Profile already created',409);
     if(!e.exists||!n.exists)deny('Account index needs repair',409);
