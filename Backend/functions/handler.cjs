@@ -13,6 +13,7 @@ const {createFollowRepository}=require('./follow-repository.cjs');
 const {createDirectory}=require('./directory.cjs');
 const {createCreatorApplications}=require('./creator-applications.cjs');
 const {createFriendships,pairKey}=require('./friendships.cjs');
+const {createProfiles}=require('./profiles.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
@@ -20,6 +21,7 @@ const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const directory=createDirectory(db);
  const creators=createCreatorApplications(db,clock);
  const friendships=createFriendships(db,clock);
+ const profiles=createProfiles(db,directory,clock);
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -44,7 +46,7 @@ function workspace(row,personal=false){
  if(!row)return null;
  const revision=Number.isSafeInteger(row.revision)?row.revision:0;
  const config=row.config?patchConfig(null,row.config):undefined;
- return personal?{name:row.name,username:row.username,firstName:row.firstName,lastName:row.lastName,bio:row.bio,coins:row.coins,revision,config}:{title:row.title,revision,config};
+ return personal?{name:row.name,username:row.username,firstName:row.firstName,lastName:row.lastName,bio:row.bio,avatarUrl:row.avatarUrl??null,coins:row.coins,revision,config}:{title:row.title,revision,config};
 }
 let catalog, catalogUntil=0, catalogFetch;
 async function getPublicCatalog(){
@@ -93,10 +95,11 @@ return async(req,res)=>{
    res.set('Cache-Control','public, max-age=30, s-maxage=30');
    return res.json(catalog);
   }
-  if(req.method!=='POST'){res.set('Allow','POST');deny('Use POST',405);}
+  const avatarGet=path==='profile-avatar'&&req.method==='GET';
+  if(req.method!=='POST'&&!avatarGet){res.set('Allow','POST');deny('Use POST',405);}
   const token=readToken(req.get('authorization'));
   if(!token){res.set('WWW-Authenticate','Bearer');deny('Sign in first',401);}
-  const b=parseRequest(req,path), adminOnly=requiresAdmin(path);
+  const b=avatarGet?{userId:id(new URL(req.url,'http://localhost').searchParams.get('uid'))}:parseRequest(req,path), adminOnly=requiresAdmin(path);
   let auth;try{auth=await authProvider.verifyIdToken(token,adminOnly)}catch{res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401)}
   mark('token');
   if(auth.email_verified!==true)deny('Verify your email before using Kiro.',403);
@@ -108,6 +111,7 @@ return async(req,res)=>{
   if(path==='onboarding-complete')return res.json({profile:await users.onboard(auth,b)});
   const profile=await users.load(auth);mark('account');
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
+  if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
   if(path==='home-data'){
    const [application,saved,published]=await Promise.all([
     d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
@@ -140,6 +144,10 @@ return async(req,res)=>{
    r={uid,profile:workspace(profile,true),admin:auth.admin===true,creator:applications.data()?.status||'not_applied',
       saved:saved.docs.map(x=>x.id),friends:connections,
       groups:groups.docs.map(x=>({id:x.id,...workspace(x.data())})),ledger:ledger.docs.map(x=>project(x,['coins','reason','time']))};
+  }else if(path==='profile-overview'){
+   r=await profiles.overview(uid,b.userId);
+  }else if(path==='profile-avatar-set'){
+   r={avatarUrl:await profiles.setAvatar(uid,b.jpeg)};
   }else if(path==='profile-edit'){
    r={profile:await users.edit(auth,b)};
   }else if(path==='profile'){

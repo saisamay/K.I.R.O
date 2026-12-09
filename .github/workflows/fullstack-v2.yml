@@ -1,7 +1,7 @@
 name: Kiro full-stack v2 checks
 on:
   push:
-    branches: [feat/fullstack-integration-v2]
+    branches: [feat/fullstack-integration-v2, feat/connected-game-preview]
 permissions:
   contents: read
 jobs:

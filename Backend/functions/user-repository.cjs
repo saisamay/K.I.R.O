@@ -35,6 +35,7 @@ function createUserRepository(db,clock=Date.now){
    if(old?.uid&&old.uid!==uid||old?.email&&old.email!==email)deny('Account identity changed; contact support',409);
    if(e.exists&&e.data().uid!==uid)deny('Account already exists',409);
    if(n.exists&&n.data().uid!==uid)deny('Username unavailable',409);
+   if(fields.username==='kiro'&&auth.admin!==true&&old?.username!=='kiro')deny('Username unavailable',409);
    if(old?.onboardingComplete){
     if(old.username!==fields.username)deny('Profile already created',409);
     if(!e.exists||!n.exists)deny('Account index needs repair',409);
@@ -54,8 +55,16 @@ function createUserRepository(db,clock=Date.now){
    const old=(await t.get(user)).data();
    if(!old||old.uid!==uid||old.accountStatus!=='active'||old.onboardingComplete!==true)deny('Account unavailable',403);
    if(old.email!==email)deny('Account identity changed; contact support',409);
-   const fields=details({...body,username:old.username});
-   const patch={firstName:fields.firstName,lastName:fields.lastName,bio:fields.bio,name:fields.firstName+' '+fields.lastName,updated:clock()};
+   const fields=details({...body,username:body.username??old.username});
+   if(fields.username!==old.username){
+    if(old.username==='kiro'||fields.username==='kiro')deny('Username unavailable',409);
+    const oldRef=root('uniqueUsernames',old.username),nextRef=root('uniqueUsernames',fields.username);
+    const [oldIndex,nextIndex]=await Promise.all([t.get(oldRef),t.get(nextRef)]);
+    if(!oldIndex.exists||oldIndex.data().uid!==uid)deny('Account index needs repair',409);
+    if(nextIndex.exists)deny('Username unavailable',409);
+    t.create(nextRef,{uid});t.delete(oldRef);
+   }
+   const patch={username:fields.username,firstName:fields.firstName,lastName:fields.lastName,bio:fields.bio,name:fields.firstName+' '+fields.lastName,updated:clock()};
    t.set(user,patch,{merge:true});
    return publicOwn({...old,...patch});
   });
