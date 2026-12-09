@@ -1,0 +1,46 @@
+{
+  "regions": [
+    "bom1"
+  ],
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/online/:route",
+      "destination": "/api/kiro?kiroRoute=:route"
+    }
+  ],
+  "functions": {
+    "api/kiro.js": {
+      "maxDuration": 15
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
+  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && cp -R Backend/public public",
+  "installCommand": "npm ci"
+}
