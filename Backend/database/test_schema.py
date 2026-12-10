@@ -71,11 +71,13 @@ class SchemaTests(unittest.TestCase):
         from unittest.mock import patch
         from admin import Api
         api=Api.__new__(Api)
+        api.project="test"
         api.base="https://firestore.googleapis.com/v1/projects/test/databases/(default)"
         api.token="not-a-real-token"
         error=urllib.error.HTTPError(api.base,400,"bad request",{},io.BytesIO(b'{"error":{"status":"INVALID_ARGUMENT","message":"private detail"}}'))
-        with patch("admin.urllib.request.urlopen",side_effect=error):
+        with patch("admin.urllib.request.urlopen",side_effect=error) as request:
             with self.assertRaisesRegex(RuntimeError,r"Firestore GET /documents/games/slide: HTTP 400 \(INVALID_ARGUMENT\)") as caught:
                 api.call("GET","/documents/games/slide")
             self.assertNotIn("private detail",str(caught.exception))
+            self.assertEqual(request.call_args.args[0].get_header("X-goog-user-project"),"test")
 if __name__=="__main__": unittest.main()
