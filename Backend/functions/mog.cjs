@@ -29,11 +29,11 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  }
  async function recover(uid){const s=(await state(uid).get()).data();if(!s?.pendingMog)return null;const o=(await op(uid,s.pendingMog).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,s.pendingMog,null);return o?publicOp(o):null}
  async function build(uid,b){
-  const priorOp=(await op(uid,b.operationId).get()).data();if(priorOp){if(priorOp.requestHash!==hash(b))deny('Operation ID already used',409);return publicOp(priorOp)}
   await recover(uid);
+  const priorOp=(await op(uid,b.operationId).get()).data();if(priorOp){if(priorOp.requestHash!==hash(b))deny('Operation ID already used',409);return publicOp(priorOp)}
   const price=PRICES[b.provider];if(!price||!configured(env)[b.provider])deny('AI provider is not configured',503);
   const time=clock(),today=day(time),projectId=b.projectId||b.operationId,versionNumber=b.expectedVersion+1,mode=b.expectedVersion===0?'generate':b.mode;
-  if(!['generate','refine','major'].includes(mode)||b.expectedVersion>0&&mode==='generate'||b.expectedVersion===0&&b.projectId||b.expectedVersion>0&&!b.projectId)deny('Invalid project operation');
+  if(!['generate','refine','major'].includes(mode)||b.expectedVersion>0&&mode==='generate'||b.expectedVersion===0&&(b.projectId||b.mode!=='generate')||b.expectedVersion>0&&!b.projectId)deny('Invalid project operation');
   const cost=price[mode],bucket=budgets(b.provider==='gemini'?'gemini':'janus',today),p=project(uid,projectId),oRef=op(uid,b.operationId);
   const reservation=await db.runTransaction(async t=>{
    const [u,s,a,o,old,budget]=await Promise.all([row(t,user(uid)),row(t,state(uid)),row(t,app(uid)),row(t,oRef),row(t,p),row(t,bucket)]);

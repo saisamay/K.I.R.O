@@ -2,8 +2,8 @@
 const {deny}=require('./request.cjs');
 const PRICES=Object.freeze({gemini:{generate:50,refine:10,major:25,units:1},'janus-fast':{generate:100,refine:100,major:100,units:5},'janus-pro':{generate:300,refine:300,major:300,units:20}});
 function configured(env=process.env){
- const gemini=Boolean(env.MOG_GEMINI_API_KEY&&/^[a-zA-Z0-9.-]{1,80}$/.test(env.MOG_GEMINI_MODEL||'')&&Number(env.MOG_GEMINI_DAILY_CALLS)>0);
- const janus=Boolean(env.MOG_JANUS_API_KEY&&Number(env.MOG_JANUS_DAILY_CREDITS)>0);
+ const gemini=Boolean(env.MOG_GEMINI_API_KEY&&/^[a-zA-Z0-9.-]{1,80}$/.test(env.MOG_GEMINI_MODEL||'')&&cap('gemini',env)>0);
+ const janus=Boolean(env.MOG_JANUS_API_KEY&&cap('janus-fast',env)>0);
  return {gemini,'janus-fast':janus,'janus-pro':janus};
 }
 function cap(provider,env){const v=Number(provider==='gemini'?env.MOG_GEMINI_DAILY_CALLS:env.MOG_JANUS_DAILY_CREDITS);return Number.isSafeInteger(v)&&v>0?Math.min(v,1000):0}

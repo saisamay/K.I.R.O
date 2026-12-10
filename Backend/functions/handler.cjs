@@ -303,6 +303,7 @@ return async(req,res)=>{
   }else if(path==='published'){
    r={games:(await db.collection('publishedGames').orderBy('published','desc').limit(30).get()).docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))};
   }else if(path==='puzzle-start'){
+   if((await d(root('games','slide')))?.status!=='approved')deny('Legacy reward game unavailable',404);
    const level=prismLevel(b.level);const ref=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger);
    r=await db.runTransaction(async t=>{const previous=(await t.get(ref)).data();const time=now();
     if(previous&&!previous.used&&previous.until>time)return {tiles:previous.tiles,session:previous.session,expires:previous.until};
@@ -310,6 +311,7 @@ return async(req,res)=>{
     t.set(ref,{tiles,session,until,used:false});return {tiles,session,expires:until}
    });
   }else if(path==='puzzle-claim'){
+   if((await d(root('games','slide')))?.status!=='approved')deny('Legacy reward game unavailable',404);
    const level=prismLevel(b.level);const state=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger), ledger=mine.collection('ledger').doc(level.ledger);
    r=await db.runTransaction(async t=>{const session=(await t.get(state)).data();const previous=await t.get(ledger);
     if(!session||session.used||session.session!==b.session||session.until<now()||!verify(session.tiles,b.moves))deny('Invalid or expired run',409);

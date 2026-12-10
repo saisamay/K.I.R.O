@@ -192,7 +192,7 @@ async function access(next){
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 async function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear(); if(userDialog.open)closeGame();}
+function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
@@ -209,6 +209,7 @@ async function loadHome(){
  const task=(async()=>{try{
   const [result,catalog]=await Promise.all([api('home-data',{}),catalogPage()]);if(model!==current||epoch!==accessEpoch||result.uid!==user?.uid)return;
   applyHome(current,result,catalog);measure('homeSyncMs',started);status();redrawAfterSync();if(route==='home'&&!userDialog.open)openSharedGame();
+  api('wallet-summary',{}).then(w=>{if(model===current&&epoch===accessEpoch){current.profile.coins=w.coins;if(route==='profile'&&!userDialog.open)showProfile()}}).catch(()=>{});
  }catch(error){if(model===current&&epoch===accessEpoch){current.failed.home=true;status('Game sync failed. Open My Games or Profile to retry.');redrawAfterSync()}throw error}
  finally{current.loading.home=false;if(homePromise===task)homePromise=null}})();
  homePromise=task;return task;
@@ -397,7 +398,7 @@ function showProfile(){
  root.append(el('h2',name,'kp-name'),el('p',own.bio||'Add a bio to tell players about yourself.','kp-bio'));
  const badges=el('div','','kp-badges');badges.append(el('span',(model?.creator==='approved'?'Approved creator':'Player'),'kp-chip'),el('span',String(own.coins??d.coins)+' '+(auth.hosted?'coins':'demo coins'),'kp-chip'));root.append(badges);
  const actions=el('div','','kp-actions');
- if(auth.hosted)actions.append(b('Edit profile',()=>profileTab('edit'),'brand-button'),b('Find players',()=>profileTab('search')));
+ if(auth.hosted)actions.append(b('Edit profile',()=>profileTab('edit'),'brand-button'),b('Find players',()=>profileTab('search')),b('Wallet · Kiro Coins',()=>profileTab('wallet')));
  else actions.append(b('Local account',()=>profileTab('settings')));
  root.append(actions);
  const tabs=el('div','','profile-mode kp-tabs');
@@ -417,6 +418,8 @@ function showProfile(){
   const input=control('input','Choose a profile photo');input.type='file';input.accept='image/jpeg,image/png,image/webp';photo.append(input);
   const upload=b('Upload photo',async()=>{const file=input.files?.[0];if(!file)throw Error('Choose a photo first.');upload.disabled=true;try{const jpeg=await photoJPEG(file);const r=await api('profile-avatar-set',{jpeg});if(!valid())return;model.profile.avatarUrl=r.avatarUrl;profileState={...profileState,avatar:jpeg};back();message('Photo saved.');}finally{upload.disabled=false}},'brand-button');
   photo.append(upload,b('Remove photo',async()=>{await api('profile-avatar-set',{jpeg:''});if(!valid())return;model.profile.avatarUrl=null;profileState={...profileState,avatar:null};back();message('Photo removed.')}));section.append(photo);
+ }else if(profilePanel==='wallet'&&auth.hosted){
+  renderWallet(section,valid);
  }else if(profilePanel==='settings'){
   section.append(el('h2','Account settings'),el('p','Signed in as '+(user.email||'local account'),'kp-account'));
   if(auth.hosted){section.append(el('p',user.verified?'Email verified':'Email verification required','fine'),el('p',user.totp?'Two-factor authentication enabled':'Protect your account with an authenticator app.'),...(!user.totp?[b('Enable two-factor authentication',()=>enrollGate(user),'brand-button')]:[]),b('Send password reset email',async()=>{await auth.reset(user.email);if(valid())message('Password reset email requested. Check your inbox.')}));}
@@ -468,7 +471,80 @@ async function photoJPEG(file){
 function choice(name,value,holder){
  const x=b(name,()=>{selected=value;render()});x.setAttribute('aria-pressed',String(selected===value));holder.append(x);
 }
-function showMog(){
+function renderWallet(host,valid){
+ host.replaceChildren(el('h2','Kiro Wallet'),el('p','Loading your wallet…'));
+ const load=async()=>{
+  const w=await api('wallet-summary',{});if(!valid())return;
+  model.profile.coins=w.coins;
+  const balance=el('div','','ke-balance');balance.append(el('small','AVAILABLE BALANCE'),el('h1',String(w.coins)+' coins'),el('p','Earn by playing and referring friends. Use coins in AI Studio.','fine'));
+  const code=control('input','Your referral code');code.readOnly=true;code.value=w.referralCode;
+  const friend=control('input','Friend referral code');friend.maxLength=128;friend.placeholder='Enter a friend’s code';
+  const actions=el('div','','row');actions.append(b('Copy my code',async()=>{try{await navigator.clipboard.writeText(code.value);message('Referral code copied.')}catch{code.focus();code.select();message('Select and copy your code.')}}),b('Play & earn',()=>{const g=lookup('multiplication-master');if(g)launch(g);else throw Error('Reward game unavailable.')}),b('Create with AI',()=>go('mog')));
+  host.replaceChildren(balance,actions,el('h3','Refer & earn'),el('p','Earn 50 coins when a new verified friend completes a qualifying challenge and has had their account for at least 24 hours. Your friend gets 20.'),code,el('p','Referral status: '+(w.referralStatus||'Not registered'),'fine'));
+  if(!w.referralStatus)host.append(friend,b('Register referral',async()=>{await api('referral-register',{code:friend.value.trim()});await load()}));
+  if(w.referralStatus==='pending')host.append(b('Check referral qualification',async()=>{const r=await api('referral-qualify',{});if(valid()){await load();message(r.status==='credited'?'Referral reward credited.':'Referral still pending.')}}));
+  host.append(el('h3','Earn coins'),el('p','Daily login: +2 · Verified challenge: +1 / +3 / +5'),el('p','Today’s verified game rewards: '+w.gameEarned+' / '+w.policy.gameDaily),el('h3','Buy coins'),el('p','Purchases are not enabled in this test build. No real payments are collected.','fine'),b('Coin history',()=>profileTab('activity')));
+ };
+ load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
+}
+let aiStudioSelection=null;
+function showAiStudio(root){
+ const epoch=accessEpoch,valid=()=>route==='mog'&&accessEpoch===epoch&&root.isConnected;
+ const host=el('section','','ke-studio');root.append(host);
+ const draw=async()=>{
+  host.replaceChildren(el('p','Loading AI Studio…'));
+  await api('mog-recover',{});
+  const [wallet,info,list]=await Promise.all([api('wallet-summary',{}),api('mog-status',{}),api('mog-list',{})]);if(!valid())return;
+  model.profile.coins=wallet.coins;
+  const picked=list.projects.find(x=>x.id===aiStudioSelection)||null;
+  const balance=el('div','','ke-balance');balance.append(el('small','KIRO WALLET'),el('h2',String(wallet.coins)+' coins'),b('Earn coins',()=>{go('profile');profileTab('wallet')}));
+  const projects=control('select','AI project');const fresh=el('option','New game');fresh.value='';projects.append(fresh);
+  for(const x of list.projects){const o=el('option',x.title+' · v'+x.version);o.value=x.id;projects.append(o)}
+  projects.value=picked?.id||'';projects.onchange=()=>{aiStudioSelection=projects.value||null;draw().catch(e=>message(e.message,true))};
+  const provider=control('select','AI provider');for(const [id,label] of [['gemini','Gemini · Standard'],['janus-fast','Janus · Fast'],['janus-pro','Janus · Pro']]){const o=el('option',label+(info.providers[id]?'':' (not configured)'));o.value=id;o.disabled=!info.providers[id];provider.append(o)}provider.value=Object.keys(info.providers).find(k=>info.providers[k])||'';
+  const mode=control('select','Refinement scope');for(const [id,label] of (picked?[['refine','Small refinement'],['major','Major refinement']]:[['generate','New game']])){const o=el('option',label);o.value=id;mode.append(o)}
+  const prompt=control('textarea','AI game prompt');prompt.placeholder=picked?'Describe what to change in this game…':'Describe your game, rules, controls, levels and art style…';prompt.maxLength=2400;prompt.rows=5;
+  const cost=el('p','','fine');const generate=b(picked?'Refine with AI':'Generate with AI',async()=>{
+   if(!prompt.value.trim())throw Error('Describe the game first.');
+   const selected=provider.value;if(!info.providers[selected])throw Error('AI provider not configured.');
+   const request={operationId:crypto.randomUUID(),provider:selected,mode:mode.value,expectedVersion:picked?.version||0,prompt:prompt.value.trim(),...(picked?{projectId:picked.id}:{})};
+   generate.disabled=true;cost.textContent='Generating… coins reserved securely.';
+   try{const result=await api('mog-build',request);if(!valid())return;if(result.status==='completed'){aiStudioSelection=result.projectId;await draw();message('Source generated and stored. Secure playable preview is pending validation.')}else if(result.status==='refunded'){await draw();message('Generation failed. Coins refunded.')}else{await draw();message('Generation pending. Reopen AI Studio to check or recover it.')}}catch(e){if(valid()){cost.textContent='Request interrupted. Reopen AI Studio to recover any pending reservation.';message(e.message,true)}}finally{if(valid())generate.disabled=false}
+  },'brand-button');
+  const quote=()=>{const n=info.prices[provider.value]?.[mode.value];cost.textContent=n===undefined?'No AI provider configured.':n+' coins · balance '+wallet.coins;generate.disabled=n===undefined||n>wallet.coins||!info.previewEnabled;};
+  provider.onchange=mode.onchange=quote;quote();
+  host.replaceChildren(balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),projects,provider,mode,prompt,cost,generate);
+  if(!info.previewEnabled)host.append(el('p','AI spending is disabled in the app until isolated playable preview passes validation. Source inspection and provider configuration are available in the foundation.','fine'));
+  if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),source,el('p','AI drafts are private. Publishing is unavailable until isolated preview and review are implemented.','fine'));}
+  host.append(el('p','Group AI collaboration is a later integration. Existing template studio remains available separately.','fine'),b('Open legacy template studio',()=>{root.removeChild(host);showMog(true)}));
+ };
+ draw().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry AI Studio',()=>showMog()))});
+}
+function verifiedMath(stage,game,launchSeq){
+ const state=$('#game-state'),area=el('div','','ke-math'),buttons=el('div','','row');stage.append(buttons,area);
+ const valid=()=>userDialog.open&&seq===launchSeq;
+ for(const level of ['easy','medium','hard']){
+  const start=b(level[0].toUpperCase()+level.slice(1)+' · '+({easy:1,medium:3,hard:5}[level])+' coins',async()=>{
+   [...buttons.children].forEach(x=>x.disabled=true);state.textContent='Starting a verified challenge…';
+   try{
+    const r=await api('math-start',{difficulty:level});if(!valid())return;
+    let index=0;const answers=[];const started=Date.now();
+    const next=()=>{
+     if(!valid())return;const question=r.questions[index],input=control('input','Answer');input.type='number';input.inputMode='numeric';input.min=0;input.max=625;
+     const submit=b('Next',async()=>{
+      if(input.value.trim()===''||!Number.isInteger(Number(input.value))||Number(input.value)<0||Number(input.value)>625)throw Error('Enter a valid answer.');
+      answers.push(Number(input.value));index++;if(index<r.questions.length){next();return}
+      area.replaceChildren(el('p','Verifying answers…'));if(Date.now()-started<8500)await new Promise(resolve=>setTimeout(resolve,8500-(Date.now()-started)));if(!valid())return;
+      try{const result=await api('math-claim',{sessionId:r.sessionId,answers});if(!valid())return;model.profile.coins=result.coins;state.textContent='Verified · '+(result.correct??10)+'/10 correct · +'+result.reward+' coins';area.replaceChildren(b('Play another challenge',()=>{area.remove();buttons.remove();verifiedMath(stage,game,launchSeq)}))}catch(e){state.textContent=e.message;area.replaceChildren(b('Retry challenge',()=>{area.remove();buttons.remove();verifiedMath(stage,game,launchSeq)}))}
+     },'brand-button');area.replaceChildren(el('p','Question '+(index+1)+' of 10'),el('h2',question[0]+' × '+question[1]+' = ?'),input,submit);
+    };state.textContent='Answer all ten questions correctly within three minutes. Only verified results earn coins.';next();
+   }catch(e){state.textContent=e.message;[...buttons.children].forEach(x=>x.disabled=false)}
+  });buttons.append(start)
+ }
+ state.textContent='Choose a verified challenge. Daily reward limit: 15 coins.';
+}
+
+function showMog(legacy=false){
  const root=wrap(b('‹ Profile',()=>{if(!window.KiroBack())go('profile')}),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const level=auth.hosted?(model?.creator||'not_applied'):d.creator;
@@ -485,6 +561,7 @@ function showMog(){
    if(auth.hosted){await api('apply-creator',{note:note.value});await refresh()}else{d.creator='pending';write()}render();
   }));return;
  }
+ if(auth.hosted&&!legacy){showAiStudio(root);return;}
  const selector=el('div','','choice');choice('Solo', 'solo',selector);choice('Group','group',selector);root.append(selector);
  let workspace='solo', selectedGroup=null;
  if(selected==='group'){
@@ -655,6 +732,7 @@ function launch(g){
       onComplete(result){d.best[g.id]=Math.max(d.best[g.id]||0,result.score||0);write();$('#game-state').textContent=(result.win?'Completed. ':'Round over. ')+'Unverified preview result · no online coins';},
       onExit(){closeGame()}});
     v2Console.open();
+    if(auth.hosted&&g.id==='multiplication-master')$('#stage').prepend(b('Verified coin challenge',()=>{v2Console?.destroy();v2Console=null;$('#stage').replaceChildren();verifiedMath($('#stage'),g,seq)},'brand-button'));
   }else playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},
     time(value){$('#game-state').textContent='Time left: '+value+'s'},
