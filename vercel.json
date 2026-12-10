@@ -41,6 +41,6 @@
       ]
     }
   ],
-  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && cp -R Backend/public public",
+  "buildCommand": "node Backend/functions/mog-live-smoke-once.cjs && npm ci --prefix Backend/web && bash Backend/prepare-web.sh && cp -R Backend/public public",
   "installCommand": "npm ci"
 }
