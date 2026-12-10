@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                                         parsed.authority == android.net.Uri.parse(BuildConfig.CLUB_URL).authority &&
                                         parsed.path == "/scroll.html"
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) {
-                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.()", null)
+                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.()", null)
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -151,10 +151,11 @@ class MainActivity : ComponentActivity() {
                                                     "session:end" -> android.util.Log.d("Kiro", "Preview score: " + evt.optInt("score", 0))
                                                     "share:game" -> {
                                                         val id = evt.optString("gameId")
-                                                        if (sourceOrigin.host == LOCAL_HOST && id in GAME_IDS) {
+                                                        val hostedOrigin = BuildConfig.CLUB_URL.isNotBlank() && sourceOrigin.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority
+                                                        if ((sourceOrigin.host == LOCAL_HOST || hostedOrigin) && id in GAME_IDS) {
                                                             val share = Intent(Intent.ACTION_SEND).apply {
                                                                 type = "text/plain"
-                                                                putExtra(Intent.EXTRA_TEXT, "Play my Kiro challenge (with the preview app installed): kiro://play/" + id)
+                                                                putExtra(Intent.EXTRA_TEXT, if (hostedOrigin) "Play on Kiro: " + BuildConfig.CLUB_URL + "/scroll.html#play=" + id else "Play my Kiro challenge (with the preview app installed): kiro://play/" + id)
                                                             }
                                                             startActivity(Intent.createChooser(share, "Share game challenge"))
                                                         }

@@ -4,3 +4,6 @@ Use a dedicated Firebase verified account onboarded as kiro_official. Run Backen
 
 ## Database migration receipt
 Operator-confirmed apply succeeded: 54 planned writes, 34 new catalogue records (15 games, 15 versions, four categories), 15 archived legacy games, official account and admin verified. Read-only rerun found zero planned writes. Owner-profile index was not yet READY; deployment remains gated on its readiness and regression CI. No user credentials recorded.
+
+## Android acceptance
+Operator confirmed all ten catalogue checks passed, with Discover missing the engagement actions available on Home. The correction shares the same controls across Home, Discover and gameplay, preserves the authenticated saved-set API, prevents concurrent duplicate save toggles, and enables the Android share sheet for the trusted hosted origin and allowlisted official game IDs. Existing likes remain device-local; canonical reaction storage is a separate engagement task. The hosted UI correction can be tested on an existing connected APK; native share sheet requires the rebuilt APK.
