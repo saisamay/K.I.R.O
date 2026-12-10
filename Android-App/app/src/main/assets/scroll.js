@@ -489,7 +489,7 @@ function renderWallet(host,valid){
 }
 let aiStudioSelection=null,legacyStudio=false,nativeMogPreview=false;
 window.KiroEnableNativeMogPreview=enabled=>{nativeMogPreview=enabled===true&&typeof window.gameHost?.postMessage==='function'};
-window.KiroMogPreviewReturned=()=>{if(route==='mog')message('Returned to AI Studio. Your project and wallet are unchanged.');};
+window.KiroMogPreviewReturned=()=>{if(route==='mog'){const n=document.getElementById('mog-preview-status');if(n)n.textContent='Returned to AI Studio. No coins charged for preview.';else message('Returned to AI Studio.')}};
 function showAiStudio(root){
  const epoch=accessEpoch,valid=()=>route==='mog'&&accessEpoch===epoch&&root.isConnected;
  const host=el('section','','ke-studio');root.append(host);
@@ -517,11 +517,23 @@ function showAiStudio(root){
   provider.onchange=mode.onchange=quote;quote();
   host.replaceChildren(balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),projects,provider,mode,prompt,cost,generate);
   if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Admin pilot: generation spends coins, saves source and can be tested in the dedicated Android offline preview on the new APK. Public publishing is disabled.':'AI spending is disabled until isolated playable preview passes validation.','fine'));
-  if(info.sourcePilotEnabled)host.append(b('Check AI connections · free',async()=>{const r=await api('mog-diagnostics',{});if(!valid())return;const describe=x=>x.status==='ok'?'Connected':x.detail||x.status;message('Gemini: '+describe(r.gemini)+(r.gemini.status==='ok'?' · generation '+(r.gemini.supportsGeneration?'supported':'not confirmed'):'')+' | Janus: '+describe(r.janus)+(r.janus.status==='ok'&&r.janus.credits!==null?' · '+r.janus.credits+' provider credits':'') );}));
-  if(nativeMogPreview)host.append(b('Test offline preview · free',()=>{
+  if(info.sourcePilotEnabled){
+   const diagnostic=el('section','','ke-diagnostic'),resultBox=el('div','Not checked yet. No coins are charged.','fine');resultBox.setAttribute('role','status');resultBox.setAttribute('aria-live','polite');
+   const check=b('Check AI connections · free',async()=>{
+    check.disabled=true;check.textContent='Checking Gemini and Janus…';resultBox.replaceChildren(el('p','Connecting to both providers. No coins charged.'));
+    try{const r=await api('mog-diagnostics',{});if(!valid())return;
+     const describe=(name,x)=>{const line=el('p',name+': '+(x?.status==='ok'?'Connected':x?.detail||x?.status||'Unknown response'));line.className=x?.status==='ok'?'ke-connected':'error';return line};
+     resultBox.replaceChildren(describe('Gemini',r.gemini),describe('Janus',r.janus));
+     if(r.gemini?.status==='ok')resultBox.append(el('p','Gemini generation support: '+(r.gemini.supportsGeneration?'confirmed':'not confirmed')));
+     if(r.janus?.status==='ok')resultBox.append(el('p','Janus provider credits: '+(r.janus.credits??'not reported')));
+    }catch(e){if(valid())resultBox.replaceChildren(el('p','Connection check failed: '+e.message,'error'))}
+    finally{if(valid()){check.disabled=false;check.textContent='Check AI connections · free'}}
+   });diagnostic.append(check,resultBox);host.append(diagnostic);
+  }
+  if(nativeMogPreview){const previewStatus=el('p','Ready to test offline preview.','fine');previewStatus.id='mog-preview-status';previewStatus.setAttribute('role','status');host.append(b('Test offline preview · free',()=>{
    const html='<!doctype html><html><head><title>Isolation check</title><style>body{background:#211c36;color:white;font:18px system-ui;padding:20px}button{padding:18px;background:#9ed7ff;border:0;border-radius:12px;font-size:20px}li{margin:8px 0}</style></head><body><h1>Offline preview check</h1><p>Tap to score. No coins are awarded.</p><button id="tap">Score: 0</button><ul id="checks"></ul><script>let n=0;document.getElementById("tap").onclick=e=>e.target.textContent="Score: "+ ++n;const report=(name,ok)=>{const li=document.createElement("li");li.textContent=name+": "+(ok?"PASS":"FAIL");document.getElementById("checks").append(li)};report("No Kiro native bridge",typeof window.gameHost==="undefined");report("No account origin",location.origin==="null");try{void window.localStorage.length;report("No accessible storage",false)}catch(e){report("No accessible storage",true)};let reported=false;const finish=ok=>{if(!reported){reported=true;report("Network blocked",ok)}};try{Promise.resolve(fetch("https://example.com/",{credentials:"omit",cache:"no-store"})).then(()=>finish(false),()=>finish(true))}catch(e){finish(true)};setTimeout(()=>{if(!reported){reported=true;report("Network check inconclusive - retry",false)}},8000);</script></body></html>';
-   window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}));
-  }));
+   previewStatus.textContent='Opening the offline Android player…';window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}));
+  }),previewStatus);}else host.append(el('p','Offline preview requires the updated Android 9+ APK.','fine'));
   if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),...(nativeMogPreview?[b('Play isolated preview',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:v.html}))},'brand-button')]:[el('p','Install the updated Android APK (Android 9+) to test isolated preview.','fine')]),source,el('p','AI drafts are private. Public publishing is unavailable until preview and review pass validation.','fine'));}
   host.append(el('p','Group AI collaboration is a later integration. Existing template studio remains available separately.','fine'),b('Open legacy template studio',()=>{legacyStudio=true;showMog(true)}));
  };

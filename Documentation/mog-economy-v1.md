@@ -13,3 +13,6 @@ Separate non-exported :mog_preview process, separate WebView data directory (And
 
 ## Device feedback correction
 The first device smoke test passed scoring and initial isolation indicators, but network test and return navigation were not accepted. Preview now uses explicit UTF-8 base64 and standards-mode HTML, native activity-result callback, main-document error notice, strict storage check, bounded network check, and administrator-only read-only provider diagnostics (Gemini model metadata and Janus /me; no generation charge). Generation failure reasons are safe fixed messages; Janus Pro is disabled when the configured budget is below 20. Device acceptance remains required.
+
+## Second device correction
+Connection-check results were previously sent to the page-level notice above the fold; users at the bottom could miss them. Diagnostics now show progress, result, and failure directly beside the button. Native preview request filtering now explicitly allows only the exact initial locally encoded main document; every other resource remains blocked. Device retest still required.

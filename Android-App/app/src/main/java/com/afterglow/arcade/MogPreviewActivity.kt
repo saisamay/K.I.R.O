@@ -93,13 +93,20 @@ class MogPreviewActivity : Activity() {
                 override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean { result.cancel(); return true }
                 override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String, result: android.webkit.JsPromptResult): Boolean { result.cancel(); return true }
             }
+            // The initial document is local, opaque-origin data, not a network resource.
+            // Permit only that exact main-frame load; all other requests remain denied.
+            val cleanSource = source.replaceFirst(Regex("^\\s*<!doctype\\s+html\\s*>", RegexOption.IGNORE_CASE), "")
+            val secured = "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + cleanSource
+            val encoded = Base64.encodeToString(secured.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            val documentUrl = "data:text/html;base64,$encoded"
             web.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    if (request.isForMainFrame && request.url.toString() == documentUrl) return null
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                    if (request.isForMainFrame) { notice.text = "Preview document could not load. Return to AI Studio and retry."; view.visibility = View.GONE }
+                    if (request.isForMainFrame) { notice.text = "Preview document could not load (WebView error ${error.errorCode}). Return to AI Studio and retry."; view.visibility = View.GONE }
                 }
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) { handler.cancel() }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -116,11 +123,8 @@ class MogPreviewActivity : Activity() {
                     override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {}
                 }
             }
-            // Preserve standards mode and encode the complete document before loading an opaque data origin.
-            val cleanSource = source.replaceFirst(Regex("^\\s*<!doctype\\s+html\\s*>", RegexOption.IGNORE_CASE), "")
-            val secured = "<!doctype html><meta charset=\"utf-8\">" + "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + cleanSource
             root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            web.loadData(Base64.encodeToString(secured.toByteArray(Charsets.UTF_8), Base64.NO_WRAP), "text/html", "base64")
+            web.loadData(encoded, "text/html", "base64")
         } catch (_: Exception) {
             game?.let { discard(it) }
             notice.text = "Could not start isolated game preview."
