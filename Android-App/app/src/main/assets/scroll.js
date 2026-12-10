@@ -70,6 +70,8 @@ window.KiroNavigate=next=>{
  if(['home','discover','saved','profile'].includes(next)&&!userDialog.open)go(next);
 };
 window.KiroBack=()=>{
+ if(socialSheet){closeSocialSheet();return true;}
+ if(route==='inbox'&&dmPeer&&!userDialog.open){dmPeer=null;showDirectInbox();return true;}
  if(userDialog.open)return closeGame();
  if(!user){
   if(authMode==='signup'){authMode='login';authForm();return true}
@@ -192,7 +194,7 @@ async function access(next){
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 async function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
+function gateReset(){closeSocialSheet();dmPeer=null; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
@@ -271,7 +273,7 @@ $('#inbox').onclick=()=>go('inbox');
 function render(){
  notifyNative();
  document.querySelectorAll('[data-route]').forEach(x=>x.dataset.route===route?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));
- $('#screen-name').textContent=({home:'Game Scroll',discover:'Discover',saved:'My Games',mog:'Make Your Own Game',profile:'Profile',inbox:'Friends & chat'})[route]||'';
+ $('#screen-name').textContent=({home:'Game Scroll',discover:'Discover',saved:'My Games',mog:'Make Your Own Game',profile:'Profile',inbox:'Messages'})[route]||'';
  const view=++liveView;
  try{
  if(auth.hosted&&['home','saved','profile','mog','discover'].includes(route)&&!model?.homeReady){loadingScreen('Loading Kiro',model?.failed.home,()=>loadHome());return}
@@ -281,7 +283,7 @@ function render(){
  else if(route==='discover')showDiscover();
  else if(route==='profile')showProfile();
  else if(route==='mog')showMog();
- else {showExtras();const x=screen.firstChild; if(auth.hosted)x.append(a('Open inbox, groups, meetings & rewards','club.html?from=scroll'));else x.append(el('p','Friends, messaging, and real group collaboration are available in the connected Firebase build.'))}
+ else if(auth.hosted)showDirectInbox();else {showExtras();screen.firstChild.append(el('p','Friends and messaging are available in the connected Firebase build.'))}
  if(pending&&view===liveView)message(pending);pending=null;
  }catch(err){
   const recovery=wrap(el('h1','Kiro could not open this screen'),el('p','Try reloading. Your account and saved games will not be cleared.'));
@@ -313,7 +315,8 @@ function showFeed(){
  root.scrollTop=feedPos;
  root.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();root.scrollBy({top:e.key==='ArrowDown'?root.clientHeight:-root.clientHeight,behavior:'smooth'});}});
 }
-async function share(g){
+async function share(g){if(auth.hosted&&g.canonical){showGameShare(g);return;}return externalGameShare(g);}
+async function externalGameShare(g){
  const shareURL=new URL(location.pathname,location.origin);shareURL.hash='play='+encodeURIComponent(g.id);
  if(!g.custom&&!g.mogPublication&&window.gameHost?.postMessage&&(location.hostname==='appassets.androidplatform.net'||nativeGameShare)){window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:g.id}));return;}
  if(navigator.share){try{await navigator.share({title:g.title,url:shareURL.href});return}catch(e){if(e.name==='AbortError')return}}
@@ -321,6 +324,64 @@ async function share(g){
  const host=userDialog.open?$('#game-action-notice'):$('#notice');
  if(host){const field=control('input','Shareable game link');field.readOnly=true;field.value=shareURL.href;host.replaceChildren(el('span','Copy this game link:'),field);field.focus();field.select();}else status('Game link: '+shareURL.href);
 }
+let dmPeer=null,socialSheet=null;
+const dmTime=ms=>ms?new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
+function closeSocialSheet(){if(socialSheet){socialSheet.remove();socialSheet=null;}}
+function dmRow(r,onClick){
+ const btn=b('',()=>onClick(r),'dm-row');const info=el('div','','dm-person');
+ info.append(el('strong',r.peer.name),el('span',r.preview||'@'+r.peer.username,'fine'));btn.append(avatarNode(r.peer.name),info);
+ if(r.unread)btn.append(el('span','●','dm-unread'));if(r.lastMessageAt)btn.append(el('small',dmTime(r.lastMessageAt)));return btn;
+}
+function dmPicker(host,valid,onSelect,{requests=false}={}){
+ const rows=el('div','','dm-rows'),note=el('p','','fine'),search=control('input','Search friends');search.placeholder='Search friends';let all=[],cursor=null,busy=false,loaded=false;
+ const more=b('Load more',()=>load());more.hidden=true;
+ const draw=()=>{const q=search.value.trim().toLowerCase(),match=all.filter(r=>(r.peer.name+' '+r.peer.username).toLowerCase().includes(q));rows.replaceChildren();
+ for(const r of match.filter(x=>x.status==='accepted'))rows.append(dmRow(r,onSelect));
+ if(requests){const pending=match.filter(x=>x.status==='pending');if(pending.length)rows.append(el('h3','Requests'));for(const r of pending){const line=el('div','','dm-request');line.append(avatarNode(r.peer.name),el('span','@'+r.peer.username));if(r.received)line.append(b('Accept',async()=>{await api('friend-decision',{id:r.id,accept:true});if(valid()){all=[];cursor=null;await load()}}),b('Decline',async()=>{await api('friend-decision',{id:r.id,accept:false});if(valid()){all=[];cursor=null;await load()}}));else line.append(el('small','Requested'));rows.append(line)}}
+ if(!rows.children.length&&loaded)rows.append(el('p',q?'No matching friends.':'No friends yet. Find a player in Profile and add them as a friend.','fine'));};
+ const load=async()=>{if(busy||!valid())return;busy=true;more.disabled=true;note.textContent='Loading friends…';try{const r=await api('dm-inbox',cursor?{cursor}:{});if(!valid())return;all=[...new Map([...all,...r.items].map(x=>[x.id,x])).values()];cursor=r.nextCursor;loaded=true;draw();more.hidden=!cursor;note.textContent=''}catch(e){if(valid()){note.textContent=e.message;more.hidden=false;more.textContent='Retry'}}finally{busy=false;more.disabled=false}};
+ search.oninput=draw;host.append(search,rows,note,more);load();
+}
+function showDirectInbox(){
+ const epoch=accessEpoch,root=wrap();root.classList.add('dm-inbox');const valid=()=>root.isConnected&&route==='inbox'&&accessEpoch===epoch;
+ if(dmPeer){renderDirectThread(root,dmPeer,valid,()=>{dmPeer=null;showDirectInbox()});return;}
+ const head=el('div','','dm-heading');head.append(el('h1','Messages'),b('Find friends',()=>{go('profile');profileTab('search')}));root.append(head,el('p','Chat and send games to your accepted friends.','fine'));
+ dmPicker(root,valid,r=>{dmPeer=r.peer;showDirectInbox()},{requests:true});
+ root.append(b('Legacy groups & meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
+}
+function renderDirectThread(host,peer,valid,onBack){
+ const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));
+ const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message'),send=el('button','Send','brand-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
+ input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,older,list,note,form);
+ let first=null,last=null,loading=false,pending=null,seen=new Set(),ordered=[],readId=null;
+ const draw=()=>{list.replaceChildren();for(const m of ordered){const mine=m.senderUid===user?.uid,block=el('div','','dm-bubble '+(mine?'mine':'theirs'));if(m.type==='game_card'){block.append(el('small','Shared game'),el('strong',m.bodyText||'Kiro game'),b('Play game',async()=>{const game=catalogGame((await api('catalog-detail',{gameId:m.gameId})).game);if(!valid())return;if(!game)throw Error('Game is no longer available.');launch(game)}));}else block.append(el('div',m.bodyText||''));block.append(el('small',dmTime(m.createdAt),'dm-time'));list.append(block);}};
+ const load=async(direction='after')=>{if(loading||!valid()||document.hidden)return;loading=true;try{const request={userId:peer.uid,direction:direction==='after'&&!last?'latest':direction};if(request.direction!=='latest')request.cursor=request.direction==='before'?first:last;if(request.direction!=='latest'&&!request.cursor)return;
+  const r=await api('dm-list',request);if(!valid())return;
+  const wasBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80,oldHeight=list.scrollHeight;
+  for(const m of r.messages)if(!seen.has(m.id)){seen.add(m.id);ordered.push(m)}
+  ordered.sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));if(r.oldest&&(request.direction==='before'||!first))first=r.oldest;if(r.newest&&request.direction!=='before')last=r.newest;
+  if(request.direction!=='after')older.hidden=!r.more;
+  if(r.messages.length){draw();if(request.direction==='before')list.scrollTop=list.scrollHeight-oldHeight;else if(wasBottom||request.direction==='latest')list.scrollTop=list.scrollHeight;}
+  note.textContent=ordered.length?'':'Start the conversation.';
+  const latest=ordered.at(-1);if(latest&&latest.senderUid!==user?.uid&&readId!==latest.id){try{await api('dm-read',{userId:peer.uid,messageId:latest.id});readId=latest.id}catch{}}
+ }catch(e){if(valid())note.textContent=e.message}finally{loading=false}};
+ form.onsubmit=async e=>{e.preventDefault();if(!valid()||send.disabled||!input.value.trim())return;const text=input.value.trim();if(!pending||pending.text!==text)pending={text,operationId:crypto.randomUUID()};send.disabled=true;input.disabled=true;try{await api('dm-send',{userId:peer.uid,type:'text',...pending});if(valid()){input.value='';pending=null;await load()}}catch(err){if(valid())note.textContent=err.message}finally{send.disabled=false;input.disabled=false}};
+ const tick=async()=>{if(!valid())return;if(!document.hidden)await load();if(valid())setTimeout(tick,15000)};load('latest').finally(()=>{if(valid())setTimeout(tick,15000)});
+}
+function showGameShare(g){
+ closeSocialSheet();const epoch=accessEpoch,sheet=el('div','','dm-sheet'),panel=el('section','','dm-sheet-panel');sheet.setAttribute('role','dialog');sheet.setAttribute('aria-label','Share game');const valid=()=>socialSheet===sheet&&sheet.isConnected&&epoch===accessEpoch;
+ const head=el('div','','dm-heading');head.append(el('h2','Share '+g.title),b('Close',closeSocialSheet));panel.append(head,el('p','Send to a friend in Kiro','fine'));
+ const sent=new Map();dmPicker(panel,valid,async r=>{const peer=r.peer.uid;if(sent.get(peer)?.done)return;let item=sent.get(peer);if(!item){item={operationId:crypto.randomUUID(),done:false,busy:false};sent.set(peer,item)}if(item.busy)return;item.busy=true;notice.textContent='Sending to @'+r.peer.username+'…';try{await api('dm-send',{userId:peer,operationId:item.operationId,type:'game_card',gameId:g.id});item.done=true;if(valid())notice.textContent='Sent to @'+r.peer.username;}catch(e){if(valid())notice.textContent=e.message}finally{item.busy=false}});
+ const notice=el('p','','fine');notice.setAttribute('role','status');panel.append(notice,b('Share outside Kiro',()=>externalGameShare(g)));sheet.append(panel);document.body.append(sheet);socialSheet=sheet;
+}
+function openGameChat(){
+ if(!userDialog.open)return;const epoch=accessEpoch,launchSeq=seq,body=userDialog.querySelector('.playbody');let host=document.getElementById('kiro-game-chat');
+ if(host){host.remove();return;}
+ host=el('section','','dm-game-chat');host.id='kiro-game-chat';body.append(host);const valid=()=>host.isConnected&&userDialog.open&&seq===launchSeq&&epoch===accessEpoch;
+ const choose=()=>{host.replaceChildren(el('h3','Chat while playing'),b('Hide chat',()=>host.remove()));dmPicker(host,valid,r=>{dmPeer=r.peer;renderDirectThread(host,r.peer,valid,choose)});};
+ if(dmPeer)renderDirectThread(host,dmPeer,valid,choose);else choose();
+}
+
 function showExtras(){
  const root=wrap(el('h1','Friends & challenges'),el('p','Friend challenges and quick ways to play. No posts.'));
  const strip=el('div','','home-strip');
@@ -460,7 +521,7 @@ function renderVisitor(host,result,valid,catalog){
  const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Following · Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid()){profileStateAt=0;profileState=null;showProfile();}}finally{follow.disabled=false}},'brand-button');follow.setAttribute('aria-pressed',String(result.isFollowing));actions.append(follow);if(result.followsYou)host.append(el('p','Follows you','kp-chip'));
  const edge=result.friendship;
  if(edge?.status==='pending'){if(edge.received){actions.append(b('Accept friend',async()=>{await api('friend-decision',{id:edge.id,accept:true});if(valid())showProfile()}),b('Decline',async()=>{await api('friend-decision',{id:edge.id,accept:false});if(valid())showProfile()}));}else actions.append(b('Cancel request',async()=>{await api('friend-change',{id:edge.id,action:'cancel'});if(valid())showProfile()}));}
- else if(edge?.status==='accepted')actions.append(b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
+ else if(edge?.status==='accepted')actions.append(b('Message',()=>{dmPeer=person;go('inbox')},'brand-button'),b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
  else if(!edge)actions.append(b('Add friend',async()=>{await api('friend-request',{userId:person.uid});if(valid())showProfile()}));
  host.append(actions,el('p','Following is separate from friendship. Following a player does not automatically make them a friend.','fine'),list);let published=mergeGames(legacyCommunity(result.games),catalogGames(catalog.games)),next=catalog.nextCursor;const showPublished=()=>{list.replaceChildren(el('h2','Published games'),published.length?grid(published):el('p','No published games yet.','fine'));if(next){const more=b('Load more games',async()=>{more.disabled=true;try{const page=await catalogPage(person.uid,next);if(valid()){published=mergeGames(published,catalogGames(page.games));next=page.nextCursor;showPublished()}}finally{more.disabled=false}});list.append(more)}};showPublished();
 }
@@ -754,6 +815,7 @@ function playerError(game, text){
 }
 function closeGame(restoreFocus=true){
  if(!userDialog.open)return false;
+ closeSocialSheet();document.getElementById('kiro-game-chat')?.remove();
  clearTimeout(runnerTimeout);
  userDialog.removeAttribute('open');
  $('#shell').inert=false;
@@ -775,6 +837,7 @@ function launch(g){
   returnFocus=trigger;playData=g;playLeft=false;runnerReady=false;seq++;
   sdk.init({gameId:g.id,session:seq,player:user.uid});
   $('#playing').textContent=g.title;$('#game-state').textContent=g.description+(auth.hosted&&g.id!=='slide'&&g.id!=='multiplication-master'?' · No online coins for this game.':'');$('#stage').replaceChildren();$('#game-action-notice').replaceChildren();$('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
+  if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>openGameChat()));
   $('#game-score').textContent='';$('#pause-game').disabled=true;$('#pause-game').textContent='Pause';$('#reset-game').disabled=true;
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
   // Android WebView can paint the native dialog backdrop without painting its top-layer contents.

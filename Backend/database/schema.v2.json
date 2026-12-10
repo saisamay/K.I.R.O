@@ -330,9 +330,12 @@
         "title": "text?",
         "avatarUrl": "url?",
         "createdAt": "ms",
-        "lastMessageAt": "ms?"
+        "lastMessageAt": "ms?",
+        "lastMessageId": "id?",
+        "lastSenderUid": "id?",
+        "lastMessagePreview": "text?"
       },
-      "integrity": "direct pair unique; canonical membership subcollection; legacy groups/friendships remain until migration",
+      "integrity": "direct pair unique; canonical membership subcollection; accepted friendship required for direct messaging; legacy groups/friendships remain until migration",
       "references": {
         "createdByUid": "app_user"
       }
