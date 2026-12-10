@@ -1,30 +1,49 @@
 # Kiro communication acceptance
 
-## Root cause and implementation
+## Defect and correction
 
-The original client retrieved a room token and attempted signaling before requesting microphone capture. An upstream error at either step could leave the device without a microphone prompt. The exact failure on the owner’s Android build was not reproduced. Older APKs also require the capability handshake to enable WebView media access.
+On the owner’s two Kiro screenshots, the incoming actions and outgoing label occupied a clipped strip over the conversation header. The old controller rendered every call in the same fixed-position panel, anchored at the top of the WebView, with a viewport-relative height limit and independently scrolling contents. The conversation remained active underneath. The exact pixel height on those two phones was not reproduced.
 
-The current build checks call eligibility through the authenticated, verified-friend API. The recipient accepts before joining. Join requests microphone access, then loads the bundled LiveKit SDK, fetches authorized room credentials, connects, and publishes the acquired track. Camera acquisition waits for an explicit Camera on action for a video call. The WebView and Android shell validate permissions against the trusted hosting origin and page. Failed, cancelled, and disconnected sessions clean up captured media. Connection status updates from room and subscription events. Native speaker routing is available in the updated shell.
+The previous media path also required a separate **Join call** action after acceptance, so an accepted call could wait without ever requesting the microphone. That action lived inside the clipped panel. Before that version, SDK and signaling failures could also occur before capture. The replacement opens a dedicated call surface, makes the conversation inert while expanded, and begins microphone acquisition when the existing authenticated call reaches acceptance. Camera access follows a separate, explicit video control. Android’s trusted WebView origin and resource checks remain in force. Android shows its runtime prompt when the permission is missing and uses the existing grant otherwise. Sanitized Android diagnostics identify the request and its result.
 
-The backend exposes bounded per-conversation call history after validating both accounts, friendship, and membership. History shows expired rings as missed. The native photo picker and camera capture use separate Android activity result contracts. The camera action only requests permission after explicit selection.
+## Call architecture
 
-## Evidence
+- One controller owns the foreground call and LiveKit room across chats, navigation, and official games. Initiating and contacting use the original idempotent start operation. Ringing begins when the recipient’s app receives the call. Accepting and reconnecting remain distinct from connected media.
+- Both sides acquire a microphone, obtain a scoped token, connect, and publish. The UI starts its timer after local publication and a remote track subscription. A server check confirms both active accounts have published microphones before writing `connectedAt` for durable duration.
+- Start and terminal records create transactionally idempotent chat events. Inbox summaries include call outcomes and a call-back action. A call event behind an expanded call screen stays unread until the conversation is actually shown. No media content is stored.
+- The video surface preserves remote video aspect ratio and layers a local preview above it. The Android audio bridge selects the communication speaker or earpiece when present, otherwise returns to the default route. Ending restores the previous audio mode and route preference.
+- Minimizing only changes presentation. Closing an official game or expanding its call does not recreate the room. Audio calls retain audio-only token grants. Video starts as a separate, explicitly selected call. The separate generated-game process still receives no authenticated communication bridge.
 
-- Automated checks verify permission denial before SDK or network access, the permission-to-token order, and capture cleanup after a connection failure.
-- The browser suite checks chat, retry operation IDs, trusted catalogue cards, and multi-recipient sharing against controlled API fixtures.
-- The staging build verifies LiveKit room service credentials with its read-only configuration check. Room service status does not verify microphone or camera transmission.
-- The Android APK compiles. No physical Android device was attached. Host emulator acceleration was unavailable.
+## Reference comparison
 
-## Two-device acceptance
+The first two supplied images are defect evidence. The six experience references informed these Kiro screens. The captures use test identities and synthetic cameras.
 
-1. Install builds from the same signing release on two Android devices and sign into two verified accounts. Confirm that the accounts are accepted friends. Open the Chats tab on both devices.
-2. Start a voice call, accept on the second device, and select Join on both. On a fresh install, confirm that microphone permission appears and camera permission does not. Deny the microphone once, verify the explanation, grant it from settings, and retry.
-3. Speak in both directions. Confirm the remote audio is intelligible, mute and unmute, toggle the speaker, and check that hang-up releases the microphone on both devices.
-4. Start a video call. Turn the camera on deliberately on each device, verify permission and both remote video feeds, switch cameras, and turn video off. Check that voice continues.
-5. While connected, minimize the call and start an official game. Open chat, send a message, close the overlay, and confirm the game still has its progress. Expand the call and return to the original conversation.
-6. Repeat after briefly dropping network connectivity. Confirm reconnect or a visible failure, then try reject, cancel, and ring expiry. Open a thread’s call history by tapping the friend’s name.
-7. Verify that profile photo capture asks for camera access only after Take photo and presents the crop screen before upload.
+| Reference | Kiro capture |
+| --- | --- |
+| 1. Clipped incoming actions | [Dedicated incoming screen](screenshots/calls/incoming.png) |
+| 2. Outgoing text strip | [Contacting](screenshots/calls/contacting.png) and [ringing](screenshots/calls/ringing.png) |
+| 3. Call ended | [Ended](screenshots/calls/ended.png) |
+| 4. Outgoing voice call | [Connected voice controls](screenshots/calls/connected-voice.png) |
+| 5. Video call | [Remote video and local preview](screenshots/calls/connected-video.png) |
+| 6. Missed-call inbox | [Missed entry and call-back](screenshots/calls/missed-inbox.png) |
+| 7. Conversation call history | [Server-generated chat entries](screenshots/calls/conversation-history.png) |
+| 8. No one joined | [Unanswered](screenshots/calls/unanswered.png) |
 
-## Remaining work
+Additional captures cover [permission denial and retry](screenshots/calls/permission-denied.png), [decline](screenshots/calls/declined.png), [recipient missed state](screenshots/calls/missed.png), [the minimized call](screenshots/calls/minimized.png), and [minimized calling during an official game](screenshots/calls/minimized-game.png).
 
-Calls are foreground-only. Background ringing, foreground-service call management, system picture-in-picture, and simultaneous messaging or calls in the isolated generated-game player still need implementation and device acceptance. The existing generated-game process remains isolated. Real two-way Android media, speaker routing, camera switching, and camera/photo picker behavior require physical confirmation.
+## Verification and reproducibility
+
+- Chrome 157 originally blocked local signaling because Playwright fulfilled the top-level document instead of delivering it over loopback HTTP. The corrected fixture serves that document directly over loopback. App policy remains unchanged. The same two clients then connected to LiveKit Server 1.14.0 with the pinned LiveKit JS client. Both received RTP audio packets and decoded audio samples. Both rendered remote and local synthetic video. The test exercises permission denial before token issuance, retry, mute, camera off, teardown, unanswered and declined states, call-back, inbox read state, and preserving a game while minimizing and expanding. The incoming layout is checked at 320, 360, 390, 412, and 480 CSS pixels.
+- The Android 16 emulator ran the debug APK's trusted WebView bridge. `dumpsys audio` showed `MODE_NORMAL` with no override, then `MODE_IN_COMMUNICATION` with the speaker both selected and active. Turning the speaker off released the override. Ending restored `MODE_NORMAL` and the original route preference. The emulator only exposes a speaker, so earpiece playback and physical acoustic behavior require a phone.
+- Backend and web regression tests verify the call authorization boundary, event idempotency and read state, and provider evidence required for duration. Database/schema regression tests and the prior redesign smoke test also run independently.
+
+Run `tests/calling-browser.cjs` with a local LiveKit dev server on port 7880, the pinned SDK in `Backend/public`, and Playwright available. For Android routing, install and launch the staging debug APK on a disposable emulator, set `KIRO_ANDROID_DEVICE` and `KIRO_ANDROID_STAGING_ORIGIN`, and run `node tests/android-call-audio-route.cjs`.
+
+## Physical acceptance and limits
+
+1. Install the same signed staging APK on two phones. Sign in to two verified accounts that are accepted friends. Keep Kiro visible and disconnect Bluetooth and wired audio.
+2. Start a voice call, accept on the second phone, and grant any missing microphone permission. Speak and repeat a different phrase in each direction. Check mute and unmute, then verify each phone’s loudspeaker and earpiece by listening while the other phone speaks.
+3. Start a video call. Enable both cameras after accepting and verify live motion from either phone. Switch cameras, disable video, and check that audio continues. Try denial and retry with a fresh permission state.
+4. Minimize the call, send a message, open an official game, and expand the call. Verify game progress survives. End the call and check both phones release media. Repeat an unanswered call and verify the inbox and conversation records.
+
+Voice and video transport passed in the local two-browser environment with synthetic sources. Physical Android microphones, audible speaker/earpiece switching, camera switching, and two-phone call acceptance remain open. Background/lock-screen ringing and isolated MOG call overlays remain pending. Background incoming calls require Android Firebase Messaging registration, authenticated device-token storage, and the narrow FCM send permission for the staging backend identity. Continuing media in the background would additionally require the appropriate Android foreground-service types and a separate device acceptance pass.
