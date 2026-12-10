@@ -23,11 +23,12 @@ function validatePublicationSource(value){
 }
 async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  if(!configured(env)[provider]||!cap(provider,env))deny('AI provider is not configured',503);
- const instruction='Create a complete single-file HTML5 Canvas game with touch and keyboard controls, responsive layout, instructions, restart and win/lose state. Use procedural assets, no external requests, imports, remote assets, personal information or credentials. Return only raw HTML. User game request: '+prompt;
+ const instruction='Create a compact complete self-contained HTML5 game with responsive mobile touch controls, instructions, restart and win/lose state. Use inline CSS and JavaScript only, simple procedural visuals, no external resources or credentials. Prefer under 12000 characters; preserve all requested core mechanics. Return raw HTML only. User game request: '+prompt;
+ const geminiTimeout=Math.min(28000,Math.max(8000,Number(env.MOG_GEMINI_REQUEST_TIMEOUT_MS)||26000));
  let response;
  try{
   if(provider==='gemini'){
-   response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+env.MOG_GEMINI_MODEL+':generateContent',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{'x-goog-api-key':env.MOG_GEMINI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction+(current?'\nExisting HTML to refine:\n'+current:'')}]}],generationConfig:{maxOutputTokens:16000,...(/^gemini-3\./.test(env.MOG_GEMINI_MODEL)?{thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}:{})}})});
+   response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+env.MOG_GEMINI_MODEL+':generateContent',{method:'POST',redirect:'error',signal:AbortSignal.timeout(geminiTimeout),headers:{'x-goog-api-key':env.MOG_GEMINI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction+(current?'\nExisting HTML to refine:\n'+current:'')}]}],generationConfig:{maxOutputTokens:current?12000:8192,...(/^gemini-3\./.test(env.MOG_GEMINI_MODEL)?{thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}:{})}})});
   }else{
    response=await fetcher('https://janusengine.com/api/v1/tools/code.game',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+env.MOG_JANUS_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({prompt:instruction,engine:'canvas',model:provider==='janus-pro'?'pro':'fast',...(current?{current_html:current}:{})})});
   }
@@ -36,7 +37,7 @@ async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
   if(provider==='gemini'&&result.candidates?.[0]?.finishReason==='MAX_TOKENS')deny('Gemini output was truncated (MAX_TOKENS)',502);
   const html=provider==='gemini'?result.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('').replace(/^\s*```(?:html)?\s*|\s*```\s*$/gi,''):result.html;
   return {html:validateSource(html),model:provider==='gemini'?env.MOG_GEMINI_MODEL:provider};
- }catch(e){if(e.status===502)throw e;deny(e.name==='TimeoutError'||e.name==='AbortError'?'AI provider timed out':'AI provider response could not be processed',502)}
+ }catch(e){if(e.status===502)throw e;if(e.name==='TimeoutError'||e.name==='AbortError'){const err=new RequestError('AI provider timed out',502);err.providerFailureKind='timeout';throw err;}deny('AI provider response could not be processed',502)}
 }
 function providerFailure(status){
  if(status===400)return 'Provider rejected the generation request';
