@@ -16,3 +16,6 @@ The first device smoke test passed scoring and initial isolation indicators, but
 
 ## Second device correction
 Connection-check results were previously sent to the page-level notice above the fold; users at the bottom could miss them. Diagnostics now show progress, result, and failure directly beside the button. Native preview request filtering now explicitly allows only the exact initial locally encoded main document; every other resource remains blocked. Device retest still required.
+
+## Clean flow and wallet receipts
+MOG keeps the last operation ID independently of the pending reservation. Reopening the studio shows completed spend, refund or pending reservation; no retry is required to find the outcome. Current user attempts and global provider budget are shown by the server and enforced again transactionally. The wallet exposes daily reward reset and referral limits; prior balances and ledger entries are preserved. New-game UI hides redundant refinement selector; legacy template studio explicitly labeled. No change to paid purchase gate, public generation or publishing. Device acceptance remains mandatory.
