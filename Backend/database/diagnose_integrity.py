@@ -11,7 +11,7 @@ def lookup_accounts(api, ids):
         chunk=eligible[start:start+100]
         fields=urllib.parse.urlencode({"fields":"users(localId,email,emailVerified,disabled)"})
         url=f"https://identitytoolkit.googleapis.com/v1/projects/{api.project}/accounts:lookup?"+fields
-        request=urllib.request.Request(url,data=json.dumps({"localId":chunk}).encode(),headers={"Authorization":"Bearer "+api.token,"Content-Type":"application/json"},method="POST")
+        request=urllib.request.Request(url,data=json.dumps({"localId":chunk}).encode(),headers={"Authorization":"Bearer "+api.token,"x-goog-user-project":api.project,"Content-Type":"application/json"},method="POST")
         try:
             with urllib.request.urlopen(request,timeout=60) as response:
                 result=json.load(response)

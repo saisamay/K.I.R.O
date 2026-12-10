@@ -91,7 +91,7 @@ class Api:
         self.base="https://firestore.googleapis.com/v1/"+self.db
         self.token=subprocess.check_output(["gcloud","auth","print-access-token","--project="+project],text=True).strip()
     def call(self, method, suffix, data=None, allow404=False):
-        req=urllib.request.Request(self.base+suffix,data=None if data is None else json.dumps(data).encode(),method=method,headers={"Authorization":"Bearer "+self.token,"Content-Type":"application/json"})
+        req=urllib.request.Request(self.base+suffix,data=None if data is None else json.dumps(data).encode(),method=method,headers={"Authorization":"Bearer "+self.token,"x-goog-user-project":self.project,"Content-Type":"application/json"})
         try:
             with urllib.request.urlopen(req,timeout=60) as r: return json.load(r)
         except urllib.error.HTTPError as e:

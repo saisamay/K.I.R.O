@@ -9,7 +9,7 @@ def field(doc,key):
 def eq(doc,key,v): return field(doc,key)==value(v)
 def auth_lookup(api,uid):
     url=f"https://identitytoolkit.googleapis.com/v1/projects/{api.project}/accounts:lookup"
-    req=urllib.request.Request(url,data=json.dumps({"localId":[uid]}).encode(),headers={"Authorization":"Bearer "+api.token,"Content-Type":"application/json"},method="POST")
+    req=urllib.request.Request(url,data=json.dumps({"localId":[uid]}).encode(),headers={"Authorization":"Bearer "+api.token,"x-goog-user-project":api.project,"Content-Type":"application/json"},method="POST")
     try:
         with urllib.request.urlopen(req,timeout=30) as r: rows=json.load(r).get("users",[])
     except urllib.error.HTTPError as e: raise RuntimeError(f"Firebase Auth lookup HTTP {e.code}; no database changes made") from None
@@ -85,7 +85,7 @@ def main():
         # Firebase Auth is separate from Firestore; if this step fails, rerun after checking the error.
         claims["admin"]=True
         url=f"https://identitytoolkit.googleapis.com/v1/projects/{api.project}/accounts:update"
-        req=urllib.request.Request(url,data=json.dumps({"localId":a.official_uid,"customAttributes":json.dumps(claims,separators=(",",":"))}).encode(),headers={"Authorization":"Bearer "+api.token,"Content-Type":"application/json"},method="POST")
+        req=urllib.request.Request(url,data=json.dumps({"localId":a.official_uid,"customAttributes":json.dumps(claims,separators=(",",":"))}).encode(),headers={"Authorization":"Bearer "+api.token,"x-goog-user-project":api.project,"Content-Type":"application/json"},method="POST")
         try:
             with urllib.request.urlopen(req,timeout=30) as r:json.load(r)
         except urllib.error.HTTPError as e:raise RuntimeError(f"Catalogue committed, admin claim update failed HTTP {e.code}; rerun after resolving IAM") from None
