@@ -205,7 +205,7 @@
         "submittedAt": "ms",
         "reviewedAt": "ms?"
       },
-      "integrity": "version belongs to game; approved creator/editor submits; admin review; publish pointer atomically",
+      "integrity": "version belongs to game; active verified MOG owner may publish directly after automated source validation; legacy admin review remains recorded; publish pointer atomically",
       "references": {
         "gameId": "game",
         "versionId": "game_version (same game)",

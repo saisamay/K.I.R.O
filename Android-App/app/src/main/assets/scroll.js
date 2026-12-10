@@ -440,7 +440,7 @@ function showProfile(){
   if(auth.hosted){hydrateAccountSection('ledger','profile');const more=accountMore('ledger','Load more coin history',showProfile);if(more)section.append(more);}
   section.append(b('Friends & messages',()=>go('inbox')),b('Make your own game',()=>go('mog')));
  }else{
-  if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(el('h2','No published games yet'),el('p','Create your first private AI game. Public publishing is reviewed separately.'),b('Make a game',()=>go('mog'),'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
+  if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(el('h2','No published games yet'),el('p','Create your first private AI game. Post your game publicly when ready.'),b('Make a game',()=>go('mog'),'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
  }
  if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
   overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
@@ -498,7 +498,6 @@ function showAiStudio(root){
   const recovery=await api('mog-recover',{});
   const [wallet,info,list,owned]=await Promise.all([api('wallet-summary',{}),api('mog-status',{}),api('mog-list',{}),api('mog-submissions',{})]);if(!valid())return;
   const publications=info.publicationEnabled?await api('mog-publications',{}):{games:[]};
-  const reviewQueue=model.admin&&info.publicationEnabled?await api('mog-review-list',{}):{submissions:[]};
   if(!valid())return;
   model.profile.coins=wallet.coins;
   const picked=list.projects.find(x=>x.id===aiStudioSelection)||null;
@@ -527,46 +526,44 @@ function showAiStudio(root){
   const submissionSection=el('section','','ke-receipt');
   if(picked&&info.publicationEnabled){
    submissionSection.append(el('h3','Publish your game'));
-   if(submission){
-    const labels={submitted:'Submitted for admin review',under_review:'Under review',approved:'Published',rejected:'Rejected'};
-    submissionSection.append(el('strong',submission.title),el('p',submission.description,'fine'),el('p',labels[submission.status]||submission.status));
-    if(submission.feedback)submissionSection.append(el('p','Review note: '+submission.feedback,'fine'));
-    if(submission.status==='approved'){submissionSection.append(el('p','Approved AI games open only in the isolated Android player. They never run inside your Kiro account WebView and never award coins.','fine'));if(nativeMogPreview)submissionSection.append(b('Play published game · isolated',async()=>{const p=await api('mog-publication-source',{id:submission.publishedId||submission.id});if(valid())playSource(p.sourceHtml)},'brand-button'));}
+   if(submission?.status==='approved'){
+    submissionSection.append(el('strong',submission.title),el('p',submission.description,'fine'),el('p','Published · Public','ke-connected'),el('p','Your game is in the catalogue and on your profile. Playback is isolated and does not award coins.','fine'));
+    if(nativeMogPreview)submissionSection.append(b('Play published game · free',async()=>{const p=await api('mog-publication-source',{id:submission.publishedId||submission.id});if(valid())playSource(p.sourceHtml)},'brand-button'));
+    submissionSection.append(b('View my profile',()=>go('profile')));
+   }else if(submission?.status==='rejected'){
+    submissionSection.append(el('p','This previous submission was rejected. Refine the game to create a new version before posting.','fine'));
    }else{
     const title=control('input','Game title'),description=control('textarea','Game description'),category=control('select','Game category'),feedback=el('p','','fine');
     title.maxLength=80;title.placeholder='e.g. Snakes and Ladders';description.maxLength=300;description.rows=3;description.placeholder='Tell players how the game works.';
     const none=el('option','Select a category');none.value='';category.append(none);
     for(const item of info.publicationCategories||[]){const option=el('option',item.name);option.value=item.id;category.append(option)}
+    if(submission){title.value=submission.title||'';description.value=submission.description||'';category.value=submission.categoryId||'';}
     feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
-    const submit=b('Submit for publication · 0 coins',async()=>{
+    const submit=b('Publish game · 0 coins',async()=>{
      if(!title.value.trim()||!description.value.trim()||!category.value){feedback.textContent='Enter a title, description and category.';return}
-     submit.disabled=true;feedback.textContent='Submitting version '+picked.version+' for review…';
-     try{await api('mog-submit',{projectId:picked.id,version:picked.version,title:title.value.trim(),description:description.value.trim(),categoryId:category.value});if(valid())await draw()}
-     catch(e){if(valid()){feedback.textContent=e.message;submit.disabled=false}}
+     submit.disabled=true;feedback.textContent='Validating and publishing version '+picked.version+'…';
+     let result;
+     try{result=await api('mog-submit',{projectId:picked.id,version:picked.version,title:title.value.trim(),description:description.value.trim(),categoryId:category.value})}
+     catch(e){if(valid()){feedback.textContent=e.message;submit.disabled=false}return}
+     if(!valid())return;
+     feedback.textContent='Published successfully. No coins charged.';
+     // Fetch the newly published record directly, even if another instance has a cached feed.
+     try{const latest=catalogGame((await api('catalog-detail',{gameId:result.gameId})).game);if(latest&&valid()){games=mergeGames(games,[latest]);model.mine=mergeGames(model.mine||[],[latest]);}}catch{}
+     if(valid())await draw().catch(()=>{feedback.textContent='Published successfully. Reopen Studio to refresh.'});
     },'brand-button');
     const play=b('Play this version · free',async()=>{const v=await api('mog-version',{projectId:picked.id,version:picked.version});if(valid())playSource(v.html)});
     if(!nativeMogPreview)play.disabled=true;
-    submissionSection.append(el('p','Version '+picked.version+' · Public after independent administrator approval. No coins are charged.','fine'),play,el('label','Game title'),title,el('label','Description'),description,el('label','Category'),category,el('p','Visibility: Public after approval','fine'),submit,feedback);
+    if(submission)submissionSection.append(el('p','Previously waiting for review. You can now publish directly.','fine'));
+    submissionSection.append(el('p','Version '+picked.version+' · Direct public post. No administrator approval or coins required.','fine'),play,el('label','Game title'),title,el('label','Description'),description,el('label','Category'),category,el('p','Visibility: Public','fine'),submit,feedback);
    }
   }else if(!info.publicationEnabled)submissionSection.append(el('p','Public publishing is currently disabled. Your private games remain available.','fine'));
   const communitySection=el('section','','ke-receipt');communitySection.append(el('h3','Community AI games'));
   if(!info.publicationEnabled)communitySection.append(el('p','AI publication is disabled in this environment.','fine'));
-  else if(!publications.games.length)communitySection.append(el('p','No approved AI games yet.','fine'));
+  else if(!publications.games.length)communitySection.append(el('p','No published AI games yet.','fine'));
   else for(const g of publications.games){const card=el('div','','work-card');card.append(el('h3',g.title),el('p','@'+g.creatorName+' · version '+g.version,'fine'));if(nativeMogPreview)card.append(b('Play isolated preview · free',async()=>{const p=await api('mog-publication-source',{id:g.id});if(valid())playSource(p.sourceHtml)}));else card.append(el('p','Published AI games require the updated Android isolated player.','fine'));communitySection.append(card);}
-  const adminSection=el('section','','ke-diagnostic');
-  if(model.admin&&info.publicationEnabled){
-   adminSection.append(el('h3','Admin AI review queue'));
-   if(!reviewQueue.submissions.length)adminSection.append(el('p','No pending AI submissions.','fine'));
-   for(const s of reviewQueue.submissions){const card=el('div','','work-card'),source=el('pre','','source-code');source.hidden=true;const feedback=control('input','Review note (optional)');feedback.maxLength=400;const actions=el('div','','row');
-    actions.append(b('Inspect source',async()=>{const r=await api('mog-review-source',{id:s.id});if(valid()){source.textContent=r.sourceHtml;source.hidden=false}}),b('Play isolated source',async()=>{const r=await api('mog-review-source',{id:s.id});if(valid())playSource(r.sourceHtml)}));
-    if(s.ownerUid!==user.uid&&s.status==='submitted')actions.append(b('Start review',async()=>{await api('mog-review',{id:s.id,status:'Under Review',feedback:feedback.value});await draw();message('Submission marked under review.')}));
-    if(s.ownerUid!==user.uid&&s.status==='under_review')actions.append(b('Approve',async()=>{await api('mog-review',{id:s.id,status:'Approved',feedback:feedback.value});await refresh();if(valid())await draw();message('Approved and published.')}),b('Reject',async()=>{await api('mog-review',{id:s.id,status:'Rejected',feedback:feedback.value});await draw();message('Submission rejected.')}));
-    card.append(el('h3',s.title),el('p','Owner '+s.ownerUid+' · version '+s.version+' · '+s.status,'fine'),el('p',s.description,'fine'),el('p','Category: '+s.categoryId,'fine'),feedback,actions,source);if(s.ownerUid===user.uid)card.append(el('p','Another administrator must review your game.','fine'));adminSection.append(card);}
-  }
   const core=[balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),receipt,projects,provider,...(picked?[mode]:[]),prompt,cost,generate,generationStatus,submissionSection,communitySection];
-  if(model.admin&&info.publicationEnabled)core.push(adminSection);
   host.replaceChildren(...core);
-  if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Private game creation is available to signed-in users. Generation spends coins; preview is free in the Android isolated player. '+(info.publicationEnabled?'Admin-reviewed AI publication is enabled in this environment.':'Public publishing is disabled.'):'AI generation is temporarily unavailable. You can still open saved versions.','fine'));
+  if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Private game creation is available to signed-in users. Generation spends coins; preview is free in the Android isolated player. '+(info.publicationEnabled?'Direct AI publication is enabled in this environment.':'Public publishing is disabled.'):'AI generation is temporarily unavailable. You can still open saved versions.','fine'));
   if(info.sourcePilotEnabled){
    const diagnostic=el('section','','ke-diagnostic'),resultBox=el('div','Not checked yet. No coins are charged.','fine');resultBox.setAttribute('role','status');resultBox.setAttribute('aria-live','polite');
    const check=b('Check AI connections · free',async()=>{
@@ -585,7 +582,7 @@ function showAiStudio(root){
    previewStatus.textContent='Opening the offline Android player…';window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}));
   }),previewStatus);}else host.append(el('p','Offline preview requires the updated Android 9+ APK.','fine'));
   if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(el('h3','Saved game · version '+picked.version),versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),...(nativeMogPreview?[b('Play isolated preview',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())playSource(v.html)},'brand-button')]:[el('p','Install the updated Android APK (Android 9+) to test isolated preview.','fine')]),source,el('p','AI drafts are private. Source never runs in the Kiro account WebView and never awards coins.','fine'));}
-  host.append(el('p',info.publicationEnabled?'AI publication is admin-reviewed and opens only in the isolated Android player. Generated games never award coins.':'Your games are private. Public publishing and AI collaboration are not enabled yet.','fine'));
+  host.append(el('p',info.publicationEnabled?'AI games publish directly and open only in the isolated Android player. Generated games never award coins.':'Your games are private. Public publishing and AI collaboration are not enabled yet.','fine'));
  };
  draw().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry AI Studio',()=>showMog()))});
 }

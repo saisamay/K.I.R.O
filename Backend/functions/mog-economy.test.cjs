@@ -42,46 +42,46 @@ test('API fields reject client pricing, wallet changes and unknown providers',()
 
 test('latest MOG receipt remains available after settlement; global and user budget are exposed without secrets',async()=>{const x=setup();await x.economy.summary('alice');const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>({html:HTML})});await m.build('alice',request(),true);const receipt=await m.recover('alice');assert.equal(receipt.status,'completed');assert.equal(receipt.cost,50);const info=await m.ready('alice',true);assert.equal(info.attemptsRemaining,5);assert.equal(info.successesRemaining,2);assert.equal(info.remaining.gemini,9);assert.equal(info.remaining.janus,20);assert.equal(info.coins,52);assert.ok(!JSON.stringify(info).includes('fake'));});
 
-test('MOG submission is free, creator-owned, admin-reviewed and keeps source out of public listings',async()=>{
+const postDetails={projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'};
+test('ordinary owner publishes directly for free; immutable source and canonical metadata become visible',async()=>{
  const x=setup();x.rows.set('users/alice',{...x.rows.get('users/alice'),name:'Alice',username:'alice'});x.rows.delete('creatorApplications/alice');await x.economy.summary('alice');
- const envPub={...env,MOG_PUBLICATION_ENABLED:'1'},m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
- await m.build('alice',request(),true);const coins=x.rows.get('users/alice').coins;
- const sub=await m.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'});assert.equal(sub.status,'submitted');
- assert.equal((await m.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'})).id,sub.id);assert.equal(x.rows.get('users/alice').coins,coins);
- await assert.rejects(m.submit('bob',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'}),{status:404});
- assert.equal((await m.submissions('alice')).submissions.length,1);assert.equal((await m.reviewList(true)).submissions.length,1);
- await assert.rejects(m.review('alice',{id:sub.id,status:'Approved'},true),{status:403});
- await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},false),{status:403});
- await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});await m.review('bob',{id:sub.id,status:'Under Review'},true);
- const approved=await m.review('bob',{id:sub.id,status:'Approved',feedback:'Looks playable'},true);
- assert.equal(approved.status,'approved');assert.equal(approved.publication.ownerUid,'alice');const canon=[...x.rows.entries()].find(([k,v])=>k.startsWith('games/mog-')&&k.split('/').length===2);assert.equal(canon[1].activeVersionId,'1');assert.equal(canon[1].status,'approved');assert.equal(canon[1].title,'Snakes and Ladders');assert.equal(canon[1].description,'A two-player board game.');assert.equal(approved.publication.creatorName,'alice');assert.equal(x.rows.get(canon[0]+'/versions/1').config.publicationId,sub.id);
- const listed=await m.publications();assert.equal(listed.games.length,1);assert.ok(!('sourceHtml' in listed.games[0]));
- assert.equal((await m.publicationSource(sub.id)).sourceHtml,HTML);assert.equal((await m.review('bob',{id:sub.id,status:'Approved'},true)).status,'approved');
- assert.equal(x.rows.get('users/alice').coins,coins);assert.equal(x.rows.get('users/bob').coins,0);
+ const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request());const coins=x.rows.get('users/alice').coins;
+ const sub=await m.submit('alice',postDetails);assert.equal(sub.status,'approved');assert.ok(sub.gameId);
+ assert.equal((await m.submit('alice',postDetails)).id,sub.id);assert.equal(x.rows.get('users/alice').coins,coins);
+ await assert.rejects(m.submit('bob',postDetails),{status:404});
+ assert.equal((await m.submissions('alice')).submissions.length,1);assert.equal((await m.reviewList(true)).submissions.length,0);
+ const canon=x.rows.get('games/'+sub.gameId);assert.equal(canon.activeVersionId,'1');assert.equal(canon.status,'approved');assert.equal(canon.title,postDetails.title);assert.equal(canon.description,postDetails.description);
+ assert.equal(x.rows.get('games/'+sub.gameId+'/versions/1').config.publicationId,sub.id);
+ const listed=await m.publications();assert.equal(listed.games.length,1);assert.ok(!('sourceHtml' in listed.games[0]));assert.equal(listed.games[0].creatorName,'alice');
+ assert.equal((await m.publicationSource(sub.id)).sourceHtml,HTML);assert.equal(x.rows.get('users/alice').coins,coins);
+ await assert.rejects(m.submit('alice',{...postDetails,title:'Changed'}),{status:409});
+ await m.build('alice',request('op2',{projectId:'op1',expectedVersion:1,mode:'refine'}));
+ const v2=await m.submit('alice',{...postDetails,version:2});assert.equal(v2.gameId,sub.gameId);assert.equal(x.rows.get('games/'+sub.gameId).activeVersionId,'2');
+ assert.equal((await m.publications()).games.length,1);await assert.rejects(m.publicationSource(sub.id),{status:404});
 });
-
-test('MOG review rejects tampered or unsafe source, invalid transitions and disabled publication',async()=>{
- const envPub={...env,MOG_PUBLICATION_ENABLED:'1'};
- let x=setup();await x.economy.summary('alice');let m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
- await m.build('alice',request(),true);let sub=await m.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'});
- await m.review('bob',{id:sub.id,status:'Under Review'},true);
- x.rows.set('users/alice/mogProjects/op1/versions/1',{...x.rows.get('users/alice/mogProjects/op1/versions/1'),html:HTML.replace('document.title="Game"','document.title="Changed"')});
- await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
-
- x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
- await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'});
- await m.review('bob',{id:sub.id,status:'Under Review'},true);
- const rejected=await m.review('bob',{id:sub.id,status:'Rejected',feedback:'Not ready'},true);
- assert.equal(rejected.status,'rejected');await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
- assert.equal((await m.publications()).games.length,0);
- const off=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'0'},provider:async()=>({html:HTML})});
- await assert.rejects(off.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'}),{status:403});await assert.rejects(off.publications(),{status:403});
-
- x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML.replace('</body>','<script src="https://example.test/x.js"></script></body>'),model:'test'})});
- await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1,title:'Snakes and Ladders',description:'A two-player board game.',categoryId:'arcade'});await m.review('bob',{id:sub.id,status:'Under Review'},true);
- await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
+test('direct publication blocks unsafe source, inactive owners, disabled flag and tampered public source',async()=>{
+ const envPub={...env,MOG_PUBLICATION_ENABLED:'1'},x=setup();await x.economy.summary('alice');
+ const m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request());const off=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'0'}});
+ await assert.rejects(off.submit('alice',postDetails),{status:403});
+ const account=x.rows.get('users/alice');x.rows.set('users/alice',{...account,accountStatus:'disabled'});await assert.rejects(m.submit('alice',postDetails),{status:403});x.rows.set('users/alice',account);
+ const key='users/alice/mogProjects/op1/versions/1',version=x.rows.get(key);x.rows.set(key,{...version,html:HTML.replace('</body>','<script src="https://example.test/x.js"></script></body>')});
+ await assert.rejects(m.submit('alice',postDetails),{status:409});assert.equal((await m.publications()).games.length,0);
+ x.rows.set(key,version);const sub=await m.submit('alice',postDetails);const pubKey='mogPublications/'+sub.id;
+ x.rows.set(pubKey,{...x.rows.get(pubKey),sourceHtml:HTML.replace('Game','Changed')});await assert.rejects(m.publicationSource(sub.id),{status:409});
 });
-
+test('existing pending owner submission can post without admin, but mismatched source cannot',async()=>{
+ const x=setup();await x.economy.summary('alice');const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request());const sub=await m.submit('alice',postDetails),gkey='games/'+sub.gameId,skey='mogSubmissions/'+sub.id;
+ const audit=[...x.rows.keys()].find(k=>k.startsWith('gameSubmissions/'));
+ x.rows.set(gkey,{...x.rows.get(gkey),status:'submitted',activeVersionId:null,publishedAt:null});
+ x.rows.set(skey,{...x.rows.get(skey),status:'submitted',publishedId:null});
+ x.rows.set(audit,{...x.rows.get(audit),status:'submitted'});x.rows.delete('mogPublications/'+sub.id);
+ const key='users/alice/mogProjects/op1/versions/1',original=x.rows.get(key);
+ x.rows.set(key,{...original,html:HTML.replace('Game','Changed')});await assert.rejects(m.submit('alice',postDetails),{status:409});
+ x.rows.set(key,original);assert.equal((await m.submit('alice',postDetails)).status,'approved');assert.equal((await m.publications()).games.length,1);
+});
 test('provider timeout and rejected key refund exactly once and never leak secrets or go negative',async()=>{
  const secret='super-secret-value-123';
  const localEnv={...env,MOG_GEMINI_API_KEY:secret,MOG_JANUS_API_KEY:secret};
@@ -131,4 +131,4 @@ test('timeout retries within runtime deadline and reserves provider units separa
 test('prior failed attempts retain count but can retry under temporary six-attempt ceiling; success cap remains three',async()=>{const x=setup();x.add('alice',500);x.rows.set('users/alice/economy/current',{mogDay:10,mogAttempts:3});const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>({html:HTML,model:'test'})});assert.equal((await m.ready('alice')).attemptsRemaining,3);assert.equal((await m.ready('alice')).successesRemaining,3);for(let i=0;i<3;i++)assert.equal((await m.build('alice',request('extra'+i))).status,'completed');assert.equal((await m.ready('alice')).attemptsRemaining,0);assert.equal((await m.ready('alice')).successesRemaining,0);assert.equal(x.rows.get('users/alice').coins,350);await assert.rejects(m.build('alice',request('extra4')),{status:429});});
 test('refunded attempt leaves successful build quota intact',async()=>{const x=setup();x.add('alice',100);const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>{throw Object.assign(new Error('Provider rejected'),{status:502,providerHttpStatus:400})}});assert.equal((await m.build('alice',request())).status,'refunded');const info=await m.ready('alice');assert.equal(info.attemptsRemaining,5);assert.equal(info.successesRemaining,3);assert.equal(info.coins,100);});
 
-test('publication accepts pending creators, validates metadata and category, prevents draft leakage and keeps coin balance',async()=>{const x=setup();x.add('alice',200);x.rows.set('creatorApplications/alice',{status:'pending'});x.rows.set('gameCategories/strategy',{name:'Strategy'});const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});await m.build('alice',request('op1',{prompt:'Private prompt not for listing'}));const data={projectId:'op1',version:1,title:'Board game',description:'Public description',categoryId:'strategy'};await assert.rejects(m.submit('alice',{...data,categoryId:'unknown'}),{status:400});await assert.rejects(m.submit('alice',{...data,description:''}),{status:400});const sub=await m.submit('alice',data);assert.equal((await m.publications()).games.length,0);await assert.rejects(m.submit('alice',{...data,title:'Changed'}),{status:409});await m.review('bob',{id:sub.id,status:'Under Review'},true);await m.review('bob',{id:sub.id,status:'Approved'},true);const published=(await m.publications()).games[0];assert.equal(published.categoryId,'strategy');assert.equal(published.description,'Public description');assert.ok(!JSON.stringify(published).includes('Private prompt'));assert.equal(x.rows.get('users/alice').coins,150);});
+test('publication accepts pending creators, validates metadata and category, prevents draft leakage and keeps coin balance',async()=>{const x=setup();x.add('alice',200);x.rows.set('creatorApplications/alice',{status:'pending'});x.rows.set('gameCategories/strategy',{name:'Strategy'});const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});await m.build('alice',request('op1',{prompt:'Private prompt not for listing'}));const data={projectId:'op1',version:1,title:'Board game',description:'Public description',categoryId:'strategy'};await assert.rejects(m.submit('alice',{...data,categoryId:'unknown'}),{status:400});await assert.rejects(m.submit('alice',{...data,description:''}),{status:400});const sub=await m.submit('alice',data);assert.equal((await m.publications()).games.length,1);await assert.rejects(m.submit('alice',{...data,title:'Changed'}),{status:409});const published=(await m.publications()).games[0];assert.equal(published.categoryId,'strategy');assert.equal(published.description,'Public description');assert.ok(!JSON.stringify(published).includes('Private prompt'));assert.equal(x.rows.get('users/alice').coins,150);});

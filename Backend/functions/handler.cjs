@@ -128,7 +128,7 @@ return async(req,res)=>{
   if(path==='mog-version')return res.json(await mog.version(uid,b.projectId,b.version));
   if(path==='mog-recover')return res.json({operation:await mog.recover(uid)});
   if(path==='mog-build')return res.json(await mog.build(uid,b,auth.admin===true));
-  if(path==='mog-submit')return res.json(await mog.submit(uid,b));
+  if(path==='mog-submit'){const posted=await mog.submit(uid,b);officialCatalog.invalidate();return res.json(posted);}
   if(path==='mog-submissions')return res.json(await mog.submissions(uid));
   if(path==='mog-review-list')return res.json(await mog.reviewList(auth.admin===true));
   if(path==='mog-review-source')return res.json(await mog.reviewSource(b.id,auth.admin===true));
