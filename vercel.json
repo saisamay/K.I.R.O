@@ -41,6 +41,6 @@
       ]
     }
   ],
-  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && bash Backend/web/prepare-rtc.sh && cp -R Backend/public public",
+  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && node Backend/functions/livekit-config-check.cjs && bash Backend/web/prepare-rtc.sh && cp -R Backend/public public",
   "installCommand": "npm ci"
 }

@@ -325,12 +325,12 @@ async function externalGameShare(g){
  if(host){const field=control('input','Shareable game link');field.readOnly=true;field.value=shareURL.href;host.replaceChildren(el('span','Copy this game link:'),field);field.focus();field.select();}else status('Game link: '+shareURL.href);
 }
 // Foreground media session lives outside route rendering. No generated game receives media or credentials.
-let nativeCalls=false,callSession=null,callPanel=null,rtcRoom=null,callBusy=false,callSerial=0,callPoll=null,rtcLibrary=null;
+let nativeCalls=false,callSession=null,callPanel=null,rtcRoom=null,pendingRtcRoom=null,callBusy=false,callSerial=0,callPoll=null,rtcLibrary=null;
 window.KiroEnableNativeCalls=()=>{nativeCalls=true;};
 const canCall=()=>auth.hosted&&(!nativeNavigation||nativeCalls)&&!!navigator.mediaDevices?.getUserMedia;
 const callArgs=s=>({userId:s.peerUid,callId:s.id});
 function placeCallPanel(){if(callPanel){const target=userDialog.open?userDialog:document.body;if(callPanel.parentNode!==target)target.append(callPanel)}}
-function removeCallLocal(){callSerial++;callSession=null;const room=rtcRoom;rtcRoom=null;if(room)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
+function removeCallLocal(){callSerial++;callSession=null;const rooms=new Set([rtcRoom,pendingRtcRoom].filter(Boolean));rtcRoom=null;pendingRtcRoom=null;for(const room of rooms)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
 function clearCallState(){clearTimeout(callPoll);callPoll=null;removeCallLocal();}
 function showCallPanel(s){
  if(!callPanel){callPanel=el('section','','kiro-call-panel');callPanel.setAttribute('aria-label','Current call');callPanel.append(el('div','','kiro-call-title'),el('div','','kiro-call-video'),el('div','','kiro-call-actions'),el('p','','kiro-call-status'));placeCallPanel()}
@@ -358,7 +358,7 @@ async function startCall(peer,type){
 async function answerCall(accept){if(!callSession||callBusy)return;const serial=callSerial,s=callSession;callBusy=true;
  try{const r=await api('call-answer',{...callArgs(s),accept});if(serial!==callSerial)return;if(accept&&r.call.status==='active')await updateCall(r.call);else removeCallLocal()}finally{if(serial===callSerial)callBusy=false}
 }
-async function endCall(){const s=callSession;removeCallLocal();if(s)try{await api('call-end',callArgs(s))}catch{message('Media stopped locally. Server cleanup will retry when the call expires.',true)}}
+async function endCall(){const s=callSession;removeCallLocal();const serial=callSerial;callBusy=true;try{if(s)await api('call-end',callArgs(s))}catch{message('Media stopped locally. Server call state may remain until expiry.',true)}finally{if(serial===callSerial)callBusy=false}}
 function sdkForCall(){if(window.LivekitClient?.Room)return Promise.resolve(window.LivekitClient);if(!rtcLibrary)rtcLibrary=new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src='livekit-client.umd.js';tag.onload=()=>window.LivekitClient?.Room?resolve(window.LivekitClient):reject(Error('RTC library unavailable'));tag.onerror=()=>reject(Error('RTC library unavailable'));document.head.append(tag)}).catch(e=>{rtcLibrary=null;throw e});return rtcLibrary}
 async function joinCall(){
  if(!callSession||callSession.status!=='active'||callBusy||rtcRoom)return;
@@ -369,7 +369,7 @@ async function joinCall(){
   if(note())note().textContent='Connecting…';
   const LK=await sdkForCall();if(serial!==callSerial)return;
   const ticket=await api('call-token',callArgs(s));if(serial!==callSerial)return;
-  room=new LK.Room({adaptiveStream:true,dynacast:true});
+  room=new LK.Room({adaptiveStream:true,dynacast:true});pendingRtcRoom=room;
   const tracks=callPanel.querySelector('.kiro-call-video');
   const attach=(track,local=false)=>{if(serial!==callSerial||!tracks.isConnected)return;if(local&&track.kind!=='video')return;const node=track.attach();node.autoplay=true;node.playsInline=true;if(local)node.muted=true;tracks.append(node)};
   const detach=track=>track.detach().forEach(n=>n.remove());
@@ -385,14 +385,15 @@ async function joinCall(){
   await room.connect(ticket.url,ticket.token);if(serial!==callSerial){await room.disconnect();return}
   await room.localParticipant.setMicrophoneEnabled(true);
   if(serial!==callSerial){await room.disconnect();return}
-  rtcRoom=room;try{await room.startAudio()}catch{}
+  pendingRtcRoom=null;rtcRoom=room;try{await room.startAudio()}catch{}
   showCallPanel(s);
  }catch(e){if(room)await room.disconnect().catch(()=>{});if(serial===callSerial){rtcRoom=null;if(callSession)showCallPanel(callSession);if(note())note().textContent='Unable to join. Check microphone permission and network, then retry.'}}
- finally{if(serial===callSerial)callBusy=false}
+ finally{if(pendingRtcRoom===room)pendingRtcRoom=null;if(serial===callSerial)callBusy=false}
 }
 function startCallPolling(epoch){
  clearTimeout(callPoll);const tick=async()=>{
   if(epoch!==accessEpoch||!user||!auth.hosted)return;
+  if(callSession&&Date.now()>=callSession.expiresAt&&!callBusy)await endCall();
   if(!document.hidden&&canCall()&&!callBusy){const serial=callSerial;try{const r=await api('call-current',{});if(epoch===accessEpoch&&serial===callSerial&&!callBusy)await updateCall(r.call)}catch{if(rtcRoom&&callPanel)callPanel.querySelector('.kiro-call-status').textContent='Call status unavailable · check connection';}}
   if(epoch===accessEpoch)callPoll=setTimeout(tick,callSession?6000:15000);
  };callPoll=setTimeout(tick,1000);
