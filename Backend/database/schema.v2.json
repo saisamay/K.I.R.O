@@ -333,7 +333,8 @@
         "lastMessageAt": "ms?",
         "lastMessageId": "id?",
         "lastSenderUid": "id?",
-        "lastMessagePreview": "text?"
+        "lastMessagePreview": "text?",
+        "lastCallEvent": "object?"
       },
       "integrity": "direct pair unique; canonical membership subcollection; accepted friendship required for direct messaging; legacy groups/friendships remain until migration",
       "references": {
@@ -363,19 +364,20 @@
       "entity": "chat_message",
       "domain": "communication",
       "path": "conversations/{conversationId}/messages/{messageId}",
-      "key": "random id or operation id",
+      "key": "random id, operation id, or deterministic call event id",
       "fields": {
         "senderUid": "id",
-        "type": "enum(text|media|game_card|challenge_card|lobby_invite|story_reply)",
+        "type": "enum(text|media|game_card|challenge_card|lobby_invite|story_reply|call_event)",
         "bodyText": "text?",
         "mediaUrl": "url?",
         "gameId": "id?",
         "challengeId": "id?",
         "lobbyId": "id?",
         "replyToMessageId": "id?",
-        "createdAt": "ms"
+        "createdAt": "ms",
+        "callEvent": "object?"
       },
-      "integrity": "sender member; payload matches type; reply in same conversation; append-only except moderation",
+      "integrity": "sender member; payload matches type; reply in same conversation; append-only except moderation; call events are server-written and carry the actual event timestamp",
       "references": {
         "{conversationId}": "conversation",
         "senderUid": "app_user",
@@ -389,7 +391,7 @@
       "entity": "call_session",
       "domain": "communication",
       "path": "conversations/{conversationId}/calls/{callId}",
-      "key": "random id",
+      "key": "hash of initiating account and operation id",
       "fields": {
         "initiatedByUid": "id",
         "type": "enum(video|audio)",
@@ -403,9 +405,11 @@
         "recipientName": "text",
         "createdAt": "ms",
         "expiresAt": "ms",
-        "endReason": "text?"
+        "endReason": "text?",
+        "ringingAt": "ms?",
+        "connectedAt": "ms?"
       },
-      "integrity": "accepted active friends; one foreground call per account; external RTC; terminal states; server-only users/{uid}/callState/current lookup and attempt counters",
+      "integrity": "accepted active friends; one foreground call per account; external RTC; terminal states; server-only users/{uid}/callState/current lookup and attempt counters; connectedAt requires two active microphone publishers confirmed by LiveKit",
       "references": {
         "{conversationId}": "conversation",
         "initiatedByUid": "app_user"
@@ -418,11 +422,12 @@
       "key": "uid",
       "fields": {
         "uid": "id",
-        "joinStatus": "enum(joined|declined|missed)",
+        "joinStatus": "enum(authorized|joined|declined|missed)",
         "joinedAt": "ms?",
-        "leftAt": "ms?"
+        "leftAt": "ms?",
+        "authorizedAt": "ms?"
       },
-      "integrity": "conversation member; valid join/leave times",
+      "integrity": "conversation member; authorization records credential issuance; legacy join and leave timestamps remain readable",
       "references": {
         "{conversationId}": "conversation",
         "{callId}": "call_session (same conversation)",

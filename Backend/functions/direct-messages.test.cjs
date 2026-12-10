@@ -1,26 +1,8 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createDirectMessages,cursor,token}=require('./direct-messages.cjs');
-const {pairKey}=require('./friendships.cjs');
-const {createCalls,config}=require('./calls.cjs');
-function setup(){
- let now=10000;const rows=new Map(),clone=x=>x===undefined?undefined:structuredClone(x);
- for(const uid of ['alice','bob','eve'])rows.set('users/'+uid,{uid,name:uid,username:uid,accountStatus:'active',onboardingComplete:true});
- const pair=pairKey('alice','bob');rows.set('friendships/'+pair,{members:['alice','bob'],from:'alice',to:'bob',status:'accepted'});
- const snap=key=>({id:key.split('/').at(-1),exists:rows.has(key),data:()=>clone(rows.get(key))});
- const doc=key=>({key,get:async()=>snap(key),collection:n=>col(key+'/'+n)});
- function col(path){
-  const query=(filters=[],orders=[],start=null,limit=Infinity)=>({doc:id=>doc(path+'/'+id),where:(field,op,val)=>query([...filters,[field,op,val]],orders,start,limit),orderBy:(field,dir)=>query(filters,[...orders,[field,dir]],start,limit),startAfter:(...v)=>query(filters,orders,v,limit),limit:n=>query(filters,orders,start,n),get:async()=>{
-   const val=(d,k)=>k==='__name__'?d.id:d.data()[k],cmp=(a,b)=>a<b?-1:a>b?1:0,sort=(a,b)=>{for(const [k,dir] of orders){const z=cmp(val(a,k),val(b,k))*(dir==='desc'?-1:1);if(z)return z}return 0};
-   let ds=[...rows.keys()].filter(k=>k.startsWith(path+'/')&&k.split('/').length===path.split('/').length+1).map(snap).filter(d=>filters.every(([k,op,v])=>op==='array-contains'?val(d,k)?.includes(v):val(d,k)===v)).sort(sort);
-   if(start)ds=ds.filter(d=>{for(let i=0;i<orders.length;i++){const [k,dir]=orders[i],z=cmp(val(d,k),start[i])*(dir==='desc'?-1:1);if(z)return z>0}return false});return {docs:ds.slice(0,limit)};
-  }});return query();
- }
- let tail=Promise.resolve();const db={collection:col,getAll:async(...refs)=>refs.map(r=>snap(r.key)),runTransaction(fn){const run=tail.then(async()=>{const changes=[];let written=false;const t={get:async r=>{assert(!written);return snap(r.key)},create:(r,v)=>{written=true;changes.push(()=>{assert(!rows.has(r.key));rows.set(r.key,clone(v))})},set:(r,v,opt)=>{written=true;changes.push(()=>rows.set(r.key,opt?.merge?{...rows.get(r.key),...clone(v)}:clone(v)))}};const out=await fn(t);changes.forEach(f=>f());return out});tail=run.catch(()=>{});return run}};
- const dm=createDirectMessages(db,{detail:async id=>id==='sudoku'?{title:'Sudoku'}:null},'__name__',()=>now);
- const closed=[],calls=createCalls(db,{clock:()=>now,env:{LIVEKIT_URL:'wss://demo.livekit.cloud',LIVEKIT_API_KEY:'test-key',LIVEKIT_API_SECRET:'test-secret'},fetcher:async(url,o)=>{closed.push(JSON.parse(o.body).room);return {ok:true}}});
- return {rows,dm,pair,calls,closed,advance:(ms=1000)=>now+=ms};
-}
+const {cursor,token}=require('./direct-messages.cjs');
+const {config}=require('./calls.cjs');
+const {setup}=require('../../tests/fixtures/direct-chat.cjs');
 const message=(id='op1',extra={})=>({userId:'bob',operationId:id,type:'text',text:'hello',...extra});
 test('direct chat is private, atomic and idempotent, and removal revokes access',async()=>{const x=setup();const r=await x.dm.send('alice',message());assert.equal((await x.dm.send('alice',message())).message.id,r.message.id);await assert.rejects(x.dm.send('alice',message('op1',{text:'changed'})),{status:409});assert.equal((await x.dm.list('bob',{userId:'alice',direction:'latest'})).messages.length,1);await assert.rejects(x.dm.list('eve',{userId:'alice',direction:'latest'}),{status:403});await assert.rejects(x.dm.send('eve',message()),{status:403});x.rows.delete('friendships/'+x.pair);await assert.rejects(x.dm.list('bob',{userId:'alice',direction:'latest'}),{status:403});await assert.rejects(x.dm.send('alice',message('op2')),{status:403});});
 test('game cards resolve a published game, show unread state and mark the correct latest message read',async()=>{const x=setup();await assert.rejects(x.dm.send('alice',{userId:'bob',operationId:'op1',type:'game_card',gameId:'private'}),{status:404});const r=await x.dm.send('alice',{userId:'bob',operationId:'op1',type:'game_card',gameId:'sudoku'});assert.equal(r.message.bodyText,'Sudoku');assert.equal((await x.dm.inbox('bob')).items[0].unread,true);await x.dm.read('bob',{userId:'alice',messageId:'other'});assert.equal((await x.dm.inbox('bob')).items[0].unread,true);await x.dm.read('bob',{userId:'alice',messageId:r.message.id});assert.equal((await x.dm.inbox('bob')).items[0].unread,false);assert.equal((await x.dm.inbox('alice')).items[0].preview,'Shared a game: Sudoku');});
@@ -28,4 +10,55 @@ test('bounded pages and delta queries, no client-controlled sender, no duplicate
 test('pending friendship and suspended accounts cannot read or send',async()=>{const x=setup();x.rows.set('friendships/'+x.pair,{members:['alice','bob'],status:'pending'});await assert.rejects(x.dm.send('alice',message()),{status:403});x.rows.set('friendships/'+x.pair,{members:['alice','bob'],status:'accepted'});x.rows.set('users/bob',{...x.rows.get('users/bob'),accountStatus:'disabled'});await assert.rejects(x.dm.send('alice',message()),{status:404});});
 
 test('calls require accepted friendship and recipient consent; scoped media token after acceptance only',async()=>{const x=setup(),start={userId:'bob',operationId:'call1',type:'audio'},a=(await x.calls.start('alice',start)).call;assert.equal(a.status,'ringing');assert.equal((await x.calls.start('alice',start)).call.id,a.id);assert.equal((await x.calls.current('bob')).call.incoming,true);await assert.rejects(x.calls.start('alice',{...start,operationId:'call2'}),{status:409});await assert.rejects(x.calls.start('eve',start),{status:403});await assert.rejects(x.calls.token('alice',{userId:'bob',callId:a.id}),{status:403});await assert.rejects(x.calls.answer('alice',{userId:'bob',callId:a.id,accept:true}),{status:409});await x.calls.answer('bob',{userId:'alice',callId:a.id,accept:true});const ticket=await x.calls.token('alice',{userId:'bob',callId:a.id}),claims=JSON.parse(Buffer.from(ticket.token.split('.')[1],'base64url'));assert.equal(claims.sub,'alice');assert.equal(claims.video.roomJoin,true);assert.deepEqual(claims.video.canPublishSources,['microphone']);assert.equal(claims.video.canPublishData,false);assert.ok(!JSON.stringify(ticket).includes('test-secret'));await x.calls.end('bob',{userId:'alice',callId:a.id});assert.equal(x.closed.length,1);assert.equal((await x.calls.current('alice')).call,null);await assert.rejects(x.calls.token('alice',{userId:'bob',callId:a.id}),{status:403});});
-test('unanswered calls expire and accepted video call loses access when friendship removed',async()=>{const x=setup(),b={userId:'bob',operationId:'one',type:'video'},a=(await x.calls.start('alice',b)).call;x.advance(46000);assert.equal((await x.calls.current('bob')).call,null);await assert.rejects(x.calls.token('alice',{userId:'bob',callId:a.id}),{status:403});const c=(await x.calls.start('alice',{...b,operationId:'two'})).call;await x.calls.answer('bob',{userId:'alice',callId:c.id,accept:true});const ticket=await x.calls.token('bob',{userId:'alice',callId:c.id});assert.deepEqual(JSON.parse(Buffer.from(ticket.token.split('.')[1],'base64url')).video.canPublishSources,['microphone','camera']);x.rows.delete('friendships/'+x.pair);assert.equal((await x.calls.current('alice')).call,null);assert.equal(x.closed.length,2);assert.equal(config({LIVEKIT_URL:'wss://not-livekit.example',LIVEKIT_API_KEY:'x',LIVEKIT_API_SECRET:'y'}),null)});
+test('unanswered calls expire and accepted video call loses access when friendship removed',async()=>{const x=setup(),b={userId:'bob',operationId:'one',type:'video'},a=(await x.calls.start('alice',b)).call;x.advance(46000);assert.equal((await x.calls.current('bob')).call,null);await assert.rejects(x.calls.token('alice',{userId:'bob',callId:a.id}),{status:403});const c=(await x.calls.start('alice',{...b,operationId:'two'})).call;await x.calls.answer('bob',{userId:'alice',callId:c.id,accept:true});const ticket=await x.calls.token('bob',{userId:'alice',callId:c.id});assert.deepEqual(JSON.parse(Buffer.from(ticket.token.split('.')[1],'base64url')).video.canPublishSources,['microphone','camera']);x.rows.delete('friendships/'+x.pair);assert.equal((await x.calls.current('alice')).call,null);assert.equal(x.closed.length,1);assert.equal(config({LIVEKIT_URL:'wss://not-livekit.example',LIVEKIT_API_KEY:'x',LIVEKIT_API_SECRET:'y'}),null)});
+
+test('call delivery, decline and repeat writes project server events into inbox and thread',async()=>{
+ const {calls,dm}=setup();
+ const start={userId:'bob',operationId:'decline',type:'audio'};
+ const initial=(await calls.start('alice',start)).call;
+ assert.equal(initial.ringingAt,null);
+ assert.ok((await calls.current('bob')).call.ringingAt);
+ assert.ok((await calls.current('alice')).call.ringingAt);
+ await calls.start('alice',start);
+ const answer={userId:'alice',callId:initial.id,accept:false};
+ await calls.answer('bob',answer);
+ await calls.answer('bob',answer);
+ const {terminal}=await calls.current('alice');
+ assert.equal(terminal.endReason,'decline');
+ const inbox=(await dm.inbox('alice')).items[0];
+ assert.equal(inbox.unread,true);
+ assert.equal(inbox.preview,'Audio call declined');
+ const {messages}=await dm.list('alice',{userId:'bob',direction:'latest'});
+ assert.deepEqual(messages.map(m=>m.bodyText),['Audio call started','Audio call declined']);
+ assert.equal(messages[1].callEvent.durationMs,null);
+ await dm.read('alice',{userId:'bob',messageId:messages[1].id});
+ assert.equal((await dm.inbox('alice')).items[0].unread,false);
+});
+test('missed rings survive a new call after both clients were offline',async()=>{
+ const {calls,dm,advance}=setup();
+ await calls.start('alice',{userId:'bob',operationId:'first',type:'video'});
+ advance(46000);
+ await calls.start('bob',{userId:'alice',operationId:'second',type:'video'});
+ const {messages}=await dm.list('bob',{userId:'alice',direction:'latest'});
+ assert.deepEqual(messages.map(m=>m.bodyText),['Video call started','Missed video call','Video call started']);
+ assert.equal(messages[1].callEvent.outcome,'missed');
+});
+test('duration starts only after LiveKit verifies two active microphone publishers',async()=>{
+ const participants=[];
+ const {calls,dm,advance}=setup({fetcher:async(url)=>({ok:true,json:async()=>({participants})})});
+ const {call}=await calls.start('alice',{userId:'bob',operationId:'media',type:'video'});
+ await calls.answer('bob',{userId:'alice',callId:call.id,accept:true});
+ const target={userId:'bob',callId:call.id};
+ await calls.token('alice',target);
+ assert.equal((await calls.mediaReady('alice',target)).connectedAt,null);
+ participants.push({identity:'alice',state:'ACTIVE',tracks:[{source:'MICROPHONE'}]},{identity:'bob',state:'ACTIVE',tracks:[{source:'CAMERA'}]});
+ assert.equal((await calls.mediaReady('alice',target)).connectedAt,null);
+ participants[1].tracks.push({source:'MICROPHONE'});
+ advance(5000);
+ const ready=await calls.mediaReady('alice',target);
+ assert.ok(ready.connectedAt);
+ advance(2000);
+ await calls.end('alice',target);
+ const {messages}=await dm.list('bob',{userId:'alice',direction:'latest'});
+ assert.equal(messages[1].callEvent.durationMs,2000);
+});

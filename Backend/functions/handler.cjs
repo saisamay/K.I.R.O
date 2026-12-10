@@ -127,6 +127,7 @@ return async(req,res)=>{
   if(path==='call-answer')return res.json(await calls.answer(uid,b));
   if(path==='call-end')return res.json(await calls.end(uid,b));
   if(path==='call-token')return res.json(await calls.token(uid,b));
+  if(path==='call-media-ready')return res.json(await calls.mediaReady(uid,b));
   if(path==='dm-inbox')return res.json(await direct.inbox(uid,b.cursor));
   if(path==='dm-list')return res.json(await direct.list(uid,b));
   if(path==='dm-send')return res.json(await direct.send(uid,b));

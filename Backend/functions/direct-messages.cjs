@@ -26,7 +26,7 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
   if(cv.exists&&(cv.data()?.type!=='direct'||m.data()?.uid!==uid||o.data()?.uid!==peer))deny('Conversation unavailable',409);
   return {c,peerReadId:o.data()?.lastReadMessageId??null};
  }
- const expose=(id,m)=>({id,senderUid:m.senderUid,type:m.type,bodyText:m.bodyText??null,gameId:m.gameId??null,createdAt:m.createdAt});
+ const expose=(id,m)=>({id,senderUid:m.senderUid,type:m.type,bodyText:m.bodyText??null,gameId:m.gameId??null,createdAt:m.createdAt,...(m.type==='call_event'?{callEvent:m.callEvent}: {})});
  async function inbox(uid,after){
   let q=db.collection('friendships').where('members','array-contains',uid).orderBy(idField,'asc');
   if(after)q=q.startAfter(after);
@@ -44,7 +44,7 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
   if(accepted.length){
    const refs=accepted.flatMap(r=>{const c=conversation(uid,r.peer.uid);return [c,member(c,uid)]});
    const snaps=await db.getAll(...refs);
-   for(let i=0;i<accepted.length;i++){const c=snaps[i*2].data(),m=snaps[i*2+1].data(),r=accepted[i];if(c?.type!=='direct')continue;r.lastMessageAt=c.lastMessageAt??null;r.preview=c.lastMessagePreview??null;r.unread=Boolean(c.lastMessageId&&c.lastSenderUid!==uid&&m?.lastReadMessageId!==c.lastMessageId);}
+   for(let i=0;i<accepted.length;i++){const c=snaps[i*2].data(),m=snaps[i*2+1].data(),r=accepted[i];if(c?.type!=='direct')continue;r.lastMessageAt=c.lastMessageAt??null;r.preview=c.lastMessagePreview??null;r.callEvent=c.lastCallEvent??null;r.unread=Boolean(c.lastMessageId&&c.lastSenderUid!==uid&&m?.lastReadMessageId!==c.lastMessageId);}
   }
   if(withAvatar.length){
    const photos=await db.getAll(...withAvatar.map(r=>root('users',r.peer.uid).collection('media').doc('avatar')));
@@ -78,7 +78,7 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
    const time=Math.max(clock(),(current?.lastMessageAt||0)+1);if(clock()-(stamp?.last||0)<700)deny('Wait before sending again',429);
    const data={senderUid:uid,type,bodyText,mediaUrl:null,gameId:b.gameId||null,challengeId:null,lobbyId:null,replyToMessageId:null,createdAt:time};
    if(!current){t.create(c,{createdByUid:uid,type:'direct',title:null,avatarUrl:null,createdAt:time,lastMessageAt:time,lastMessageId:id,lastSenderUid:uid,lastMessagePreview:type==='game_card'?'Shared a game: '+bodyText:bodyText.slice(0,100)});t.create(member(c,uid),{uid,role:'member',isMuted:false,joinedAt:time,lastReadMessageId:id});t.create(member(c,peer),{uid:peer,role:'member',isMuted:false,joinedAt:time,lastReadMessageId:null});}
-   else {t.set(c,{lastMessageAt:time,lastMessageId:id,lastSenderUid:uid,lastMessagePreview:type==='game_card'?'Shared a game: '+bodyText:bodyText.slice(0,100)},{merge:true});t.set(member(c,uid),{lastReadMessageId:id},{merge:true});}
+   else {t.set(c,{lastMessageAt:time,lastMessageId:id,lastSenderUid:uid,lastCallEvent:null,lastMessagePreview:type==='game_card'?'Shared a game: '+bodyText:bodyText.slice(0,100)},{merge:true});t.set(member(c,uid),{lastReadMessageId:id},{merge:true});}
    t.set(rate,{last:clock()},{merge:true});t.create(msg,data);return {message:expose(id,data)};
   });
  }

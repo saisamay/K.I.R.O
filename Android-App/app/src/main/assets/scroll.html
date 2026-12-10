@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' wss://*.livekit.cloud https://*.livekit.cloud https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com http://127.0.0.1:9099; object-src 'none'; base-uri 'none'; form-action 'self'">
-<title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"><link rel="stylesheet" href="console/console.css"><link rel="stylesheet" href="kiro-ui.css"></head><body>
+<title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"><link rel="stylesheet" href="console/console.css"><link rel="stylesheet" href="kiro-ui.css"><link rel="stylesheet" href="call.css"></head><body>
 <section id="login" aria-labelledby="login-title"><form id="auth-form"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p><label for="email">Email</label><input id="email" type="email" autocomplete="email" maxlength="160" required>
 <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="100" required>
 <label for="account-name" id="name-label" hidden>Display name</label><input id="account-name" autocomplete="nickname" maxlength="32" hidden>
@@ -14,5 +14,5 @@
 <script src="boot.js" defer></script><script src="config.js" defer></script><script src="runner-source.js" defer></script>
 <script src="shared/core.js" defer></script><script src="catalog-v2.js" defer></script>
 <script src="console/console.js" defer></script>
-<script src="sdk.js" defer></script><script src="catalog.js" defer></script><script src="games.js" defer></script><script src="backend-mode.js" defer></script><script src="scroll-auth.js" defer></script><script src="email-verification.js" defer></script><script src="kiro-ui.js" defer></script><script src="scroll.js" defer></script>
+<script src="sdk.js" defer></script><script src="catalog.js" defer></script><script src="games.js" defer></script><script src="backend-mode.js" defer></script><script src="scroll-auth.js" defer></script><script src="email-verification.js" defer></script><script src="kiro-ui.js" defer></script><script src="call-controller.js" defer></script><script src="scroll.js" defer></script>
 </body></html>

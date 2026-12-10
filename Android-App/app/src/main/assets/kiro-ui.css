@@ -123,9 +123,7 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .dm-quick button > span { overflow:hidden; max-width:100%; text-overflow:ellipsis; white-space:nowrap; }
 .dm-quick .avatar { width:40px; height:40px; }
 .kiro-share-message { background:var(--surface); border-radius:13px; padding:10px; }
-.kiro-call-panel { top:12px; background:var(--surface); border-color:var(--line); }
-.kiro-call-actions button { min-height:44px; }
-.kiro-call-video:empty, #game-action-notice:empty { display:none; }
+#game-action-notice:empty { display:none; }
 .playbody { background:var(--canvas); border-color:var(--line); }
 #login { background:var(--canvas); }
 #auth-form, .ke-balance { background:var(--surface); border-color:var(--line); }

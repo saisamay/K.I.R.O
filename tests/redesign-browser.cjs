@@ -45,7 +45,7 @@ async function fixture(page){
    'profile-edit':{profile:{...profile,...body}},
    'search-username':{profile:friend},
    'call-current':{enabled:true,call:null},
-   'call-start':{call:{id:'local-fixture',peerUid:friend.uid,peerName:friend.name,type:body.type,status:'ringing',incoming:false,expiresAt:now+45000}},
+   'call-start':{call:{id:'local-fixture',peerUid:friend.uid,peerName:friend.name,type:body.type,status:'ringing',ringingAt:now,incoming:false,expiresAt:now+45000}},
    'call-end':{call:{id:'local-fixture',status:'ended'}},
    'call-history':{calls:[]},
    'dm-inbox':{items:[
@@ -182,6 +182,7 @@ async function run(){
   await page.getByText('Ringing…',{exact:true}).waitFor();
   await capture('call-ringing');
   await button('Cancel').click();
+  await button('Close').click();
   await button('Play').click();
   await page.locator('.kc-controls').getByRole('button',{name:/^(Start|Continue)$/}).click();
   const puzzle=page.locator('.kc-stage > :not(.kc-loading):not(.kc-intro)').first();

@@ -76,6 +76,7 @@ window.KiroNavigate=next=>{
  if(routes.has(next)&&!userDialog.open)go(next);
 };
 window.KiroBack=()=>{
+ if(calls.back())return true;
  if(socialSheet){closeSocialSheet();return true;}
  if(route==='inbox'&&dmPeer&&!userDialog.open){dmPeer=null;showDirectInbox();return true;}
  if(userDialog.open){const chat=document.getElementById('kiro-game-chat');if(chat){chat.remove();return true;}return closeGame();}
@@ -197,7 +198,7 @@ async function access(next){
  if(!user){visibility();authMode='login';authForm();return}
  d=restore();status();
  if(epoch!==accessEpoch)return;
- visibility();go('home');if(auth.hosted)startCallPolling(epoch);measure('verifiedToHomeMs',started);
+ visibility();go('home');if(auth.hosted)calls.startPolling(epoch);measure('verifiedToHomeMs',started);
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 async function openSharedGame(){const params=new URLSearchParams(location.hash.slice(1)),id=params.get('play'),username=params.get('player');
@@ -213,7 +214,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   return;
  }
  if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){clearCallState();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
+function gateReset(){calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
@@ -402,8 +403,7 @@ async function externalGameShare(g){
  const host=userDialog.open?$('#game-action-notice'):$('#notice');
  if(host){const field=control('input','Shareable game link');field.readOnly=true;field.value=shareURL.href;host.replaceChildren(el('span','Copy this game link:'),field);field.focus();field.select();}else status('Game link: '+shareURL.href);
 }
-// Foreground media session lives outside route rendering. No generated game receives media or credentials.
-let nativeCalls=false,nativeSpeaker=false,callSession=null,callPanel=null,rtcRoom=null,pendingRtcRoom=null,pendingMic=null,mediaConnectedAt=0,callSpeaker=false,callBusy=false,callSerial=0,callPoll=null,callTicker=null;
+let nativeCalls=false,nativeSpeaker=false;
 function callUnavailableReason(){
  if(!auth.hosted)return 'Calling requires a connected Kiro account.';
  if((nativeNavigation||typeof window.gameHost?.postMessage==='function')&&!nativeCalls)return 'Install the latest Kiro APK to enable calls.';
@@ -411,79 +411,8 @@ function callUnavailableReason(){
  if(typeof navigator.mediaDevices?.getUserMedia!=='function')return 'Microphone access is unavailable. Update Android System WebView or your browser.';
  return '';
 }
-const canCall=()=>!callUnavailableReason();
 function refreshCallAvailability(){const reason=callUnavailableReason();for(const node of document.querySelectorAll('.dm-call-availability')){node.textContent=reason;node.hidden=!reason;}}
 window.KiroEnableNativeCalls=()=>{nativeCalls=true;refreshCallAvailability();};
-window.KiroEnableNativeSpeaker=()=>{nativeSpeaker=true;};
-window.KiroNativeAudioRouteChanged=enabled=>{
- callSpeaker=enabled===true;
- if(callSession&&rtcRoom)showCallPanel(callSession);
-};
-const callArgs=s=>({userId:s.peerUid,callId:s.id});
-function placeCallPanel(){if(callPanel){const target=userDialog.open?userDialog:document.body;if(callPanel.parentNode!==target)target.append(callPanel)}}
-function audioRoute(speaker){
- if(!nativeSpeaker||!window.gameHost)return;
- window.gameHost.postMessage(JSON.stringify({type:'call:audio-route',speaker}));
-}
-function removeCallLocal(){stopCallTicker();callSerial++;callSession=null;if(callSpeaker){audioRoute(false);callSpeaker=false;}pendingMic?.stop();pendingMic=null;mediaConnectedAt=0;const rooms=new Set([rtcRoom,pendingRtcRoom].filter(Boolean));rtcRoom=null;pendingRtcRoom=null;for(const room of rooms)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
-function clearCallState(){clearTimeout(callPoll);callPoll=null;removeCallLocal();}
-function stopCallTicker(){
- clearInterval(callTicker);callTicker=null;
-}
-function callDuration(){
- const seconds=Math.max(0,Math.floor((Date.now()-mediaConnectedAt)/1000));
- return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-}
-function startCallTicker(){
- if(callTicker)return;
- callTicker=setInterval(()=>{
-  const label=callPanel?.querySelector('.kiro-call-duration');
-  if(label&&mediaConnectedAt)label.textContent=' · '+callDuration();
- },1000);
-}
-function showCallPanel(s){
- if(!callPanel){callPanel=el('section','','kiro-call-panel');callPanel.setAttribute('aria-label','Current call');callPanel.append(el('div','','kiro-call-title'),el('div','','kiro-call-video'),el('div','','kiro-call-actions'),el('p','','kiro-call-status'));placeCallPanel()}
- callPanel.querySelector('.kiro-call-title').textContent=(s.type==='video'?'Video call · ':'Voice call · ')+s.peerName;
- const actions=callPanel.querySelector('.kiro-call-actions'),note=callPanel.querySelector('.kiro-call-status');actions.replaceChildren();
- if(s.status==='ringing'){
-  note.textContent=s.incoming?'Incoming call':'Ringing…';
-  if(s.incoming)actions.append(b('Accept',()=>answerCall(true),'brand-button'),b('Decline',()=>answerCall(false)));
-  else actions.append(b('Cancel',()=>endCall()));
- }else if(s.status==='active'){
-  if(!rtcRoom){note.textContent='Accepted. Join to enable your microphone.';actions.append(b('Join call',joinCall,'brand-button'),b('End',endCall));}
-  else {note.textContent=rtcRoom.state==='reconnecting'?'Reconnecting…':mediaConnectedAt?'Media connected':rtcRoom.remoteParticipants.size?'Waiting for remote media':'Waiting for friend to join';
-   if(mediaConnectedAt){note.append(el('span',' · '+callDuration(),'kiro-call-duration'));startCallTicker();}
-actions.append(b(rtcRoom.localParticipant.isMicrophoneEnabled?'Mute':'Unmute',async()=>{await rtcRoom.localParticipant.setMicrophoneEnabled(!rtcRoom.localParticipant.isMicrophoneEnabled);if(callSession)showCallPanel(callSession)}));
-   if(s.type==='video'){
-    actions.append(b(rtcRoom.localParticipant.isCameraEnabled?'Camera off':'Camera on',async()=>{
-     const room=rtcRoom;
-     try{await room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled);if(callSession&&rtcRoom===room)showCallPanel(callSession)}
-     catch(e){note.textContent=mediaError(e,'camera')}
-    }));
-    if(rtcRoom.localParticipant.isCameraEnabled)actions.append(b('Switch camera',async()=>{
-     const track=rtcRoom.localParticipant.getTrackPublication('camera')?.track;
-     const facing=track?.mediaStreamTrack.getSettings().facingMode;
-     if(track)await track.restartTrack({facingMode:facing==='environment'?'user':'environment'});
-    }));
-   }
-   if(nativeSpeaker&&window.gameHost)actions.append(b(callSpeaker?'Speaker off':'Speaker on',()=>{
-    callSpeaker=!callSpeaker;audioRoute(callSpeaker);showCallPanel(s);
-   }));
-   actions.append(b('Audio playback',()=>rtcRoom?.startAudio()),b(callPanel.classList.contains('compact')?'Expand':'Minimize',()=>{callPanel.classList.toggle('compact');showCallPanel(s)}),b('End',endCall,'call-end'));
-  }
- }
-}
-async function updateCall(s){if(!s){if(callSession)removeCallLocal();return}if(callSession&&callSession.id!==s.id)removeCallLocal();const same=callSession?.id===s.id&&callSession?.status===s.status;callSession=s;if(!same||!callPanel)showCallPanel(s);}
-async function startCall(peer,type){
- if(!canCall())throw Error(callUnavailableReason());
- if(callSession||callBusy)throw Error('Finish your current call first.');
- callBusy=true;const serial=callSerial,epoch=accessEpoch;
- try{const r=await api('call-start',{userId:peer.uid,type,operationId:crypto.randomUUID()});if(serial===callSerial&&epoch===accessEpoch)await updateCall(r.call)}finally{if(serial===callSerial)callBusy=false}
-}
-async function answerCall(accept){if(!callSession||callBusy)return;const serial=callSerial,s=callSession;callBusy=true;
- try{const r=await api('call-answer',{...callArgs(s),accept});if(serial!==callSerial)return;if(accept&&r.call.status==='active')await updateCall(r.call);else removeCallLocal()}finally{if(serial===callSerial)callBusy=false}
-}
-async function endCall(){const s=callSession;removeCallLocal();const serial=callSerial;callBusy=true;try{if(s)await api('call-end',callArgs(s))}catch{message('Media stopped locally. Server call state may remain until expiry.',true)}finally{if(serial===callSerial)callBusy=false}}
 const scriptLoads=new Map();
 function loadScript(path){
  if(scriptLoads.has(path))return scriptLoads.get(path);
@@ -502,74 +431,20 @@ function sdkForCall(){
   return window.LivekitClient;
  });
 }
-function mediaError(error,device){
- if(['NotAllowedError','PermissionDeniedError','SecurityError'].includes(error?.name))return 'Access to the '+device+' was denied. Allow it in device settings, then retry.';
- if(['NotFoundError','DevicesNotFoundError'].includes(error?.name))return 'No '+device+' was found on this device.';
- if(['NotReadableError','TrackStartError','AbortError'].includes(error?.name))return 'The '+device+' could not start. Close other apps using it, then retry.';
- return 'Could not start the '+device+'. Try again.';
-}
-async function joinCall(){
- if(!callSession||callSession.status!=='active'||callBusy||rtcRoom)return;
- const s=callSession,serial=callSerial;callBusy=true;let room=null,mic=null,phase='permission';
- const note=()=>callPanel?.querySelector('.kiro-call-status');
- try{
-  if(!canCall())throw Error('Microphone is unavailable on this build.');
-  if(note())note().textContent='Waiting for microphone permission…';
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
-  mic=stream.getAudioTracks()[0];
-  if(!mic)throw Error('No microphone track available');
-  if(serial!==callSerial||document.hidden)return;
-  pendingMic=mic;
-  phase='sdk';
-  if(note())note().textContent='Loading calling…';
-  const LK=await sdkForCall();if(serial!==callSerial)return;
-  phase='connection';
-  if(note())note().textContent='Connecting…';
-  const ticket=await api('call-token',callArgs(s));if(serial!==callSerial)return;
-  room=new LK.Room({adaptiveStream:true,dynacast:true});pendingRtcRoom=room;
-  const tracks=callPanel.querySelector('.kiro-call-video');
-  const attach=(track,local=false)=>{if(serial!==callSerial||!tracks.isConnected)return;if(local&&track.kind!=='video')return;const node=track.attach();node.autoplay=true;node.playsInline=true;if(local)node.muted=true;tracks.append(node)};
-  const detach=track=>track.detach().forEach(n=>n.remove());
-  room.on(LK.RoomEvent.TrackSubscribed,track=>{attach(track);if(!mediaConnectedAt)mediaConnectedAt=Date.now();if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.TrackUnsubscribed,track=>{detach(track);if(!tracks.querySelector('audio,video:not([muted])')){mediaConnectedAt=0;stopCallTicker();}if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.LocalTrackPublished,p=>{if(p.track)attach(p.track,true)})
-   .on(LK.RoomEvent.LocalTrackUnpublished,p=>{if(p.track)detach(p.track)})
-   .on(LK.RoomEvent.ParticipantConnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.Reconnecting,()=>{if(note())note().textContent='Reconnecting…'})
-   .on(LK.RoomEvent.Reconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.Disconnected,()=>{if(rtcRoom===room){rtcRoom=null;if(callSpeaker){audioRoute(false);callSpeaker=false;}mediaConnectedAt=0;stopCallTicker();tracks.replaceChildren();if(callSession)showCallPanel(callSession)}});
-  await room.connect(ticket.url,ticket.token);if(serial!==callSerial){await room.disconnect();return}
-  await room.localParticipant.publishTrack(mic,{source:LK.Track.Source.Microphone});
-  if(serial!==callSerial){await room.disconnect();return}
-  pendingMic=null;mic=null;pendingRtcRoom=null;rtcRoom=room;
-  room.startAudio().catch(()=>{if(rtcRoom===room&&note())note().textContent='Tap Audio playback to hear your friend.'});
-  showCallPanel(s);
- }catch(e){
-  if(room)await room.disconnect().catch(()=>{});
-  if(serial===callSerial){
-   rtcRoom=null;mediaConnectedAt=0;
-   callPanel?.querySelector('.kiro-call-video')?.replaceChildren();
-   if(callSession)showCallPanel(callSession);
-   if(note())note().textContent=phase==='permission'?mediaError(e,'microphone'):phase==='sdk'?'Calling could not load. Retry on a stable connection.':'The call could not connect. Check your network and try again.';
-  }
- }finally{
-  mic?.stop();
-  if(pendingMic===mic)pendingMic=null;
-  if(pendingRtcRoom===room)pendingRtcRoom=null;
-  if(serial===callSerial)callBusy=false;
+const calls=window.createKiroCallController({
+ api,element:el,button:b,icon,avatar:avatarNode,gameDialog:userDialog,shell:$('#shell'),
+ available:callUnavailableReason,loadSdk:sdkForCall,getAccount:()=>user,getEpoch:()=>accessEpoch,
+ canRouteAudio:()=>nativeSpeaker&&!!window.gameHost,
+ onHistoryChanged:()=>{
+  dmInboxCache=null;
+  document.dispatchEvent(new Event('kiro-call-history-changed'));
  }
-}
-function startCallPolling(epoch){
- clearTimeout(callPoll);const tick=async()=>{
-  if(epoch!==accessEpoch||!user||!auth.hosted)return;
-  if(callSession&&Date.now()>=callSession.expiresAt&&!callBusy)await endCall();
-  if(!document.hidden&&canCall()&&!callBusy){const serial=callSerial;try{const r=await api('call-current',{});if(epoch===accessEpoch&&serial===callSerial&&!callBusy)await updateCall(r.call)}catch{if(rtcRoom&&callPanel)callPanel.querySelector('.kiro-call-status').textContent='Call status unavailable · check connection';}}
-  if(epoch===accessEpoch)callPoll=setTimeout(tick,callSession?5500:12000);
- };callPoll=setTimeout(tick,1000);
-}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(rtcRoom||pendingRtcRoom))endCall()});
-window.addEventListener('pagehide',()=>clearCallState());
+});
+window.KiroEnableNativeSpeaker=()=>{nativeSpeaker=true;};
+window.KiroNativeAudioRouteChanged=calls.updateSpeaker;
+window.KiroEnableNativeCallLifecycle=calls.setNativeLifecycle;
+window.KiroNativeCallBackgrounded=calls.nativeStopped;
+const startCall=calls.start;
 
 let dmPeer=null,socialSheet=null,dmInboxCache=null;
 const dmDrafts=new Map(),dmPending=new Map(),dmUnread=new Set();
@@ -621,7 +496,7 @@ function dmRow(r,onClick){
  const btn=b('',()=>onClick(r,btn),'dm-row'),info=el('div','','dm-person');
  info.append(el('strong',r.peer.name),el('span',r.preview||'@'+r.peer.username,'fine'));
  btn.append(avatarNode(r.peer.name,r.peer.avatar),info);
- if(r.unread){const dot=el('span','','dm-unread');dot.setAttribute('aria-label','Unread message');btn.append(dot);}
+ if(r.unread){const dot=el('span','','dm-unread');dot.setAttribute('aria-label',r.callEvent?'Unread call':'Unread message');btn.append(dot);}
  if(r.lastMessageAt){const time=el('time',relativeTime(r.lastMessageAt));time.dateTime=new Date(r.lastMessageAt).toISOString();btn.append(time);}
  return btn;
 }
@@ -647,7 +522,12 @@ function dmPicker(host,valid,onSelect,{requests=false,quick=false,selected=null}
    for(const r of accepted){
     const row=dmRow(r,onSelect);
     if(selected)row.setAttribute('aria-pressed',String(selected.has(r.peer.uid)));
-    rows.append(row);
+    if(requests&&r.callEvent?.outcome==='missed'){
+     const item=el('div','','dm-callback-row');
+     row.classList.add('dm-missed-call');
+     item.append(row,b('Call',()=>startCall(r.peer,r.callEvent.type),'dm-callback'));
+     rows.append(item);
+    }else rows.append(row);
    }
   }else{
    for(const r of pending){
@@ -678,6 +558,9 @@ function dmPicker(host,valid,onSelect,{requests=false,quick=false,selected=null}
  }
  search.oninput=draw;host.append(box,shortcuts,...(requests?[heading]:[]),rows,note,more);load();
 }
+document.addEventListener('kiro-call-history-changed',()=>{
+ if(route==='inbox'&&!dmPeer)showDirectInbox();
+});
 function showDirectInbox(){
  updateChrome();
  const epoch=accessEpoch,root=wrap();root.classList.add('dm-inbox');
@@ -705,7 +588,7 @@ function showCallHistory(peer){
    const item=el('div','','work-card');
    const type=entry.type==='video'?'Video call':'Voice call';
    const label=entry.status==='missed'?'Missed':entry.incoming?'Incoming':'Outgoing';
-   item.append(el('strong',label+' · '+type),el('p',new Date(entry.createdAt).toLocaleString(),'fine'));
+   item.append(el('strong',label+' · '+type),el('p',new Date(entry.createdAt).toLocaleString(),'fine'),b('Call again',()=>{closeSocialSheet();return startCall(peer,entry.type)}));
    panel.append(item);
   }
  }).catch(error=>{if(socialSheet===sheet)note.textContent=error.message;});
@@ -765,12 +648,23 @@ function renderDirectThread(host,peer,outerValid,onBack){
    let block=nodes.get(m.id);
    if(!block){
     block=el('div','','dm-bubble '+(mine?'mine':'theirs'));
-    block.append(m.type==='game_card'?gameCard(m):el('div',m.bodyText||''),el('small','','dm-time'),b('Retry',()=>transmit(m),'subtle'));
+    let content;
+    if(m.type==='game_card')content=gameCard(m);
+    else if(m.type==='call_event'&&m.callEvent){
+     content=el('div','','dm-call-event');
+     content.append(icon(m.callEvent.type==='video'?'video':'phone'),el('strong',m.bodyText));
+     if(Number.isFinite(m.callEvent.durationMs)){
+      const seconds=Math.floor(m.callEvent.durationMs/1000);
+      content.append(el('span',Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),'fine'));
+     }
+     if(m.callEvent.phase==='terminal')content.append(b('Call again',()=>startCall(peer,m.callEvent.type),'dm-callback'));
+    }else content=el('div',m.bodyText||'');
+    block.append(content,el('small','','dm-time'),b('Retry',()=>transmit(m),'subtle'));
     nodes.set(m.id,block);
    }
    block.classList.toggle('dm-grouped',previous?.senderUid===m.senderUid&&m.createdAt-previous.createdAt<120000);
    const stamp=block.querySelector('.dm-time'),retry=block.lastElementChild;
-   stamp.textContent=m.state==='sending'?'Sending…':m.state==='failed'?'Failed to send':dmTime(m.createdAt)+(mine?(m.id===peerReadId?' · Seen':' · Sent'):'');
+   stamp.textContent=m.type==='call_event'?dmTime(m.callEvent?.eventAt??m.createdAt):m.state==='sending'?'Sending…':m.state==='failed'?'Failed to send':dmTime(m.createdAt)+(mine?(m.id===peerReadId?' · Seen':' · Sent'):'');
    retry.hidden=m.state!=='failed';
    if(block!==cursor)list.insertBefore(block,cursor);else cursor=cursor.nextSibling;
    previous=m;
@@ -794,7 +688,7 @@ function renderDirectThread(host,peer,outerValid,onBack){
    if(r.messages.length){if(request.direction==='before')list.scrollTop=oldTop+list.scrollHeight-oldHeight;else if(wasBottom||request.direction==='latest')list.scrollTop=list.scrollHeight;}
    note.textContent=ordered.size||outbox.size?'':'Start the conversation.';
    const latest=[...ordered.values()].sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id)).at(-1);
-   if(latest&&latest.senderUid!==user?.uid&&readId!==latest.id){
+   if(latest&&latest.senderUid!==user?.uid&&readId!==latest.id&&!document.hidden&&!list.closest('[inert]')){
     try{await api('dm-read',{userId:peer.uid,messageId:latest.id});if(valid()){readId=latest.id;dmUnread.delete(peer.uid);dmInboxCache=null;refreshUnread();}}catch{}
    }
   }catch(e){if(valid())note.textContent=e.message;}
@@ -1254,7 +1148,7 @@ function showAiStudio(root){
   if(!valid())return;
   model.profile.coins=wallet.coins;
   const picked=list.projects.find(x=>x.id===aiStudioSelection)||null;
-  const playSource=html=>{if(callSession){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!nativeMogPreview){message('Open Kiro in the updated Android app to use the isolated player.',true);return}window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}))};
+  const playSource=html=>{if(calls.isBusy()){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!nativeMogPreview){message('Open Kiro in the updated Android app to use the isolated player.',true);return}window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}))};
   const receipt=el('section','','ke-receipt');receipt.setAttribute('role','status');receipt.setAttribute('aria-live','polite');
   const last=recovery.operation;
   if(last){const label=last.status==='completed'?'Game version saved':last.status==='refunded'?'Coins refunded':'Generation pending';receipt.append(el('strong',label),el('p',last.status==='completed'?last.cost+' coins spent · version '+last.version+(last.model?' · '+last.model:''):last.status==='refunded'?last.cost+' coins returned · '+(last.failure||'Generation failed')+' · '+(last.provider||'AI')+(last.providerAttempts>1?' · '+last.providerAttempts+' provider attempts':''):last.cost+' coins reserved · check status before retrying.'));if(last.status==='pending')receipt.append(b('Refresh generation status',()=>draw()));if(last.status==='completed'&&!picked)receipt.append(b('Open generated game',()=>{aiStudioSelection=last.projectId;return draw()}));}
@@ -1513,8 +1407,7 @@ function closeGame(restoreFocus=true){
  if(!userDialog.open)return false;
  closeSocialSheet();document.getElementById('kiro-game-chat')?.remove();
  clearTimeout(runnerTimeout);
- userDialog.removeAttribute('open');placeCallPanel();
- $('#shell').inert=false;
+ userDialog.removeAttribute('open');calls.place();
  if(playData)sdk.emit('session:exit',{gameId:playData.id,session:seq});
  v2Console?.destroy();v2Console=null;
  playActive?.destroy();playActive=null;playData=null;$('#stage').replaceChildren();$('#game-social-actions').replaceChildren();$('#game-action-notice').replaceChildren();
@@ -1535,7 +1428,7 @@ async function ensureEngine(game){
  if(!window.KiroEngines.has(game.id))throw Error('Game engine unavailable');
 }
 async function launch(g){
-  if(g.mogPublication){if(callSession){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
+  if(g.mogPublication){if(calls.isBusy()){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
   const trigger=userDialog.open?returnFocus:document.activeElement;
   if(userDialog.open)closeGame(false);
@@ -1547,7 +1440,7 @@ async function launch(g){
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
   // Android WebView can paint the native dialog backdrop without painting its top-layer contents.
   // Use a fixed, regular document layer and manage the focus/background lock explicitly.
-  userDialog.setAttribute('open','');$('#shell').inert=true;placeCallPanel();
+  userDialog.setAttribute('open','');calls.place();
   notifyNative();$('#close-game').focus({preventScroll:true});
   const openingSeq=seq;
   try{
