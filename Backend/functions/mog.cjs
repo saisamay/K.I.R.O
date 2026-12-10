@@ -1,19 +1,19 @@
 'use strict';
 const {deny}=require('./request.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
-const {PRICES,configured,cap,generate,validateSource}=require('./mog-provider.cjs');
+const {PRICES,configured,cap,generate,validateSource,probeProviders}=require('./mog-provider.cjs');
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}={}){
  const {user,state,credit,row}=economy;
  const app=uid=>db.collection('creatorApplications').doc(uid);
  const project=(uid,id)=>user(uid).collection('mogProjects').doc(id);
  const op=(uid,id)=>user(uid).collection('mogOperations').doc(id);
  const budgets=(name,date)=>db.collection('mogBudgets').doc(name+'_'+date);
- const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId});
+ const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,...(o.failure?{failure:o.failure}:{})});
  const sourcePilot=admin=>admin===true&&env.MOG_SOURCE_PILOT_ENABLED==='1';
  async function ready(uid,admin=false){return {providers:configured(env),prices:PRICES,coins:balance((await user(uid).get()).data()),creator:(await app(uid).get()).data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:sourcePilot(admin)}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
- async function settle(uid,operationId,output){
+ async function settle(uid,operationId,output,failure='Reservation expired or project changed'){
   const time=clock(),opRef=op(uid,operationId);
   return db.runTransaction(async t=>{
    const [o,u,s]=await Promise.all([row(t,opRef),row(t,user(uid)),row(t,state(uid))]);
@@ -24,8 +24,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
     t.create(p.collection('versions').doc(String(o.version)),{html:output.html,prompt:o.prompt,provider:o.provider,model:output.model,createdAt:time,validation:'quarantined'});
     t.set(p,{title:prior?.title||o.prompt.slice(0,80),version:o.version,updatedAt:time,createdAt:prior?.createdAt||time,status:'draft'},{merge:true});
    }else credit(t,uid,u,'mog-refund-'+hash(operationId),o.cost,'AI generation refund','mog_refund',operationId,time);
-   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time},{merge:true});
-   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status});
+   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time,...(!success?{failure}:{})},{merge:true});
+   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status,...(!success?{failure}:{})});
   });
  }
  async function recover(uid){const s=(await state(uid).get()).data();if(!s?.pendingMog)return null;const o=(await op(uid,s.pendingMog).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,s.pendingMog,null);return o?publicOp(o):null}
@@ -52,9 +52,10 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
    t.create(oRef,oData);t.set(state(uid),{pendingMog:b.operationId,mogDay:today,mogAttempts:attempts+1},{merge:true});t.set(bucket,{used:(budget?.used||0)+price.units,day:today},{merge:true});return {current};
   });
   if(reservation.existing)return reservation.existing;
-  let output;try{output=await provider(b.provider,b.prompt,reservation.current,env);output={html:validateSource(output.html),model:String(output.model||b.provider).slice(0,100)}}catch{return settle(uid,b.operationId,null)}
+  let output;try{output=await provider(b.provider,b.prompt,reservation.current,env);output={html:validateSource(output.html),model:String(output.model||b.provider).slice(0,100)}}catch(e){return settle(uid,b.operationId,null,e.status===502?String(e.message).slice(0,160):'Generation failed')}
   return settle(uid,b.operationId,output);
  }
- return {ready,list,version,build,recover};
+ async function diagnostics(uid,admin){if(!sourcePilot(admin))deny('Admin pilot only',403);return probeProviders(env)}
+ return {ready,list,version,build,recover,diagnostics};
 }
 module.exports={createMog};

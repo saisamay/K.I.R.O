@@ -52,6 +52,11 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
     private var backInFlight = false
+    private var mogPreviewOpen = false
+    private val mogPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        mogPreviewOpen = false
+        arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null)
+    }
     private var photoCallback: ValueCallback<Array<Uri>>? = null
     private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callback = photoCallback
@@ -147,7 +152,10 @@ class MainActivity : ComponentActivity() {
                                                     val html = preview.optString("html")
                                                     if (hosted && android.os.Build.VERSION.SDK_INT >= 28 && html.toByteArray(Charsets.UTF_8).size <= 120000 && html.isNotBlank()) {
                                                         val open = Intent(this@MainActivity, MogPreviewActivity::class.java).putExtra(MogPreviewActivity.EXTRA_SOURCE, html)
-                                                        startActivity(open)
+                                                        if (!mogPreviewOpen) {
+                                                            mogPreviewOpen = true
+                                                            try { mogPreview.launch(open) } catch (_: Exception) { mogPreviewOpen = false; arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null) }
+                                                        }
                                                     }
                                                     return@addWebMessageListener
                                                 }

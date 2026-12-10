@@ -3,8 +3,8 @@ const {deny}=require('./request.cjs');
 const PRICES=Object.freeze({gemini:{generate:50,refine:10,major:25,units:1},'janus-fast':{generate:100,refine:100,major:100,units:5},'janus-pro':{generate:300,refine:300,major:300,units:20}});
 function configured(env=process.env){
  const gemini=Boolean(env.MOG_GEMINI_API_KEY&&/^[a-zA-Z0-9.-]{1,80}$/.test(env.MOG_GEMINI_MODEL||'')&&cap('gemini',env)>0);
- const janus=Boolean(env.MOG_JANUS_API_KEY&&cap('janus-fast',env)>0);
- return {gemini,'janus-fast':janus,'janus-pro':janus};
+ const janus=Boolean(env.MOG_JANUS_API_KEY);
+ return {gemini,'janus-fast':janus&&cap('janus-fast',env)>=5,'janus-pro':janus&&cap('janus-pro',env)>=20};
 }
 function cap(provider,env){const v=Number(provider==='gemini'?env.MOG_GEMINI_DAILY_CALLS:env.MOG_JANUS_DAILY_CREDITS);return Number.isSafeInteger(v)&&v>0?Math.min(v,1000):0}
 function validateSource(value){
@@ -18,14 +18,36 @@ async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  let response;
  try{
   if(provider==='gemini'){
-   response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+env.MOG_GEMINI_MODEL+':generateContent',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{'x-goog-api-key':env.MOG_GEMINI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction+(current?'\nExisting HTML to refine:\n'+current:'')}]}],generationConfig:{maxOutputTokens:16000}})});
+   response=await fetcher('https://generativelanguage.googleapis.com/v1beta/models/'+env.MOG_GEMINI_MODEL+':generateContent',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{'x-goog-api-key':env.MOG_GEMINI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:instruction+(current?'\nExisting HTML to refine:\n'+current:'')}]}],generationConfig:{maxOutputTokens:16000,...(/^gemini-3\./.test(env.MOG_GEMINI_MODEL)?{thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}:{})}})});
   }else{
    response=await fetcher('https://janusengine.com/api/v1/tools/code.game',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+env.MOG_JANUS_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({prompt:instruction,engine:'canvas',model:provider==='janus-pro'?'pro':'fast',...(current?{current_html:current}:{})})});
   }
-  if(!response.ok)deny('AI provider unavailable; coins refunded',502);
+  if(!response.ok)deny(providerFailure(response.status),502);
   const raw=await response.text();if(Buffer.byteLength(raw)>600000)deny('AI response too large',502);const result=JSON.parse(raw);
   const html=provider==='gemini'?result.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('').replace(/^\s*```(?:html)?\s*|\s*```\s*$/gi,''):result.html;
   return {html:validateSource(html),model:provider==='gemini'?env.MOG_GEMINI_MODEL:provider};
- }catch(e){if(e.status===502)throw e;deny('AI generation failed; coins refunded',502)}
+ }catch(e){if(e.status===502)throw e;deny(e.name==='TimeoutError'||e.name==='AbortError'?'AI provider timed out':'AI provider response could not be processed',502)}
 }
-module.exports={PRICES,configured,cap,validateSource,generate};
+function providerFailure(status){
+ if(status===400)return 'Provider rejected the generation request';
+ if(status===401||status===403)return 'Provider key or access was rejected';
+ if(status===402)return 'Provider credits exhausted';
+ if(status===404)return 'Provider model or endpoint unavailable';
+ if(status===422)return 'Provider declined the prompt';
+ if(status===429)return 'Provider rate limit or quota reached';
+ return 'Provider temporarily unavailable';
+}
+async function probeProviders(env=process.env,fetcher=fetch){
+ const probe=async(name,url,headers)=>{
+  if(!url)return {status:'not_configured'};
+  try{const r=await fetcher(url,{method:'GET',headers,signal:AbortSignal.timeout(8000),redirect:'error'});if(!r.ok)return {status:'error',httpStatus:r.status,detail:providerFailure(r.status)};
+   const data=await r.json();
+   if(name==='gemini')return {status:'ok',supportsGeneration:Array.isArray(data.supportedGenerationMethods)&&data.supportedGenerationMethods.includes('generateContent')};
+   return {status:'ok',credits:Number.isFinite(data.credits)&&data.credits>=0?data.credits:null};
+  }catch{return {status:'error',detail:'Connection or response failed'}}
+ };
+ const gemini=env.MOG_GEMINI_API_KEY&&/^[a-zA-Z0-9.-]{1,80}$/.test(env.MOG_GEMINI_MODEL||'')?'https://generativelanguage.googleapis.com/v1beta/models/'+env.MOG_GEMINI_MODEL:null;
+ const [g,j]=await Promise.all([probe('gemini',gemini,{'x-goog-api-key':env.MOG_GEMINI_API_KEY||''}),probe('janus',env.MOG_JANUS_API_KEY?'https://janusengine.com/api/v1/me':null,{Authorization:'Bearer '+(env.MOG_JANUS_API_KEY||'')})]);
+ return {gemini:g,janus:j};
+}
+module.exports={PRICES,configured,cap,validateSource,generate,probeProviders};

@@ -3,6 +3,7 @@ package com.afterglow.arcade
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -46,7 +47,7 @@ class MogPreviewActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             fitsSystemWindows = true
         }
-        val close = Button(this).apply { text = "Close isolated preview"; setOnClickListener { finish() } }
+        val close = Button(this).apply { text = "Back to AI Studio"; setOnClickListener { setResult(RESULT_OK); finish() } }
         notice = TextView(this).apply { text = "AI-generated preview · offline · no verified rewards. Do not enter personal information."; setTextColor(Color.WHITE); setPadding(8,8,8,8) }
         root.addView(close); root.addView(notice); setContentView(root)
         val source = intent.getStringExtra(EXTRA_SOURCE)
@@ -97,6 +98,9 @@ class MogPreviewActivity : Activity() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) { notice.text = "Preview document could not load. Return to AI Studio and retry."; view.visibility = View.GONE }
+                }
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) { handler.cancel() }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     discard(view); notice.text = "Game renderer stopped. Close and try a different generated version."
@@ -112,10 +116,11 @@ class MogPreviewActivity : Activity() {
                     override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {}
                 }
             }
-            // Prepend a policy before any generated markup or script; the document gets no HTTP origin.
-            val secured = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + source
+            // Preserve standards mode and encode the complete document before loading an opaque data origin.
+            val cleanSource = source.replaceFirst(Regex("^\\s*<!doctype\\s+html\\s*>", RegexOption.IGNORE_CASE), "")
+            val secured = "<!doctype html><meta charset=\"utf-8\">" + "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + cleanSource
             root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            web.loadDataWithBaseURL(null, secured, "text/html", "UTF-8", null)
+            web.loadData(Base64.encodeToString(secured.toByteArray(Charsets.UTF_8), Base64.NO_WRAP), "text/html", "base64")
         } catch (_: Exception) {
             game?.let { discard(it) }
             notice.text = "Could not start isolated game preview."

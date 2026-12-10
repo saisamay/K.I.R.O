@@ -122,6 +122,7 @@ return async(req,res)=>{
   if(path==='referral-qualify')return res.json(await economy.qualify(uid));
   if(path==='math-start')return res.json(await economy.startMath(uid,b.difficulty));
   if(path==='math-claim')return res.json(await economy.claimMath(uid,b.sessionId,b.answers));
+  if(path==='mog-diagnostics')return res.json(await mog.diagnostics(uid,auth.admin===true));
   if(path==='mog-status')return res.json(await mog.ready(uid,auth.admin===true));
   if(path==='mog-list')return res.json(await mog.list(uid));
   if(path==='mog-version')return res.json(await mog.version(uid,b.projectId,b.version));
