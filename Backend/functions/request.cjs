@@ -22,7 +22,7 @@ const routes=Object.freeze(Object.assign(Object.create(null),{
  'puzzle-claim':{level,session:x=>typeof x==='string'&&/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(x),moves:x=>Array.isArray(x)&&x.length>0&&x.length<=200&&x.every(Number.isSafeInteger)}
 }));
 const optional=new Set(['bio','groupId','level','revision','accept','approve','members','friendNames','compact','limit','cursor','portfolioUrl','reviewNotes','feedback']);
-const adminRoutes=new Set(['admin-list','admin-creator','draft-review','mog-diagnostics','mog-review-list','mog-review-source','mog-review']);
+const adminRoutes=new Set(['admin-list','admin-creator','draft-review','mog-review-list','mog-review-source','mog-review']);
 function requiresAdmin(path){return adminRoutes.has(path);}
 function parsePath(value){return typeof value==='string'&&value.match(/^\/(?:api\/online\/)?([a-z-]{1,44})\/?$/)?.[1]||'';}
 function parseRequest(req,path){
@@ -41,10 +41,10 @@ function parseRequest(req,path){
  return body;
 }
 function readToken(header){return typeof header==='string'&&header.length<=8200?header.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/i)?.[1]:undefined;}
-const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12});
+const quotas=Object.freeze({read:90,summary:20,mutate:50,studio:12,providercheck:2});
 const heavy=new Set(['account-page','my-games','published','search','search-username','follow-status','follow-page','creator-status','profile-overview','profile-follow-page','profile-avatar','catalog-page','catalog-detail','catalog-by-ids','chat-list','meeting-list','mog-submissions','mog-publications','mog-publication-source','mog-review-list','mog-review-source']);
 const summary=new Set(['me','home-data','stories','admin-list']);
-function quotaScope(path){return ['draft-generate','mog-build'].includes(path)?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
+function quotaScope(path){return path==='mog-diagnostics'?'providercheck':['draft-generate','mog-build'].includes(path)?'studio':summary.has(path)?'summary':heavy.has(path)?'read':'mutate';}
 function errorResponse(err){
  if(!(err instanceof RequestError))return {status:500,message:'Server error'};
  return {status:err.status,message:err.message,retryAfter:err.retryAfter};

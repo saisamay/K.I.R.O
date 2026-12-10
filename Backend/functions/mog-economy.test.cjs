@@ -32,7 +32,7 @@ test('private MOG accepts active accounts without admin or creator approval; dis
  const off=createMog(x.db,x.economy,{clock:x.clock,env:{},provider:async()=>{throw Error('must not call')}});
  await assert.rejects(off.build('alice',request('op2'),true),{status:403});
  assert.equal(x.rows.get('users/alice').coins,52);assert.equal(x.rows.get('users/bob').coins,52);assert.equal(calls,2);
- await assert.rejects(m.diagnostics('alice',false),{status:403});
+ await assert.rejects(off.diagnostics('alice',false),{status:403});
 });
 test('MOG charges once, preserves immutable versions, passes prior HTML to refinement and rejects changed revision',async()=>{const x=setup();await x.economy.summary('alice');let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async(p,prompt,current)=>{calls++;if(calls===2)assert.equal(current,HTML);return {html:HTML,model:'test'}}});let r=await m.build('alice',request(),true);assert.equal(r.status,'completed');assert.equal((await m.build('alice',request(),true)).status,'completed');assert.equal(calls,1);assert.equal(x.rows.get('users/alice').coins,52);await m.build('alice',request('op2',{projectId:'op1',expectedVersion:1,mode:'refine'}),true);assert.equal(x.rows.get('users/alice').coins,42);assert.equal((await m.version('alice','op1',1)).html,HTML);assert.equal((await m.version('alice','op1',2)).html,HTML);await assert.rejects(m.version('bob','op1',1),{status:404});await assert.rejects(m.build('alice',request('op3',{projectId:'op1',expectedVersion:1,mode:'refine'}),true),{status:409});});
 test('failed or malformed generation refunds exactly once, budget not refunded; global Janus cap',async()=>{const x=setup();x.add('alice',400);let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>{calls++;return {html:'invalid'}}});const b=request('janus1',{provider:'janus-pro'});assert.equal((await m.build('alice',b,true)).status,'refunded');assert.equal((await m.build('alice',b,true)).status,'refunded');assert.equal(calls,1);assert.equal(x.rows.get('users/alice').coins,400);await assert.rejects(m.build('alice',request('janus2',{provider:'janus-fast'}),true),{status:429});assert.equal(x.rows.get('mogBudgets/janus_10').used,20);});
@@ -114,8 +114,8 @@ test('provider error preserves safe upstream HTTP status without response body',
  await assert.rejects(generate('gemini','Board game',null,env,async()=>({ok:false,status:503,text:async()=>{throw Error('must not read raw error')}})),e=>e.status===502&&e.providerHttpStatus===503&&/HTTP 503/.test(e.message));
 });
 test('transient Gemini failure retries once, consumes two provider units, charges coins once',async()=>{
- const x=setup();await x.economy.summary('alice');let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,sleep:async()=>{},provider:async()=>{calls++;if(calls===1)throw Object.assign(new Error('Provider unavailable (HTTP 503)'),{status:502,providerHttpStatus:503});return {html:HTML,model:'test'}}});
- const out=await m.build('alice',request());assert.equal(out.status,'completed');assert.equal(out.providerAttempts,2);assert.equal(calls,2);assert.equal(x.rows.get('users/alice').coins,52);assert.equal(x.rows.get('mogBudgets/gemini_10').used,2);
+ const x=setup();await x.economy.summary('alice');let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,sleep:async()=>{},provider:async(p,prompt,current,attemptEnv)=>{calls++;assert.equal(attemptEnv.MOG_GEMINI_MODEL,calls===1?env.MOG_GEMINI_MODEL:'gemini-3.5-flash-lite');if(calls===1)throw Object.assign(new Error('Provider unavailable (HTTP 503)'),{status:502,providerHttpStatus:503});return {html:HTML,model:attemptEnv.MOG_GEMINI_MODEL}}});
+ const out=await m.build('alice',request());assert.equal(out.status,'completed');assert.equal(out.providerAttempts,2);assert.equal(out.model,'gemini-3.5-flash-lite');assert.equal((await m.recover('alice')).model,'gemini-3.5-flash-lite');assert.equal(calls,2);assert.equal(x.rows.get('users/alice').coins,52);assert.equal(x.rows.get('mogBudgets/gemini_10').used,2);
  await m.build('alice',request());assert.equal(calls,2);
 });
 test('retry respects provider budget and never silently uses Janus; final failure refunds',async()=>{
@@ -124,3 +124,5 @@ test('retry respects provider budget and never silently uses Janus; final failur
   const out=await m.build('alice',request('op1',{provider:name}));assert.equal(out.status,'refunded');assert.equal(out.providerHttpStatus,status);assert.equal(calls,expected);assert.equal(x.rows.get('users/alice').coins,200);assert.equal((await m.recover('alice')).providerHttpStatus,status);
  }
 });
+
+test('Gemini fallback model is bounded, optional and validated',()=>{const {fallbackGeminiModel}=require('./mog-provider.cjs');assert.equal(fallbackGeminiModel(env),'gemini-3.5-flash-lite');assert.equal(fallbackGeminiModel({...env,MOG_GEMINI_FALLBACK_MODEL:''}),null);assert.equal(fallbackGeminiModel({...env,MOG_GEMINI_FALLBACK_MODEL:env.MOG_GEMINI_MODEL}),null);assert.equal(fallbackGeminiModel({...env,MOG_GEMINI_FALLBACK_MODEL:'../bad'}),null);});

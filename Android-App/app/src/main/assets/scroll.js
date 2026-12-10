@@ -505,7 +505,7 @@ function showAiStudio(root){
   const playSource=html=>{if(!nativeMogPreview){message('Open Kiro in the updated Android app to use the isolated player.',true);return}window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}))};
   const receipt=el('section','','ke-receipt');receipt.setAttribute('role','status');receipt.setAttribute('aria-live','polite');
   const last=recovery.operation;
-  if(last){const label=last.status==='completed'?'Game version saved':last.status==='refunded'?'Coins refunded':'Generation pending';receipt.append(el('strong',label),el('p',last.status==='completed'?last.cost+' coins spent · version '+last.version:last.status==='refunded'?last.cost+' coins returned · '+(last.failure||'Generation failed')+' · '+(last.provider||'AI')+(last.providerAttempts>1?' · '+last.providerAttempts+' provider attempts':''):last.cost+' coins reserved · check status before retrying.'));if(last.status==='pending')receipt.append(b('Refresh generation status',()=>draw()));if(last.status==='completed'&&!picked)receipt.append(b('Open generated game',()=>{aiStudioSelection=last.projectId;return draw()}));}
+  if(last){const label=last.status==='completed'?'Game version saved':last.status==='refunded'?'Coins refunded':'Generation pending';receipt.append(el('strong',label),el('p',last.status==='completed'?last.cost+' coins spent · version '+last.version+(last.model?' · '+last.model:''):last.status==='refunded'?last.cost+' coins returned · '+(last.failure||'Generation failed')+' · '+(last.provider||'AI')+(last.providerAttempts>1?' · '+last.providerAttempts+' provider attempts':''):last.cost+' coins reserved · check status before retrying.'));if(last.status==='pending')receipt.append(b('Refresh generation status',()=>draw()));if(last.status==='completed'&&!picked)receipt.append(b('Open generated game',()=>{aiStudioSelection=last.projectId;return draw()}));}
   const balance=el('div','','ke-balance');balance.append(el('small','KIRO WALLET'),el('h2',String(wallet.coins)+' coins'),b('Earn coins',()=>{go('profile');profileTab('wallet')}));
   const projects=control('select','AI project');const fresh=el('option','New game');fresh.value='';projects.append(fresh);
   for(const x of list.projects){const o=el('option',x.title+' · v'+x.version);o.value=x.id;projects.append(o)}
@@ -554,15 +554,15 @@ function showAiStudio(root){
   if(model.admin&&info.publicationEnabled)core.push(adminSection);
   host.replaceChildren(...core);
   if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Private game creation is available to signed-in users. Generation spends coins; preview is free in the Android isolated player. '+(info.publicationEnabled?'Admin-reviewed AI publication is enabled in this environment.':'Public publishing is disabled.'):'AI generation is temporarily unavailable. You can still open saved versions.','fine'));
-  if(model.admin&&info.sourcePilotEnabled){
+  if(info.sourcePilotEnabled){
    const diagnostic=el('section','','ke-diagnostic'),resultBox=el('div','Not checked yet. No coins are charged.','fine');resultBox.setAttribute('role','status');resultBox.setAttribute('aria-live','polite');
    const check=b('Check AI connections · free',async()=>{
     check.disabled=true;check.textContent='Checking Gemini and Janus…';resultBox.replaceChildren(el('p','Connecting to both providers. No coins charged.'));
     try{const r=await api('mog-diagnostics',{});if(!valid())return;
      const describe=(name,x)=>{const line=el('p',name+': '+(x?.status==='ok'?'Connected':x?.detail||x?.status||'Unknown response'));line.className=x?.status==='ok'?'ke-connected':'error';return line};
      resultBox.replaceChildren(describe('Gemini',r.gemini),describe('Janus',r.janus));
-     if(r.gemini?.status==='ok')resultBox.append(el('p','Gemini generation support: '+(r.gemini.supportsGeneration?'confirmed':'not confirmed')));
-     if(r.janus?.status==='ok')resultBox.append(el('p','Janus provider credits: '+(r.janus.credits??'not reported')));
+     if(r.gemini?.status==='ok')resultBox.append(el('p','Gemini model metadata: '+(r.gemini.supportsGeneration?'generation supported (live build not tested)':'generation support not confirmed')));
+     if(model.admin&&r.janus?.status==='ok')resultBox.append(el('p','Janus provider credits: '+(r.janus.credits??'not reported')));
     }catch(e){if(valid())resultBox.replaceChildren(el('p','Connection check failed: '+e.message,'error'))}
     finally{if(valid()){check.disabled=false;check.textContent='Check AI connections · free'}}
    });diagnostic.append(check,resultBox);host.append(diagnostic);

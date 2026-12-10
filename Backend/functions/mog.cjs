@@ -1,7 +1,7 @@
 'use strict';
 const {deny}=require('./request.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
-const {PRICES,configured,cap,generate,validateSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
+const {PRICES,configured,cap,fallbackGeminiModel,generate,validateSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),wallClock=Date.now}={}){
  const {user,state,credit,row}=economy;
  const app=uid=>db.collection('creatorApplications').doc(uid);
@@ -16,7 +16,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  const canonicalVersion=(id,n)=>game(id).collection('versions').doc(String(n));
  const text=(value,n)=>typeof value==='string'?value.trim().slice(0,n):'';
  const publicationEnabled=()=>env.MOG_PUBLICATION_ENABLED==='1';
- const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,provider:o.provider,expiresAt:o.expiresAt,providerAttempts:o.providerAttempts||1,...(o.providerHttpStatus?{providerHttpStatus:o.providerHttpStatus}:{}),...(o.failure?{failure:o.failure}:{})});
+ const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,provider:o.provider,expiresAt:o.expiresAt,providerAttempts:o.providerAttempts||1,...(o.actualModel?{model:o.actualModel}:{}),...(o.providerHttpStatus?{providerHttpStatus:o.providerHttpStatus}:{}),...(o.failure?{failure:o.failure}:{})});
  const publicSubmission=s=>({id:s.id,projectId:s.projectId,version:s.version,title:s.title,status:s.status,submittedAt:s.submittedAt,reviewedAt:s.reviewedAt??null,feedback:s.feedback??null,publishedId:s.publishedId??null});
  const publicPublication=p=>({id:p.id,title:p.title,creatorName:p.creatorName,ownerUid:p.ownerUid,version:p.version,publishedAt:p.publishedAt});
  const byNewest=(a,b)=>(b.submittedAt||b.publishedAt||0)-(a.submittedAt||a.publishedAt||0);
@@ -37,8 +37,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
     t.create(p.collection('versions').doc(String(o.version)),{html:output.html,prompt:o.prompt,provider:o.provider,model:output.model,createdAt:time,validation:'quarantined'});
     t.set(p,{title:prior?.title||o.prompt.slice(0,80),version:o.version,updatedAt:time,createdAt:prior?.createdAt||time,status:'draft'},{merge:true});
    }else credit(t,uid,u,'mog-refund-'+hash(operationId),o.cost,'AI generation refund','mog_refund',operationId,time);
-   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time,...(!success?{failure,...(providerHttpStatus?{providerHttpStatus}:{})}:{})},{merge:true});
-   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status,...(!success?{failure,providerHttpStatus}:{})});
+   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time,...(success?{actualModel:output.model}:{}),...(!success?{failure,...(providerHttpStatus?{providerHttpStatus}:{})}:{})},{merge:true});
+   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status,...(success?{actualModel:output.model}:{}),...(!success?{failure,providerHttpStatus}:{})});
   });
  }
  async function recover(uid){const s=(await state(uid).get()).data();const operationId=s?.pendingMog||s?.lastMog;if(!operationId)return null;const o=(await op(uid,operationId).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,operationId,null);return o?publicOp(o):null}
@@ -69,7 +69,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
   // consumes a separate global budget unit; the user's original coin reservation is unchanged.
   const started=wallClock();
   let output;
-  const attempt=async()=>{const r=await provider(b.provider,b.prompt,reservation.current,env);return {html:validateSource(r.html),model:String(r.model||b.provider).slice(0,100)}};
+  const attempt=async(attemptEnv=env)=>{const r=await provider(b.provider,b.prompt,reservation.current,attemptEnv);return {html:validateSource(r.html),model:String(r.model||b.provider).slice(0,100)}};
   const fail=e=>{const status=Number.isInteger(e?.providerHttpStatus)&&e.providerHttpStatus>=400&&e.providerHttpStatus<=599?e.providerHttpStatus:null;console.warn('Kiro MOG provider failure',{provider:b.provider,httpStatus:status});return settle(uid,b.operationId,null,e?.status===502?String(e.message).slice(0,160):'Generation failed',status)};
   try{output=await attempt()}catch(e){
    if(b.provider!=='gemini'||![500,502,503,504].includes(e?.providerHttpStatus)||wallClock()-started>7000)return fail(e);
@@ -82,7 +82,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    if(!retry)return fail(e);
    if(wallClock()-started>10000)return fail(e);
    await sleep(1000+Math.floor(Math.random()*500));
-   try{output=await attempt()}catch(second){return fail(second)}
+   const alternative=fallbackGeminiModel(env);
+   try{output=await attempt(alternative?{...env,MOG_GEMINI_MODEL:alternative}:env)}catch(second){return fail(second)}
   }
   return settle(uid,b.operationId,output);
  }
@@ -148,7 +149,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  async function currentPublication(p){if(!p||p.status!=='published'||p.gameId!==gameId(p.ownerUid,p.projectId))return false;const [g,v,u]=await Promise.all([game(p.gameId).get(),canonicalVersion(p.gameId,p.version).get(),user(p.ownerUid).get()]);const row=g.data(),version=v.data();return active(u.data())&&row?.status==='approved'&&row.ownerUid===p.ownerUid&&row.activeVersionId===String(p.version)&&version?.config?.publicationId===p.id&&version.config.sourceHash===p.sourceHash;}
  async function publications(){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const docs=(await db.collection('mogPublications').where('status','==','published').limit(50).get()).docs;const activeRows=await Promise.all(docs.map(async d=>{const p=d.data();return await currentPublication(p)?publicPublication(p):null}));return {games:activeRows.filter(Boolean).sort(byNewest)}}
  async function publicationSource(id){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const p=(await publication(id).get()).data();if(!await currentPublication(p))deny('Published game unavailable',404);if(hash(p.sourceHtml)!==p.sourceHash)deny('Published source changed',409);return {...publicPublication(p),sourceHtml:validatePublicationSource(p.sourceHtml)}}
- async function diagnostics(uid,admin){if(admin!==true||!generationEnabled())deny('Admin diagnostics only',403);return probeProviders(env)}
+ async function diagnostics(uid,admin){if(!generationEnabled()||!active((await user(uid).get()).data()))deny('Active account required',403);const r=await probeProviders(env);if(admin===true)return r;const {credits,...janus}=r.janus;return {gemini:r.gemini,janus};}
  return {ready,list,version,build,recover,submit,submissions,reviewList,reviewSource,review,publications,publicationSource,diagnostics};
 }
 module.exports={createMog};

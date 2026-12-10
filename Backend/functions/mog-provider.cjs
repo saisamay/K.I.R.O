@@ -6,6 +6,7 @@ function configured(env=process.env){
  const janus=Boolean(env.MOG_JANUS_API_KEY);
  return {gemini,'janus-fast':janus&&cap('janus-fast',env)>=5,'janus-pro':janus&&cap('janus-pro',env)>=20};
 }
+function fallbackGeminiModel(env){const model=env.MOG_GEMINI_FALLBACK_MODEL??'gemini-3.5-flash-lite';return /^[a-zA-Z0-9.-]{1,80}$/.test(model)&&model!==env.MOG_GEMINI_MODEL?model:null;}
 function cap(provider,env){const v=Number(provider==='gemini'?env.MOG_GEMINI_DAILY_CALLS:env.MOG_JANUS_DAILY_CREDITS);return Number.isSafeInteger(v)&&v>0?Math.min(v,1000):0}
 function validateSource(value){
  if(typeof value!=='string'||Buffer.byteLength(value)>120000||!/^\s*(?:<!doctype html>\s*)?<html(?:\s[^>]*)?>/i.test(value)||!/<\/html>\s*$/i.test(value)||!/<script(?:\s|>)/i.test(value))deny('Provider did not return a supported HTML game',502);
@@ -63,4 +64,4 @@ async function probeProviders(env=process.env,fetcher=fetch){
  const [g,j]=await Promise.all([probe('gemini',gemini,{'x-goog-api-key':env.MOG_GEMINI_API_KEY||''}),probe('janus',env.MOG_JANUS_API_KEY?'https://janusengine.com/api/v1/me':null,{Authorization:'Bearer '+(env.MOG_JANUS_API_KEY||'')})]);
  return {gemini:g,janus:j};
 }
-module.exports={PRICES,configured,cap,validateSource,validatePublicationSource,generate,probeProviders};
+module.exports={PRICES,configured,cap,fallbackGeminiModel,validateSource,validatePublicationSource,generate,probeProviders};
