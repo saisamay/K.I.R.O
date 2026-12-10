@@ -20,7 +20,7 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
  const call=(a,b,id)=>conv(a,b).collection('calls').doc(id),part=(c,uid)=>c.collection('participants').doc(uid);
  const row=async(t,r)=>(await t.get(r)).data(),get=async r=>(await r.get()).data();
  const relationship=(u,v,e,a,b)=>active(u,a)&&active(v,b)&&e?.status==='accepted'&&Array.isArray(e.members)&&e.members.length===2&&e.members.includes(a)&&e.members.includes(b);
- const expose=(s,uid)=>({id:s.id,peerUid:s.initiatedByUid===uid?s.recipientUid:s.initiatedByUid,peerName:s.initiatedByUid===uid?s.recipientName:s.initiatorName,type:s.type,status:s.status,incoming:s.recipientUid===uid,expiresAt:s.expiresAt,startedAt:s.startedAt??null,endedAt:s.endedAt??null});
+ const expose=(s,uid)=>({id:s.id,peerUid:s.initiatedByUid===uid?s.recipientUid:s.initiatedByUid,peerName:s.initiatedByUid===uid?s.recipientName:s.initiatorName,type:s.type,status:s.status,incoming:s.recipientUid===uid,expiresAt:s.expiresAt,createdAt:s.createdAt,startedAt:s.startedAt??null,endedAt:s.endedAt??null});
  const requireConfig=()=>{const c=config(env);if(!c)deny('Calling is not configured',503);return c};
  async function closeRoom(room){
   const c=config(env);if(!c)return false;
@@ -84,6 +84,19 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
   const ttl=Math.max(1,Math.min(60,Math.floor((s.expiresAt-time)/1000)));
   return {url:c.url,token:sign(c,uid,{roomJoin:true,room:s.rtcRoomId,canPublish:true,canSubscribe:true,canPublishData:false,canPublishSources:s.type==='video'?['microphone','camera']:['microphone']},time,ttl)};
  }
- return {start,current,answer:(uid,b)=>transition(uid,b,b.accept?'accept':'decline'),end:(uid,b)=>transition(uid,b,'end'),token};
+ async function history(uid,peer){
+  if(!valid(peer)||peer===uid)deny('Choose a friend');
+  const c=conv(uid,peer);
+  const [u,v,e,cv,m,o]=await db.getAll(root('users',uid),root('users',peer),root('friendships',pairKey(uid,peer)),c,member(c,uid),member(c,peer));
+  if(!relationship(u.data(),v.data(),e.data(),uid,peer))deny('Only accepted active friends can view call history',403);
+  if(!cv.exists)return {calls:[]};
+  if(cv.data()?.type!=='direct'||m.data()?.uid!==uid||o.data()?.uid!==peer)deny('Conversation unavailable',409);
+  const {docs}=await c.collection('calls').orderBy('createdAt','desc').limit(30).get();
+  const time=clock();
+  return {calls:docs.map(doc=>doc.data()).filter(s=>
+   (s.initiatedByUid===uid&&s.recipientUid===peer)||(s.initiatedByUid===peer&&s.recipientUid===uid)
+  ).map(s=>expose(s.status==='ringing'&&s.expiresAt<=time?{...s,status:'missed'}:s,uid))};
+ }
+ return {start,current,history,answer:(uid,b)=>transition(uid,b,b.accept?'accept':'decline'),end:(uid,b)=>transition(uid,b,'end'),token};
 }
 module.exports={createCalls,config,sign};

@@ -24,7 +24,7 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
   relationship(e.data(),uid,peer);
   const c=conversation(uid,peer),[cv,m,o]=await db.getAll(c,member(c,uid),member(c,peer));
   if(cv.exists&&(cv.data()?.type!=='direct'||m.data()?.uid!==uid||o.data()?.uid!==peer))deny('Conversation unavailable',409);
-  return c;
+  return {c,peerReadId:o.data()?.lastReadMessageId??null};
  }
  const expose=(id,m)=>({id,senderUid:m.senderUid,type:m.type,bodyText:m.bodyText??null,gameId:m.gameId??null,createdAt:m.createdAt});
  async function inbox(uid,after){
@@ -33,10 +33,12 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
   const docs=(await q.limit(21).get()).docs,selected=docs.slice(0,20);
   const candidates=selected.map(d=>({id:d.id,...d.data()})).filter(e=>Array.isArray(e.members)&&e.members.length===2&&e.members.includes(uid)&&['accepted','pending'].includes(e.status)).map(e=>({...e,peer:e.members.find(x=>x!==uid)})).filter(e=>valid(e.peer)&&e.id===pairKey(uid,e.peer));
   const users=candidates.length?await db.getAll(...candidates.map(e=>root('users',e.peer))):[];
-  const rows=[];
+  const rows=[],withAvatar=[];
   for(let i=0;i<candidates.length;i++){
    const e=candidates[i],u=users[i].data();if(!active(u,e.peer))continue;
-   rows.push({id:e.id,peer:person(u),status:e.status,received:e.to===uid,lastMessageAt:null,preview:null,unread:false});
+   const item={id:e.id,peer:person(u),status:e.status,received:e.to===uid,lastMessageAt:null,preview:null,unread:false};
+   rows.push(item);
+   if(u.avatarUrl)withAvatar.push(item);
   }
   const accepted=rows.filter(r=>r.status==='accepted');
   if(accepted.length){
@@ -44,15 +46,22 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
    const snaps=await db.getAll(...refs);
    for(let i=0;i<accepted.length;i++){const c=snaps[i*2].data(),m=snaps[i*2+1].data(),r=accepted[i];if(c?.type!=='direct')continue;r.lastMessageAt=c.lastMessageAt??null;r.preview=c.lastMessagePreview??null;r.unread=Boolean(c.lastMessageId&&c.lastSenderUid!==uid&&m?.lastReadMessageId!==c.lastMessageId);}
   }
+  if(withAvatar.length){
+   const photos=await db.getAll(...withAvatar.map(r=>root('users',r.peer.uid).collection('media').doc('avatar')));
+   for(let i=0;i<photos.length;i++){
+    const jpeg=photos[i].data()?.jpeg;
+    if(typeof jpeg==='string'&&jpeg.length<=12000)withAvatar[i].peer.avatar=jpeg;
+   }
+  }
   return {items:rows.sort((a,b)=>(b.lastMessageAt||0)-(a.lastMessageAt||0)),nextCursor:docs.length>20?selected.at(-1).id:null};
  }
  async function list(uid,b){
-  const c=await allowed(uid,b.userId);
+  const {c,peerReadId}=await allowed(uid,b.userId);
   let q=c.collection('messages').orderBy('createdAt',b.direction==='after'?'asc':'desc').orderBy(idField,b.direction==='after'?'asc':'desc');
   if(b.cursor)q=q.startAfter(...cursor(b.cursor));
   const docs=(await q.limit(26).get()).docs,selected=docs.slice(0,25);
   const messages=selected.map(x=>expose(x.id,x.data()));if(b.direction!=='after')messages.reverse();
-  return {messages,more:docs.length>25,oldest:messages.length?token(messages[0]):null,newest:messages.length?token(messages.at(-1)):null};
+  return {messages,peerReadId,more:docs.length>25,oldest:messages.length?token(messages[0]):null,newest:messages.length?token(messages.at(-1)):null};
  }
  async function send(uid,b){
   const peer=b.userId;if(!valid(peer)||peer===uid)deny('Choose a friend');

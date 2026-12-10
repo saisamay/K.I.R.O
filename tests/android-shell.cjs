@@ -18,17 +18,20 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await page.getByLabel('Email',{exact:true}).fill('native@example.test');
   await page.getByLabel('Password',{exact:true}).fill('PreviewOnly123!');
   await click('Sign up');
+  await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});
+  await click('Game Scroll');
   await page.locator('.reel').first().waitFor({state:'visible'});
   assert.equal(await page.locator('.reel').count(),15);
   const screen=page.locator('#screen');
   assert.ok((await screen.boundingBox()).height>650);
-  assert.equal(await page.locator('#tabs').isVisible(),false);
+  assert.equal(await page.locator('#tabs').isVisible(),true);
+  assert.equal(await page.locator('#tabs button').count(),5);
   for(const [route,locator] of [
-    ['discover',page.getByLabel('Search games')],['saved',page.getByRole('heading',{name:'My Games'})],
-    ['profile',page.getByRole('heading',{name:'Native Pilot'})],['home',page.getByRole('button',{name:'Play game',exact:true}).first()]
+    ['discover',page.getByLabel('Search games or players')],['saved',page.getByRole('heading',{name:'Saved games'})],
+    ['profile',page.getByRole('heading',{name:'Native Pilot',exact:true})],['scroll',page.getByRole('button',{name:'Play game',exact:true}).first()]
   ]){
    await page.evaluate(name=>window.KiroNavigate(name),route);await locator.waitFor({state:'visible'});
-   assert.equal(await page.evaluate(()=>nativeEvents.filter(x=>x.type==='shell:route').at(-1).route),route);
+   assert.equal(await page.evaluate(()=>nativeEvents.some(x=>x.type==='shell:route')),false);
    const area=await screen.boundingBox(), content=await locator.boundingBox();
    assert.ok(content.height>0&&content.y>=area.y&&content.y<area.y+area.height);
   }
@@ -38,22 +41,20 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await page.evaluate(()=>window.KiroNavigate('discover'));
   await page.evaluate(()=>window.KiroNavigate('profile'));
   assert.equal(await page.evaluate(()=>window.KiroBack()),true);
-  await page.getByLabel('Search games').waitFor();
+  await page.getByLabel('Search games or players').waitFor();
   assert.equal(await page.evaluate(()=>window.KiroBack()),true);
   await feed.waitFor();
   assert.equal(await feed.evaluate(x=>x.scrollTop),mark);
-  const afterNav=await page.evaluate(()=>nativeEvents.filter(x=>x.type==='shell:route').at(-1).route);
-  assert.equal(afterNav,'home');
   await page.setViewportSize({width:393,height:406});
   assert.ok((await screen.boundingBox()).height>300);
   await page.evaluate(()=>{
    const keys=Object.keys(localStorage);
    localStorage.setItem(keys.find(k=>k.startsWith('afterglow:profile:')),'{invalid');
   });
-  await page.reload();await page.locator('.reel').first().waitFor({state:'visible'});
-  await page.evaluate(()=>window.KiroNavigate('profile'));await click('Log out');
+  await page.reload();await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});
+  await page.evaluate(()=>window.KiroNavigate('profile'));await click('Settings');await page.getByRole('button',{name:/^Sign out/}).click();
   assert.ok(await page.getByRole('heading',{name:'Log in'}).isVisible());
   assert.deepEqual(errors,[]);
-  console.log('PASS: simulated Compose bridge displays every page, shrinks safely, restores recent screens and feed scroll, and recovers a corrupt local profile.');
+  console.log('PASS: simulated Compose bridge preserves a single navigation bar, shrinks safely, restores recent screens and feed scroll, and recovers a corrupt local profile.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

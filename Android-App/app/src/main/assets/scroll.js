@@ -40,39 +40,45 @@ const message=(text,err=false)=>{const n=userDialog.open?$('#game-action-notice'
 const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
 function wrap(...items){const n=el('div','','wrap');n.append(...items);screen.replaceChildren(n);return n}
 function control(kind,label){const x=el(kind);x.setAttribute('aria-label',label);return x}
-const routes=new Set(['home','discover','saved','profile','mog','inbox']);
+const routes=new Set(['home','scroll','discover','saved','profile','mog','inbox']);
 const pageStack=[];
 const pagePositions=new Map();
 let nativeNavigation=false,nativeGameShare=false;
+window.KiroUsesWebNavigation=true;
 window.KiroEnableNativeGameShare=()=>{nativeGameShare=typeof window.gameHost?.postMessage==='function'};
 const gameActionLocks=new Map();
+let nativePhoto=false,photoResult=null;
+window.KiroEnableNativePhoto=()=>{nativePhoto=true;};
+window.KiroAvatarPhotoResult=(jpeg,error)=>{
+ const callback=photoResult;photoResult=null;callback?.(jpeg,error);
+};
 let profilePanel='published',profilePeer=null,profileState=null,profileStateAt=0,profileTicket=0;
 function capturePage(){
- const scroll=route==='home'?($('.game-feed')?.scrollTop??feedPos):screen.scrollTop;
+ const scroll=route==='scroll'?($('.game-feed')?.scrollTop??feedPos):screen.scrollTop;
  return {route,scroll};
 }
 function showPage(next,position=0){
  route=next;
- if(next==='home')feedPos=position;
- if(next==='profile'){profileStateAt=0;if(profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}}
+ if(next==='scroll')feedPos=position;
+ if(next==='profile'){if(profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}}
  screen.scrollTop=0;
  render();
- if(next!=='home')screen.scrollTop=position;
+ if(next!=='scroll')screen.scrollTop=position;
 }
 function notifyNative(){
  if(nativeNavigation){try{window.gameHost.postMessage(JSON.stringify({type:'shell:route',route:user&&!userDialog.open?route:''}));}catch{nativeNavigation=false;document.documentElement.classList.remove('kiro-native')}}
 }
 window.KiroEnableNativeNavigation=()=>{
  if(typeof window.gameHost?.postMessage!=='function')return;
- nativeNavigation=true;document.documentElement.classList.add('kiro-native');notifyNative();
+ nativeNavigation=!window.KiroUsesWebNavigation;notifyNative();
 };
 window.KiroNavigate=next=>{
- if(['home','discover','saved','profile','inbox'].includes(next)&&!userDialog.open)go(next);
+ if(routes.has(next)&&!userDialog.open)go(next);
 };
 window.KiroBack=()=>{
  if(socialSheet){closeSocialSheet();return true;}
  if(route==='inbox'&&dmPeer&&!userDialog.open){dmPeer=null;showDirectInbox();return true;}
- if(userDialog.open)return closeGame();
+ if(userDialog.open){const chat=document.getElementById('kiro-game-chat');if(chat){chat.remove();return true;}return closeGame();}
  if(!user){
   if(authMode==='signup'){authMode='login';authForm();return true}
   return false;
@@ -151,6 +157,7 @@ function enrollGate(next){
  g.action('Set up authenticator',async()=>{let data;try{data=await auth.beginTotp(password.value)}finally{password.value=''}
   if(authPane!==g.pane)return;
   const setup=gate('Connect authenticator','In Microsoft Authenticator, tap + → Other account, then scan this QR code. Use the new Kiro entry, not an existing Microsoft account.');
+  await loadScript('qrcode.js');
   const qr=window.qrcode(0,'M');qr.addData(data.uri,'Byte');qr.make();
   const image=el('img');image.alt='Scan this private Kiro authenticator setup code';image.className='totp-qr';image.src=qr.createDataURL(5,20);setup.pane.append(image);
   const manual=el('details');manual.append(el('summary','Setting up on the same phone? Enter key manually'));const secret=el('code',data.key);secret.style.overflowWrap='anywhere';manual.append(secret);setup.pane.append(manual);
@@ -193,13 +200,26 @@ async function access(next){
  visibility();go('home');if(auth.hosted)startCallPolling(epoch);measure('verifiedToHomeMs',started);
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
-async function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){clearCallState();closeSocialSheet();dmPeer=null; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
+async function openSharedGame(){const params=new URLSearchParams(location.hash.slice(1)),id=params.get('play'),username=params.get('player');
+ if(!id&&auth.hosted&&/^[a-z0-9_]{3,24}$/.test(username||'')){
+  const epoch=accessEpoch;
+  try{
+   const r=await api('search-username',{username});
+   if(epoch!==accessEpoch||!user||route!=='home')return;
+   history.replaceState(null,'',location.pathname+location.search);
+   if(r.profile){go('profile');profilePeer=r.profile.uid===user.uid?null:r.profile.uid;showProfile();}
+   else status('This player profile is unavailable.');
+  }catch(e){if(epoch===accessEpoch)status(e.message);}
+  return;
+ }
+ if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
+function gateReset(){clearCallState();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
-function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
+function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
 function applyHome(current,result,catalog){
  Object.assign(current,{uid:result.uid,profile:result.profile,admin:result.admin,creator:result.creator,homeReady:true});
+ if(result.avatar)profileState={avatar:result.avatar};
  current.saved=result.saved.items;current.cursors.saved=result.saved.nextCursor;
  d.saved=[...current.saved];write();
  current.catalogCursor=catalog.nextCursor;games=mergeGames(legacyCommunity(result.published),catalogGames(catalog.games));
@@ -211,7 +231,9 @@ async function loadHome(){
  const task=(async()=>{try{
   const [result,catalog]=await Promise.all([api('home-data',{}),catalogPage()]);if(model!==current||epoch!==accessEpoch||result.uid!==user?.uid)return;
   applyHome(current,result,catalog);measure('homeSyncMs',started);status();redrawAfterSync();if(route==='home'&&!userDialog.open)openSharedGame();
-  api('wallet-summary',{}).then(w=>{if(model===current&&epoch===accessEpoch){current.profile.coins=w.coins;if(route==='profile'&&!userDialog.open)showProfile()}}).catch(()=>{});
+  // Keep the existing daily reward transaction off the first render's critical path.
+  api('wallet-summary',{}).then(wallet=>{if(model===current&&epoch===accessEpoch)current.profile.coins=wallet.coins;}).catch(()=>{});
+
  }catch(error){if(model===current&&epoch===accessEpoch){current.failed.home=true;status('Game sync failed. Open My Games or Profile to retry.');redrawAfterSync()}throw error}
  finally{current.loading.home=false;if(homePromise===task)homePromise=null}})();
  homePromise=task;return task;
@@ -219,7 +241,7 @@ async function loadHome(){
 function loadMine(){
  const current=model;if(!current?.homeReady||current.mineReady||current.loading.mine||current.failed.mine)return;
  current.loading.mine=true;const epoch=accessEpoch;
- Promise.all([api('my-games'),catalogPage(user.uid)]).then(([result,catalog])=>{if(model===current&&epoch===accessEpoch){current.mine=mergeGames(legacyCommunity(result.games),catalogGames(catalog.games));current.mineCursor=catalog.nextCursor;current.mineReady=true}},()=>{if(model===current&&epoch===accessEpoch)current.failed.mine=true}).finally(()=>{current.loading.mine=false;if(model===current&&route==='profile'&&!authPane)redrawAfterSync()});
+ Promise.all([api('my-games'),catalogPage(user.uid)]).then(([result,catalog])=>{if(model===current&&epoch===accessEpoch){current.mine=mergeGames(legacyCommunity(result.games),catalogGames(catalog.games));current.mineCursor=catalog.nextCursor;current.mineReady=true}},()=>{if(model===current&&epoch===accessEpoch)current.failed.mine=true}).finally(()=>{current.loading.mine=false;if(model===current&&route==='profile'&&!authPane&&profilePanel==='published')redrawAfterSync()});
 }
 function loadingScreen(label,failed,retry){
  const panel=wrap(el('h1',label),el('p',failed?'Could not load your account data. Try again.':'Loading your online data…','fine'));
@@ -268,17 +290,45 @@ function go(next){
  if(pageStack.length>28)pageStack.shift();
  showPage(next,pagePositions.get(next)||0);
 }
-document.querySelectorAll('[data-route]').forEach(x=>x.onclick=()=>go(x.dataset.route));
+document.querySelectorAll('[data-route]').forEach(x=>{
+ const label=x.textContent;x.replaceChildren(icon(x.dataset.icon),el('span',label));
+ x.onclick=()=>go(x.dataset.route);
+});
+$('#inbox').append(icon('chat'));
+function icon(name){return window.KiroUI.icon(name)}
+function iconButton(name,label,action){
+ const button=b('',action,'kiro-icon-button');button.setAttribute('aria-label',label);button.title=label;button.append(icon(name));return button;
+}
+function pageHeading(title,back,...actions){
+ const row=el('header','','kiro-page-heading');
+ row.append(back?iconButton('back','Back',back):el('span','','kiro-heading-spacer'),el('h1',title),...actions);
+ return row;
+}
+function updateChrome(){
+ const tabs=$('#tabs');
+ const full=route==='inbox'&&dmPeer||route==='profile'&&['edit','settings','wallet','followers','following'].includes(profilePanel)||['mog','saved'].includes(route);
+ refreshUnread();
+ tabs.hidden=Boolean(full);
+ $('#shell').classList.toggle('kiro-full',Boolean(full));
+ $('#shell .top').hidden=route!=='home';
+ tabs.querySelectorAll('[data-route]').forEach(x=>{if(x.dataset.route===route)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
+ const profile=tabs.querySelector('[data-route="profile"]');
+ const name=model?.profile?.name||user?.name||'Player';
+ const avatar=avatarNode(name,profileState?.avatar);avatar.setAttribute('aria-hidden','true');profile.firstChild.replaceWith(avatar);
+}
+
 $('#inbox').onclick=()=>go('inbox');
 function render(){
  notifyNative();
- document.querySelectorAll('[data-route]').forEach(x=>x.dataset.route===route?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));
- $('#screen-name').textContent=({home:'Game Scroll',discover:'Discover',saved:'My Games',mog:'Make Your Own Game',profile:'Profile',inbox:'Messages'})[route]||'';
+ updateChrome();
+ $('#screen-name').textContent='';
+
  const view=++liveView;
  try{
- if(auth.hosted&&['home','saved','profile','mog','discover'].includes(route)&&!model?.homeReady){loadingScreen('Loading Kiro',model?.failed.home,()=>loadHome());return}
- if(auth.hosted&&route==='profile'&&!model.mineReady){loadMine();loadingScreen('Your profile',model.failed.mine,()=>{delete model.failed.mine;render()});return}
- if(route==='home')showFeed();
+ if(auth.hosted&&['home','scroll','saved','profile','mog','discover'].includes(route)&&!model?.homeReady){loadingScreen('Loading Kiro',model?.failed.home,()=>loadHome());return}
+ if(auth.hosted&&route==='profile'&&!model.mineReady)loadMine();
+ if(route==='home')showHome();
+ else if(route==='scroll')showFeed();
  else if(route==='saved')showSaved();
  else if(route==='discover')showDiscover();
  else if(route==='profile')showProfile();
@@ -298,16 +348,44 @@ async function resolveSaved(){const current=model,epoch=accessEpoch,ids=d.saved.
 
 async function toggleSaved(id){if(auth.hosted&&!model?.homeReady)throw Error('Saved games are still syncing.');if(gameActionLocks.has(id))return;const current=d,epoch=accessEpoch,saved=!d.saved.includes(id),lock={};gameActionLocks.set(id,lock);syncGameActions(id);try{if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);if(model)model.saved=[...d.saved];write()}finally{if(gameActionLocks.get(id)===lock){gameActionLocks.delete(id);syncGameActions(id)}}}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
-function tile(game){const t=b('',()=>launch(game),'tile');t.setAttribute('aria-label',game.title);t.style.setProperty('--tone',game.color);t.append(el('span',game.icon),document.createTextNode(game.title));return t}
-function grid(list,actions=false){const g=el('div','',actions?'grid kc-discover-grid':'grid');g.append(...list.map(game=>{if(!actions)return tile(game);const card=el('article','','kc-discover-card');card.append(tile(game),gameActions(game,'kc-card-actions'));return card}));return g}
-function syncGameActions(id){if(!d)return;for(const button of document.querySelectorAll('[data-action-game]')){if(button.dataset.actionGame!==id)continue;const key=button.dataset.actionKey;if(key==='share')continue;const active=d[key].includes(id);button.setAttribute('aria-pressed',String(active));button.disabled=key==='saved'&&(gameActionLocks.has(id)||(auth.hosted&&!model?.homeReady));const icon=button.querySelector('strong');if(icon)icon.textContent=key==='liked'?(active?'♥':'♡'):(active?'▣':'▱');}}
-function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,icon] of [['liked','Like','♡'],['saved','Save','▱'],['share','Share','↗']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(el('strong',key==='liked'&&d.liked.includes(g.id)?'♥':key==='saved'&&d.saved.includes(g.id)?'▣':icon),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
+function gameArt(game,{lazy=true}={}){
+ if(game.engine!=='v2'||!built.some(item=>item.id===game.id))return icon('game');
+ const image=el('img');image.src='covers/'+game.id+'.webp';image.alt='';image.decoding='async';
+ if(lazy)image.loading='lazy';
+ return image;
+}
+function tile(game){
+ const t=b('',()=>launch(game),'tile');t.setAttribute('aria-label',game.title);t.style.setProperty('--tone',game.color);
+ t.append(gameArt(game),el('strong',game.title));return t;
+}
+function grid(list,actions=false){
+ const g=el('div','','grid'+(actions?' kc-discover-grid':''));
+ g.append(...list.map(game=>{if(!actions)return tile(game);const card=el('article','','kc-discover-card');card.append(tile(game),gameActions(game,'kc-card-actions'));return card}));return g;
+}
+function syncGameActions(id){if(!d)return;for(const button of document.querySelectorAll('[data-action-game]')){if(button.dataset.actionGame!==id)continue;const key=button.dataset.actionKey;if(key==='share')continue;const active=d[key].includes(id);button.setAttribute('aria-pressed',String(active));button.disabled=key==='saved'&&(gameActionLocks.has(id)||(auth.hosted&&!model?.homeReady));}}
+function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','share']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
+function showHome(){
+ const root=wrap(),featured=ranked()[0],played=ranked().filter(game=>d.played[game.id]).sort((a,b)=>d.played[b.id]-d.played[a.id]);
+ root.append(el('h1','Play something'));
+ if(featured){
+  const hero=el('section','','kiro-home-hero');
+  hero.append(gameArt(featured,{lazy:false}),el('h2',featured.title),el('p',featured.description),b('Play '+featured.title,()=>launch(featured),'brand-button'));
+  root.append(hero);
+ }
+ const actions=el('div','','kiro-dashboard-actions');
+ actions.append(b('Open Game Scroll',()=>go('scroll')),b('Create a game',showCreateSheet),b('Saved games',()=>go('saved')));
+ root.append(actions);
+ if(played.length)root.append(el('h2','Play again'),grid(played.slice(0,3)));
+ const community=games.filter(game=>game.mogPublication).slice(0,3);
+ if(community.length)root.append(el('h2','Community games'),grid(community));
+ if(!featured)root.append(el('p','No published games are available yet.'),b('Retry',()=>loadHome()));
+}
 function showFeed(){
  const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;screen.replaceChildren(root);
  for(const g of ranked()){
   const row=el('article','','reel');row.style.setProperty('--tone',g.color);row.dataset.game=g.id;
   const play=b('Play game',()=>launch(g),'brand-button');
-  const art=el('div',g.icon,'reel-art');art.setAttribute('aria-hidden','true');row.append(art);
+  const art=el('div','','reel-art');art.setAttribute('aria-hidden','true');art.append(gameArt(g));row.append(art);
   const label=el('div','','reel-meta');const creator=g.ownerUid&&auth.hosted?b('@'+g.creator,()=>{go('profile');profilePeer=g.ownerUid===user.uid?null:g.ownerUid;profilePanel='published';showProfile()},'kc-owner-link'):el('small','@'+(g.creator||'kiro'));label.append(creator,el('small',' · '+g.genre),el('h2',g.title),el('p',g.description),play);
   row.append(label,gameActions(g,'reel-actions'));root.append(row);
  }
@@ -325,7 +403,7 @@ async function externalGameShare(g){
  if(host){const field=control('input','Shareable game link');field.readOnly=true;field.value=shareURL.href;host.replaceChildren(el('span','Copy this game link:'),field);field.focus();field.select();}else status('Game link: '+shareURL.href);
 }
 // Foreground media session lives outside route rendering. No generated game receives media or credentials.
-let nativeCalls=false,callSession=null,callPanel=null,rtcRoom=null,pendingRtcRoom=null,callBusy=false,callSerial=0,callPoll=null,rtcLibrary=null;
+let nativeCalls=false,nativeSpeaker=false,callSession=null,callPanel=null,rtcRoom=null,pendingRtcRoom=null,pendingMic=null,mediaConnectedAt=0,callSpeaker=false,callBusy=false,callSerial=0,callPoll=null,callTicker=null;
 function callUnavailableReason(){
  if(!auth.hosted)return 'Calling requires a connected Kiro account.';
  if((nativeNavigation||typeof window.gameHost?.postMessage==='function')&&!nativeCalls)return 'Install the latest Kiro APK to enable calls.';
@@ -336,10 +414,33 @@ function callUnavailableReason(){
 const canCall=()=>!callUnavailableReason();
 function refreshCallAvailability(){const reason=callUnavailableReason();for(const node of document.querySelectorAll('.dm-call-availability')){node.textContent=reason;node.hidden=!reason;}}
 window.KiroEnableNativeCalls=()=>{nativeCalls=true;refreshCallAvailability();};
+window.KiroEnableNativeSpeaker=()=>{nativeSpeaker=true;};
+window.KiroNativeAudioRouteChanged=enabled=>{
+ callSpeaker=enabled===true;
+ if(callSession&&rtcRoom)showCallPanel(callSession);
+};
 const callArgs=s=>({userId:s.peerUid,callId:s.id});
 function placeCallPanel(){if(callPanel){const target=userDialog.open?userDialog:document.body;if(callPanel.parentNode!==target)target.append(callPanel)}}
-function removeCallLocal(){callSerial++;callSession=null;const rooms=new Set([rtcRoom,pendingRtcRoom].filter(Boolean));rtcRoom=null;pendingRtcRoom=null;for(const room of rooms)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
+function audioRoute(speaker){
+ if(!nativeSpeaker||!window.gameHost)return;
+ window.gameHost.postMessage(JSON.stringify({type:'call:audio-route',speaker}));
+}
+function removeCallLocal(){stopCallTicker();callSerial++;callSession=null;if(callSpeaker){audioRoute(false);callSpeaker=false;}pendingMic?.stop();pendingMic=null;mediaConnectedAt=0;const rooms=new Set([rtcRoom,pendingRtcRoom].filter(Boolean));rtcRoom=null;pendingRtcRoom=null;for(const room of rooms)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
 function clearCallState(){clearTimeout(callPoll);callPoll=null;removeCallLocal();}
+function stopCallTicker(){
+ clearInterval(callTicker);callTicker=null;
+}
+function callDuration(){
+ const seconds=Math.max(0,Math.floor((Date.now()-mediaConnectedAt)/1000));
+ return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function startCallTicker(){
+ if(callTicker)return;
+ callTicker=setInterval(()=>{
+  const label=callPanel?.querySelector('.kiro-call-duration');
+  if(label&&mediaConnectedAt)label.textContent=' · '+callDuration();
+ },1000);
+}
 function showCallPanel(s){
  if(!callPanel){callPanel=el('section','','kiro-call-panel');callPanel.setAttribute('aria-label','Current call');callPanel.append(el('div','','kiro-call-title'),el('div','','kiro-call-video'),el('div','','kiro-call-actions'),el('p','','kiro-call-status'));placeCallPanel()}
  callPanel.querySelector('.kiro-call-title').textContent=(s.type==='video'?'Video call · ':'Voice call · ')+s.peerName;
@@ -350,8 +451,24 @@ function showCallPanel(s){
   else actions.append(b('Cancel',()=>endCall()));
  }else if(s.status==='active'){
   if(!rtcRoom){note.textContent='Accepted. Join to enable your microphone.';actions.append(b('Join call',joinCall,'brand-button'),b('End',endCall));}
-  else {note.textContent=rtcRoom.remoteParticipants.size?'Connected':'Waiting for friend to join';actions.append(b(rtcRoom.localParticipant.isMicrophoneEnabled?'Mute':'Unmute',async()=>{await rtcRoom.localParticipant.setMicrophoneEnabled(!rtcRoom.localParticipant.isMicrophoneEnabled);if(callSession)showCallPanel(callSession)}));
-   if(s.type==='video')actions.append(b(rtcRoom.localParticipant.isCameraEnabled?'Camera off':'Camera on',async()=>{await rtcRoom.localParticipant.setCameraEnabled(!rtcRoom.localParticipant.isCameraEnabled);if(callSession)showCallPanel(callSession)}));
+  else {note.textContent=rtcRoom.state==='reconnecting'?'Reconnecting…':mediaConnectedAt?'Media connected':rtcRoom.remoteParticipants.size?'Waiting for remote media':'Waiting for friend to join';
+   if(mediaConnectedAt){note.append(el('span',' · '+callDuration(),'kiro-call-duration'));startCallTicker();}
+actions.append(b(rtcRoom.localParticipant.isMicrophoneEnabled?'Mute':'Unmute',async()=>{await rtcRoom.localParticipant.setMicrophoneEnabled(!rtcRoom.localParticipant.isMicrophoneEnabled);if(callSession)showCallPanel(callSession)}));
+   if(s.type==='video'){
+    actions.append(b(rtcRoom.localParticipant.isCameraEnabled?'Camera off':'Camera on',async()=>{
+     const room=rtcRoom;
+     try{await room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled);if(callSession&&rtcRoom===room)showCallPanel(callSession)}
+     catch(e){note.textContent=mediaError(e,'camera')}
+    }));
+    if(rtcRoom.localParticipant.isCameraEnabled)actions.append(b('Switch camera',async()=>{
+     const track=rtcRoom.localParticipant.getTrackPublication('camera')?.track;
+     const facing=track?.mediaStreamTrack.getSettings().facingMode;
+     if(track)await track.restartTrack({facingMode:facing==='environment'?'user':'environment'});
+    }));
+   }
+   if(nativeSpeaker&&window.gameHost)actions.append(b(callSpeaker?'Speaker off':'Speaker on',()=>{
+    callSpeaker=!callSpeaker;audioRoute(callSpeaker);showCallPanel(s);
+   }));
    actions.append(b('Audio playback',()=>rtcRoom?.startAudio()),b(callPanel.classList.contains('compact')?'Expand':'Minimize',()=>{callPanel.classList.toggle('compact');showCallPanel(s)}),b('End',endCall,'call-end'));
   }
  }
@@ -367,108 +484,408 @@ async function answerCall(accept){if(!callSession||callBusy)return;const serial=
  try{const r=await api('call-answer',{...callArgs(s),accept});if(serial!==callSerial)return;if(accept&&r.call.status==='active')await updateCall(r.call);else removeCallLocal()}finally{if(serial===callSerial)callBusy=false}
 }
 async function endCall(){const s=callSession;removeCallLocal();const serial=callSerial;callBusy=true;try{if(s)await api('call-end',callArgs(s))}catch{message('Media stopped locally. Server call state may remain until expiry.',true)}finally{if(serial===callSerial)callBusy=false}}
-function sdkForCall(){if(window.LivekitClient?.Room)return Promise.resolve(window.LivekitClient);if(!rtcLibrary)rtcLibrary=new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src='livekit-client.umd.js';tag.onload=()=>window.LivekitClient?.Room?resolve(window.LivekitClient):reject(Error('RTC library unavailable'));tag.onerror=()=>reject(Error('RTC library unavailable'));document.head.append(tag)}).catch(e=>{rtcLibrary=null;throw e});return rtcLibrary}
+const scriptLoads=new Map();
+function loadScript(path){
+ if(scriptLoads.has(path))return scriptLoads.get(path);
+ const request=new Promise((resolve,reject)=>{
+  const tag=document.createElement('script');tag.src=path;
+  tag.onload=resolve;tag.onerror=()=>{tag.remove();reject(Error('Could not load '+path));};
+  document.head.append(tag);
+ }).catch(error=>{scriptLoads.delete(path);throw error;});
+ scriptLoads.set(path,request);
+ return request;
+}
+function sdkForCall(){
+ if(window.LivekitClient?.Room)return Promise.resolve(window.LivekitClient);
+ return loadScript('livekit-client.umd.js').then(()=>{
+  if(!window.LivekitClient?.Room)throw Error('RTC library unavailable');
+  return window.LivekitClient;
+ });
+}
+function mediaError(error,device){
+ if(['NotAllowedError','PermissionDeniedError','SecurityError'].includes(error?.name))return 'Access to the '+device+' was denied. Allow it in device settings, then retry.';
+ if(['NotFoundError','DevicesNotFoundError'].includes(error?.name))return 'No '+device+' was found on this device.';
+ if(['NotReadableError','TrackStartError','AbortError'].includes(error?.name))return 'The '+device+' could not start. Close other apps using it, then retry.';
+ return 'Could not start the '+device+'. Try again.';
+}
 async function joinCall(){
  if(!callSession||callSession.status!=='active'||callBusy||rtcRoom)return;
- const s=callSession,serial=callSerial;callBusy=true;let room=null;
+ const s=callSession,serial=callSerial;callBusy=true;let room=null,mic=null,phase='permission';
  const note=()=>callPanel?.querySelector('.kiro-call-status');
  try{
   if(!canCall())throw Error('Microphone is unavailable on this build.');
-  if(note())note().textContent='Connecting…';
+  if(note())note().textContent='Waiting for microphone permission…';
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+  mic=stream.getAudioTracks()[0];
+  if(!mic)throw Error('No microphone track available');
+  if(serial!==callSerial||document.hidden)return;
+  pendingMic=mic;
+  phase='sdk';
+  if(note())note().textContent='Loading calling…';
   const LK=await sdkForCall();if(serial!==callSerial)return;
+  phase='connection';
+  if(note())note().textContent='Connecting…';
   const ticket=await api('call-token',callArgs(s));if(serial!==callSerial)return;
   room=new LK.Room({adaptiveStream:true,dynacast:true});pendingRtcRoom=room;
   const tracks=callPanel.querySelector('.kiro-call-video');
   const attach=(track,local=false)=>{if(serial!==callSerial||!tracks.isConnected)return;if(local&&track.kind!=='video')return;const node=track.attach();node.autoplay=true;node.playsInline=true;if(local)node.muted=true;tracks.append(node)};
   const detach=track=>track.detach().forEach(n=>n.remove());
-  room.on(LK.RoomEvent.TrackSubscribed,track=>attach(track))
-   .on(LK.RoomEvent.TrackUnsubscribed,detach)
+  room.on(LK.RoomEvent.TrackSubscribed,track=>{attach(track);if(!mediaConnectedAt)mediaConnectedAt=Date.now();if(callSession&&rtcRoom===room)showCallPanel(callSession)})
+   .on(LK.RoomEvent.TrackUnsubscribed,track=>{detach(track);if(!tracks.querySelector('audio,video:not([muted])')){mediaConnectedAt=0;stopCallTicker();}if(callSession&&rtcRoom===room)showCallPanel(callSession)})
    .on(LK.RoomEvent.LocalTrackPublished,p=>{if(p.track)attach(p.track,true)})
    .on(LK.RoomEvent.LocalTrackUnpublished,p=>{if(p.track)detach(p.track)})
    .on(LK.RoomEvent.ParticipantConnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
    .on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
    .on(LK.RoomEvent.Reconnecting,()=>{if(note())note().textContent='Reconnecting…'})
    .on(LK.RoomEvent.Reconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
-   .on(LK.RoomEvent.Disconnected,()=>{if(rtcRoom===room){rtcRoom=null;tracks.replaceChildren();if(callSession)showCallPanel(callSession)}});
+   .on(LK.RoomEvent.Disconnected,()=>{if(rtcRoom===room){rtcRoom=null;if(callSpeaker){audioRoute(false);callSpeaker=false;}mediaConnectedAt=0;stopCallTicker();tracks.replaceChildren();if(callSession)showCallPanel(callSession)}});
   await room.connect(ticket.url,ticket.token);if(serial!==callSerial){await room.disconnect();return}
-  await room.localParticipant.setMicrophoneEnabled(true);
+  await room.localParticipant.publishTrack(mic,{source:LK.Track.Source.Microphone});
   if(serial!==callSerial){await room.disconnect();return}
-  pendingRtcRoom=null;rtcRoom=room;try{await room.startAudio()}catch{}
+  pendingMic=null;mic=null;pendingRtcRoom=null;rtcRoom=room;
+  room.startAudio().catch(()=>{if(rtcRoom===room&&note())note().textContent='Tap Audio playback to hear your friend.'});
   showCallPanel(s);
- }catch(e){if(room)await room.disconnect().catch(()=>{});if(serial===callSerial){rtcRoom=null;if(callSession)showCallPanel(callSession);if(note())note().textContent='Unable to join. Check microphone permission and network, then retry.'}}
- finally{if(pendingRtcRoom===room)pendingRtcRoom=null;if(serial===callSerial)callBusy=false}
+ }catch(e){
+  if(room)await room.disconnect().catch(()=>{});
+  if(serial===callSerial){
+   rtcRoom=null;mediaConnectedAt=0;
+   callPanel?.querySelector('.kiro-call-video')?.replaceChildren();
+   if(callSession)showCallPanel(callSession);
+   if(note())note().textContent=phase==='permission'?mediaError(e,'microphone'):phase==='sdk'?'Calling could not load. Retry on a stable connection.':'The call could not connect. Check your network and try again.';
+  }
+ }finally{
+  mic?.stop();
+  if(pendingMic===mic)pendingMic=null;
+  if(pendingRtcRoom===room)pendingRtcRoom=null;
+  if(serial===callSerial)callBusy=false;
+ }
 }
 function startCallPolling(epoch){
  clearTimeout(callPoll);const tick=async()=>{
   if(epoch!==accessEpoch||!user||!auth.hosted)return;
   if(callSession&&Date.now()>=callSession.expiresAt&&!callBusy)await endCall();
   if(!document.hidden&&canCall()&&!callBusy){const serial=callSerial;try{const r=await api('call-current',{});if(epoch===accessEpoch&&serial===callSerial&&!callBusy)await updateCall(r.call)}catch{if(rtcRoom&&callPanel)callPanel.querySelector('.kiro-call-status').textContent='Call status unavailable · check connection';}}
-  if(epoch===accessEpoch)callPoll=setTimeout(tick,callSession?6000:15000);
+  if(epoch===accessEpoch)callPoll=setTimeout(tick,callSession?5500:12000);
  };callPoll=setTimeout(tick,1000);
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&rtcRoom)endCall()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(rtcRoom||pendingRtcRoom))endCall()});
 window.addEventListener('pagehide',()=>clearCallState());
 
-let dmPeer=null,socialSheet=null;
+let dmPeer=null,socialSheet=null,dmInboxCache=null;
+const dmDrafts=new Map(),dmPending=new Map(),dmUnread=new Set();
 const dmTime=ms=>ms?new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
-function closeSocialSheet(){if(socialSheet){socialSheet.remove();socialSheet=null;}}
-function dmRow(r,onClick){
- const btn=b('',()=>onClick(r),'dm-row');const info=el('div','','dm-person');
- info.append(el('strong',r.peer.name),el('span',r.preview||'@'+r.peer.username,'fine'));btn.append(avatarNode(r.peer.name),info);
- if(r.unread)btn.append(el('span','●','dm-unread'));if(r.lastMessageAt)btn.append(el('small',dmTime(r.lastMessageAt)));return btn;
+function relativeTime(ms){
+ const mins=Math.max(0,Math.floor((Date.now()-ms)/60000));
+ return mins<1?'Now':mins<60?mins+'m':mins<1440?Math.floor(mins/60)+'h':Math.floor(mins/1440)+'d';
 }
-function dmPicker(host,valid,onSelect,{requests=false}={}){
- const rows=el('div','','dm-rows'),note=el('p','','fine'),search=control('input','Search friends');search.placeholder='Search friends';let all=[],cursor=null,busy=false,loaded=false;
+function refreshUnread(){
+ const tab=$('#tabs [data-route="inbox"]');tab.toggleAttribute('data-unread',dmUnread.size>0);
+ tab.setAttribute('aria-label',dmUnread.size?'Chats, unread messages':'Chats');
+}
+function closeSocialSheet(){
+ if(!socialSheet)return;
+ const sheet=socialSheet;socialSheet=null;
+ sheet.cleanup?.();sheet.close?.();sheet.remove();
+}
+function openSheet(title){
+ closeSocialSheet();
+ const sheet=el('dialog','','kiro-sheet'),panel=el('section','','kiro-sheet-panel'),head=el('header','','kiro-sheet-head');
+ const handle=b('',closeSocialSheet,'kiro-sheet-handle');handle.setAttribute('aria-label','Dismiss '+title);
+ const heading=el('h2',title);heading.id='kiro-sheet-title';sheet.setAttribute('aria-labelledby',heading.id);
+ head.append(heading,iconButton('close','Close',closeSocialSheet));panel.append(handle,head);sheet.append(panel);
+ let start=0;
+ handle.onpointerdown=e=>{start=e.clientY;handle.setPointerCapture(e.pointerId);};
+ handle.onpointerup=e=>{if(e.clientY-start>35)closeSocialSheet()};
+ sheet.addEventListener('cancel',e=>{e.preventDefault();closeSocialSheet()});
+ sheet.addEventListener('click',e=>{if(e.target===sheet)closeSocialSheet()});
+ socialSheet=sheet;document.body.append(sheet);
+ try{sheet.showModal()}catch{sheet.setAttribute('open','');sheet.classList.add('kiro-sheet-fallback');}
+ return {sheet,panel};
+}
+function actionRow(symbol,title,detail,action,extra=''){
+ const row=b('',action,'kiro-settings-row '+extra),copy=el('span');
+ copy.append(el('strong',title));if(detail)copy.append(el('small',detail));
+ row.append(icon(symbol),copy,icon('chevron'));return row;
+}
+function showCreateSheet(){
+ const {panel}=openSheet('Create');
+ const open=(section=null)=>{closeSocialSheet();studioIntent=section;go('mog')};
+ panel.append(actionRow('game','Make your own game','Generate a game in AI Studio',()=>{aiStudioSelection=null;open('prompt')}));
+ if(auth.hosted){
+  panel.append(actionRow('folder','Game projects','Open a saved project',()=>open('projects')),
+   actionRow('edit','Refine a game','Select a project and describe your changes',()=>open('refine')),
+   actionRow('share','Publish a game','Choose a project with an eligible version',()=>open('publish')));
+ }
+}
+function dmRow(r,onClick){
+ const btn=b('',()=>onClick(r,btn),'dm-row'),info=el('div','','dm-person');
+ info.append(el('strong',r.peer.name),el('span',r.preview||'@'+r.peer.username,'fine'));
+ btn.append(avatarNode(r.peer.name,r.peer.avatar),info);
+ if(r.unread){const dot=el('span','','dm-unread');dot.setAttribute('aria-label','Unread message');btn.append(dot);}
+ if(r.lastMessageAt){const time=el('time',relativeTime(r.lastMessageAt));time.dateTime=new Date(r.lastMessageAt).toISOString();btn.append(time);}
+ return btn;
+}
+function dmPicker(host,valid,onSelect,{requests=false,quick=false,selected=null}={}){
+ const rows=el('div','','dm-rows'),note=el('p','','fine'),shortcuts=el('div','','dm-quick');
+ const {box,input:search}=searchBox('Search friends','Search friends');
+ let all=[],cursor=null,busy=false,loaded=false,showRequests=false;
  const more=b('Load more',()=>load());more.hidden=true;
- const draw=()=>{const q=search.value.trim().toLowerCase(),match=all.filter(r=>(r.peer.name+' '+r.peer.username).toLowerCase().includes(q)).sort((a,b)=>(b.lastMessageAt||0)-(a.lastMessageAt||0));rows.replaceChildren();
- for(const r of match.filter(x=>x.status==='accepted'))rows.append(dmRow(r,onSelect));
- if(requests){const pending=match.filter(x=>x.status==='pending');if(pending.length)rows.append(el('h3','Requests'));for(const r of pending){const line=el('div','','dm-request');line.append(avatarNode(r.peer.name),el('span','@'+r.peer.username));if(r.received)line.append(b('Accept',async()=>{await api('friend-decision',{id:r.id,accept:true});if(valid()){all=[];cursor=null;await load()}}),b('Decline',async()=>{await api('friend-decision',{id:r.id,accept:false});if(valid()){all=[];cursor=null;await load()}}));else line.append(el('small','Requested'));rows.append(line)}}
- if(!rows.children.length&&loaded)rows.append(el('p',q?'No matching friends.':'No friends yet. Find a player in Profile and add them as a friend.','fine'));};
- const load=async()=>{if(busy||!valid())return;busy=true;more.disabled=true;note.textContent='Loading friends…';try{const r=await api('dm-inbox',cursor?{cursor}:{});if(!valid())return;all=[...new Map([...all,...r.items].map(x=>[x.id,x])).values()];cursor=r.nextCursor;loaded=true;draw();more.hidden=!cursor;note.textContent=''}catch(e){if(valid()){note.textContent=e.message;more.hidden=false;more.textContent='Retry'}}finally{busy=false;more.disabled=false}};
- search.oninput=draw;host.append(search,rows,note,more);load();
+ const toggle=b('Requests',()=>{showRequests=!showRequests;toggle.textContent=showRequests?'Messages':'Requests';draw()});
+ const heading=el('div','','dm-heading');heading.append(el('h2','Messages'),toggle);
+ const draw=()=>{
+  const q=search.value.trim().toLowerCase();
+  const match=all.filter(r=>(r.peer.name+' '+r.peer.username).toLowerCase().includes(q)).sort((a,b)=>(b.lastMessageAt||0)-(a.lastMessageAt||0));
+  const accepted=match.filter(r=>r.status==='accepted'),pending=match.filter(r=>r.status==='pending');
+  rows.replaceChildren();shortcuts.replaceChildren();shortcuts.hidden=!quick||Boolean(q)||showRequests;
+  if(!shortcuts.hidden){
+   for(const r of accepted.slice(0,6)){
+    const btn=b('',()=>onSelect(r));btn.append(avatarNode(r.peer.name,r.peer.avatar),el('span',r.peer.name));shortcuts.append(btn);
+   }
+   shortcuts.hidden=!shortcuts.children.length;
+  }
+  if(!showRequests){
+   for(const r of accepted){
+    const row=dmRow(r,onSelect);
+    if(selected)row.setAttribute('aria-pressed',String(selected.has(r.peer.uid)));
+    rows.append(row);
+   }
+  }else{
+   for(const r of pending){
+    const line=el('div','','dm-request');line.append(avatarNode(r.peer.name,r.peer.avatar),el('span','@'+r.peer.username));
+    if(r.received){
+     const decide=async accept=>{await api('friend-decision',{id:r.id,accept});if(valid()){dmInboxCache=null;all=[];cursor=null;await load()}};
+     line.append(b('Accept',()=>decide(true)),b('Decline',()=>decide(false)));
+    }else line.append(el('small','Requested'));
+    rows.append(line);
+   }
+  }
+  if(!rows.children.length&&loaded)rows.append(el('p',q?'No matching friends.':showRequests?'No friend requests.':'Find a player in Discover and add them as a friend.','fine'));
+ };
+ async function load(){
+  if(busy||!valid())return;
+  busy=true;more.disabled=true;note.textContent='Loading friends…';
+  try{
+   const first=!cursor;
+   const r=first&&dmInboxCache&&Date.now()-dmInboxCache.at<15000?dmInboxCache.data:await api('dm-inbox',cursor?{cursor}:{});
+   if(!valid())return;
+   if(first)dmInboxCache={at:Date.now(),data:r};
+   for(const item of r.items){if(item.unread)dmUnread.add(item.peer.uid);else dmUnread.delete(item.peer.uid);}
+   refreshUnread();
+   all=[...new Map([...all,...r.items].map(x=>[x.id,x])).values()];cursor=r.nextCursor;loaded=true;
+   draw();more.textContent='Load more';more.hidden=!cursor;note.textContent='';
+  }catch(e){if(valid()){note.textContent=e.message;more.hidden=false;more.textContent='Retry'}}
+  finally{busy=false;more.disabled=false;}
+ }
+ search.oninput=draw;host.append(box,shortcuts,...(requests?[heading]:[]),rows,note,more);load();
 }
 function showDirectInbox(){
- const epoch=accessEpoch,root=wrap();root.classList.add('dm-inbox');const valid=()=>root.isConnected&&route==='inbox'&&accessEpoch===epoch;
- if(dmPeer){renderDirectThread(root,dmPeer,valid,()=>{dmPeer=null;showDirectInbox()});return;}
- const head=el('div','','dm-heading');head.append(el('h1','Messages'),b('Find friends',()=>{go('profile');profileTab('search')}));root.append(head,el('p','Chat and send games to your accepted friends.','fine'));
- dmPicker(root,valid,r=>{dmPeer=r.peer;showDirectInbox()},{requests:true});
- root.append(b('Legacy groups & meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
+ updateChrome();
+ const epoch=accessEpoch,root=wrap();root.classList.add('dm-inbox');
+ const valid=()=>root.isConnected&&route==='inbox'&&accessEpoch===epoch;
+ if(dmPeer){
+  root.classList.add('dm-conversation');
+  renderDirectThread(root,dmPeer,valid,()=>{dmPeer=null;showDirectInbox()});return;
+ }
+ root.append(pageHeading('Chats',null,iconButton('people','Find friends',()=>{discoverState.mode='players';go('discover')})));
+ dmPicker(root,valid,r=>{dmPeer=r.peer;showDirectInbox()},{requests:true,quick:true});
+ root.append(b('Groups and meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
+}
+async function directMessageId(uid,operationId){
+ const bytes=new TextEncoder().encode(uid+':'+operationId);
+ const hash=await crypto.subtle.digest('SHA-256',bytes);
+ return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function showCallHistory(peer){
+ const {sheet,panel}=openSheet('Call history'),note=el('p','Loading calls…','fine');
+ panel.append(note);
+ return api('call-history',{userId:peer.uid}).then(result=>{
+  if(socialSheet!==sheet)return;
+  note.textContent=result.calls.length?'':'No calls with '+peer.name+' yet.';
+  for(const entry of result.calls){
+   const item=el('div','','work-card');
+   const type=entry.type==='video'?'Video call':'Voice call';
+   const label=entry.status==='missed'?'Missed':entry.incoming?'Incoming':'Outgoing';
+   item.append(el('strong',label+' · '+type),el('p',new Date(entry.createdAt).toLocaleString(),'fine'));
+   panel.append(item);
+  }
+ }).catch(error=>{if(socialSheet===sheet)note.textContent=error.message;});
 }
 function renderDirectThread(host,peer,outerValid,onBack){
- const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));
+ const heading=el('div','','dm-heading'),identity=el('div','','dm-person');
+ const profileLink=b(peer.name,()=>showCallHistory(peer),'dm-thread-name');
+ profileLink.setAttribute('aria-label',peer.name+' · Call history');
+ identity.append(profileLink,el('small','@'+peer.username,'fine'));
+ heading.append(iconButton('back','Back to chats',onBack),avatarNode(peer.name,peer.avatar),identity);
  const callControls=el('div','','dm-call-controls'),availability=el('p','','dm-call-availability fine');availability.setAttribute('role','status');
- for(const [label,type] of [['Voice call','audio'],['Video call','video']]){const action=b(label,async()=>{try{const reason=callUnavailableReason();if(reason)throw Error(reason);await startCall(peer,type);refreshCallAvailability()}catch(e){availability.hidden=false;availability.textContent=e.message}});action.setAttribute('aria-label',label);callControls.append(action);}
- const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message'),send=el('button','Send','brand-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
- input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,callControls,availability,older,list,note,form);refreshCallAvailability();
+ for(const [label,type] of [['Voice call','audio'],['Video call','video']]){
+  const action=iconButton(type==='audio'?'phone':'video',label,async()=>{
+   try{const reason=callUnavailableReason();if(reason)throw Error(reason);await startCall(peer,type);refreshCallAvailability()}
+   catch(e){availability.hidden=false;availability.textContent=e.message;}
+  });
+  callControls.append(action);
+ }
+ heading.append(callControls);
+ const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message');
+ const send=el('button','','kiro-icon-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
+ send.type='submit';send.setAttribute('aria-label','Send message');send.append(icon('send'));
+ const shareButton=iconButton('game','Share a game',()=>showConversationGamePicker(peer,()=>load()));
+ input.placeholder='Message…';input.maxLength=500;input.value=dmDrafts.get(peer.uid)||'';
+ input.oninput=()=>{if(input.value)dmDrafts.set(peer.uid,input.value);else dmDrafts.delete(peer.uid);};
+ note.setAttribute('role','status');list.setAttribute('role','log');
+ form.append(shareButton,input,send);host.replaceChildren(heading,availability,older,list,note,form);refreshCallAvailability();
  const valid=()=>outerValid()&&list.isConnected;
- let first=null,last=null,loading=false,pending=null,seen=new Set(),ordered=[],readId=null;
- const draw=()=>{list.replaceChildren();for(const m of ordered){const mine=m.senderUid===user?.uid,block=el('div','','dm-bubble '+(mine?'mine':'theirs'));if(m.type==='game_card'){block.append(el('small','Shared game'),el('strong',m.bodyText||'Kiro game'),b('Play game',async()=>{const game=catalogGame((await api('catalog-detail',{gameId:m.gameId})).game);if(!valid())return;if(!game)throw Error('Game is no longer available.');launch(game)}));}else block.append(el('div',m.bodyText||''));block.append(el('small',dmTime(m.createdAt),'dm-time'));list.append(block);}};
- const load=async(direction='after')=>{if(loading||!valid()||document.hidden)return;loading=true;try{const request={userId:peer.uid,direction:direction==='after'&&!last?'latest':direction};if(request.direction!=='latest')request.cursor=request.direction==='before'?first:last;if(request.direction!=='latest'&&!request.cursor)return;
-  const r=await api('dm-list',request);if(!valid())return;
-  const wasBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80,oldHeight=list.scrollHeight;
-  for(const m of r.messages)if(!seen.has(m.id)){seen.add(m.id);ordered.push(m)}
-  ordered.sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));if(r.oldest&&(request.direction==='before'||!first))first=r.oldest;if(r.newest&&request.direction!=='before')last=r.newest;
-  if(request.direction!=='after')older.hidden=!r.more;
-  if(r.messages.length){draw();if(request.direction==='before')list.scrollTop=list.scrollHeight-oldHeight;else if(wasBottom||request.direction==='latest')list.scrollTop=list.scrollHeight;}
-  note.textContent=ordered.length?'':'Start the conversation.';
-  const latest=ordered.at(-1);if(latest&&latest.senderUid!==user?.uid&&readId!==latest.id){try{await api('dm-read',{userId:peer.uid,messageId:latest.id});readId=latest.id}catch{}}
- }catch(e){if(valid())note.textContent=e.message}finally{loading=false}};
- form.onsubmit=async e=>{e.preventDefault();if(!valid()||send.disabled||!input.value.trim())return;const text=input.value.trim();if(!pending||pending.text!==text)pending={text,operationId:crypto.randomUUID()};send.disabled=true;input.disabled=true;try{await api('dm-send',{userId:peer.uid,type:'text',...pending});if(valid()){input.value='';pending=null;await load()}}catch(err){if(valid())note.textContent=err.message}finally{send.disabled=false;input.disabled=false}};
- const tick=async()=>{if(!valid())return;if(!document.hidden)await load();if(valid())setTimeout(tick,15000)};load('latest').finally(()=>{if(valid())setTimeout(tick,15000)});
+ const ordered=new Map(),nodes=new Map(),gameLookups=new Map();
+ let first=null,last=null,loading=false,submitting=false,readId=null,peerReadId=null;
+ const outbox=dmPending.get(peer.uid)||new Map();dmPending.set(peer.uid,outbox);
+ function gameCard(message){
+  const card=el('div','','dm-game-card'),title=el('strong',message.bodyText||'Kiro game'),credit=el('small','','fine');
+  const catalog=()=>{
+   const known=lookup(message.gameId);
+   if(known)return Promise.resolve(known);
+   if(!gameLookups.has(message.gameId)){
+    const task=api('catalog-detail',{gameId:message.gameId}).then(x=>catalogGame(x.game)).catch(e=>{gameLookups.delete(message.gameId);throw e});
+    gameLookups.set(message.gameId,task);
+   }
+   return gameLookups.get(message.gameId);
+  };
+  const art=el('div','','dm-game-card-art');
+  const actions=el('div','','row');
+  actions.append(b('Play',async()=>{const game=await catalog();if(valid()){if(!game)throw Error('Game is no longer available.');launch(game)}}),
+   iconButton('share','Share this game',async()=>{const game=await catalog();if(valid()){if(!game)throw Error('Game is no longer available.');showGameShare(game)}}));
+  card.append(art,title,credit,actions);
+  catalog().then(game=>{if(game&&card.isConnected){art.append(gameArt(game));credit.textContent='@'+(game.creator||'kiro');}}).catch(()=>{});
+  return card;
+ }
+ function draw(){
+  const items=[...ordered.values(),...[...outbox.values()].filter(m=>!ordered.has(m.id))];
+  items.sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
+  let previous=null,cursor=list.firstChild;
+  for(const m of items){
+   const mine=m.senderUid===user?.uid;
+   let block=nodes.get(m.id);
+   if(!block){
+    block=el('div','','dm-bubble '+(mine?'mine':'theirs'));
+    block.append(m.type==='game_card'?gameCard(m):el('div',m.bodyText||''),el('small','','dm-time'),b('Retry',()=>transmit(m),'subtle'));
+    nodes.set(m.id,block);
+   }
+   block.classList.toggle('dm-grouped',previous?.senderUid===m.senderUid&&m.createdAt-previous.createdAt<120000);
+   const stamp=block.querySelector('.dm-time'),retry=block.lastElementChild;
+   stamp.textContent=m.state==='sending'?'Sending…':m.state==='failed'?'Failed to send':dmTime(m.createdAt)+(mine?(m.id===peerReadId?' · Seen':' · Sent'):'');
+   retry.hidden=m.state!=='failed';
+   if(block!==cursor)list.insertBefore(block,cursor);else cursor=cursor.nextSibling;
+   previous=m;
+  }
+ }
+ async function load(direction='after'){
+  if(loading||!valid()||document.hidden)return;
+  loading=true;
+  try{
+   const request={userId:peer.uid,direction:direction==='after'&&!last?'latest':direction};
+   if(request.direction!=='latest')request.cursor=request.direction==='before'?first:last;
+   if(request.direction!=='latest'&&!request.cursor)return;
+   const r=await api('dm-list',request);if(!valid())return;
+   peerReadId=r.peerReadId??null;
+   const wasBottom=list.scrollHeight-list.scrollTop-list.clientHeight<80,oldHeight=list.scrollHeight,oldTop=list.scrollTop;
+   for(const m of r.messages){ordered.set(m.id,m);outbox.delete(m.id);}
+   if(r.oldest&&(request.direction==='before'||!first))first=r.oldest;
+   if(r.newest&&request.direction!=='before')last=r.newest;
+   if(request.direction!=='after')older.hidden=!r.more;
+   draw();
+   if(r.messages.length){if(request.direction==='before')list.scrollTop=oldTop+list.scrollHeight-oldHeight;else if(wasBottom||request.direction==='latest')list.scrollTop=list.scrollHeight;}
+   note.textContent=ordered.size||outbox.size?'':'Start the conversation.';
+   const latest=[...ordered.values()].sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id)).at(-1);
+   if(latest&&latest.senderUid!==user?.uid&&readId!==latest.id){
+    try{await api('dm-read',{userId:peer.uid,messageId:latest.id});if(valid()){readId=latest.id;dmUnread.delete(peer.uid);dmInboxCache=null;refreshUnread();}}catch{}
+   }
+  }catch(e){if(valid())note.textContent=e.message;}
+  finally{loading=false;}
+ }
+ async function transmit(item){
+  if(item.inFlight||!valid())return;
+  item.inFlight=true;item.state='sending';draw();
+  try{
+   const result=await api('dm-send',{userId:peer.uid,type:'text',operationId:item.operationId,text:item.bodyText});
+   outbox.delete(item.id);
+   if(!valid())return;
+   ordered.set(result.message.id,result.message);dmInboxCache=null;draw();
+  }catch(e){
+   item.state='failed';
+   if(valid()){note.textContent=e.message;draw();}
+  }finally{item.inFlight=false;}
+ }
+ form.onsubmit=async e=>{
+  e.preventDefault();const text=input.value.trim(),uid=user?.uid;
+  if(!valid()||submitting||!text)return;
+  submitting=true;
+  try{
+   const operationId=crypto.randomUUID(),id=await directMessageId(uid,operationId);
+   if(!valid())return;
+   const item={id,operationId,bodyText:text,createdAt:Date.now(),senderUid:uid,type:'text',state:'sending'};
+   outbox.set(id,item);
+   if(input.value.trim()===text){input.value='';dmDrafts.delete(peer.uid);}
+   const pending=transmit(item);list.scrollTop=list.scrollHeight;await pending;
+  }finally{submitting=false;}
+ };
+ const tick=async()=>{if(!valid())return;if(!document.hidden)await load();if(valid())setTimeout(tick,8000)};
+ draw();load('latest').finally(()=>{if(valid())setTimeout(tick,8000)});
 }
-function showGameShare(g){
- closeSocialSheet();const epoch=accessEpoch,sheet=el('div','','dm-sheet'),panel=el('section','','dm-sheet-panel');sheet.setAttribute('role','dialog');sheet.setAttribute('aria-label','Share game');const valid=()=>socialSheet===sheet&&sheet.isConnected&&epoch===accessEpoch;
- const head=el('div','','dm-heading');head.append(el('h2','Share '+g.title),b('Close',closeSocialSheet));panel.append(head,el('p','Send to a friend in Kiro','fine'));
- const notice=el('p','','fine');notice.setAttribute('role','status');sheet.append(panel);document.body.append(sheet);socialSheet=sheet;
- const sent=new Map();dmPicker(panel,valid,async r=>{const peer=r.peer.uid;if(sent.get(peer)?.done)return;let item=sent.get(peer);if(!item){item={operationId:crypto.randomUUID(),done:false,busy:false};sent.set(peer,item)}if(item.busy)return;item.busy=true;notice.textContent='Sending to @'+r.peer.username+'…';try{await api('dm-send',{userId:peer,operationId:item.operationId,type:'game_card',gameId:g.id});item.done=true;if(valid())notice.textContent='Sent to @'+r.peer.username;}catch(e){if(valid())notice.textContent=e.message}finally{item.busy=false}});
- panel.append(notice,b('Share outside Kiro',()=>externalGameShare(g)));
+function showConversationGamePicker(peer,onSent){
+ const {panel}=openSheet('Share a game');
+ const {box,input}=searchBox('Search published games','Search published games'),result=el('div');
+ const draw=()=>{
+  const q=input.value.trim().toLowerCase(),available=games.filter(g=>g.canonical&&g.title.toLowerCase().includes(q));
+  result.replaceChildren(...available.map(game=>actionRow('game',game.title,'@'+game.creator,()=>showGameShare(game,peer,onSent))));
+  if(!available.length)result.append(el('p','No loaded published games match.','fine'));
+ };
+ input.oninput=draw;panel.append(box,result);draw();
+}
+function showGameShare(game,initialPeer=null,onSent){
+ const {sheet,panel}=openSheet('Share game'),epoch=accessEpoch;
+ const valid=()=>socialSheet===sheet&&sheet.isConnected&&epoch===accessEpoch;
+ const selected=new Map(),operations=new Map(),notice=el('p','','fine');
+ if(initialPeer)selected.set(initialPeer.uid,initialPeer);
+ const card=el('div','','kiro-share-preview');card.append(gameArt(game),el('strong',game.title));panel.append(card);
+ const send=b('Send',async()=>{
+  if(!selected.size||send.disabled)return;
+  send.disabled=true;notice.textContent='Sending…';
+  let lastRequestAt=0;
+  try{
+   for(const [id,peer] of selected){
+    if(!valid())break;
+    let operation=operations.get(id);
+    if(operation?.done)continue;
+    if(!operation){operation={id:crypto.randomUUID(),done:false};operations.set(id,operation);}
+    const wait=750-(performance.now()-lastRequestAt);
+    if(wait>0&&lastRequestAt)await new Promise(resolve=>setTimeout(resolve,wait));
+    if(!valid())break;
+    lastRequestAt=performance.now();
+    try{await api('dm-send',{userId:id,operationId:operation.id,type:'game_card',gameId:game.id});operation.done=true;dmInboxCache=null;}
+    catch(e){if(valid())notice.textContent='Could not send to @'+peer.username+'. '+e.message;}
+   }
+   if(!valid())return;
+   if([...selected.keys()].every(id=>operations.get(id)?.done)){notice.textContent='Game sent.';onSent?.();}
+   else send.textContent='Retry sending';
+  }finally{if(valid())sync();}
+ },'brand-button');
+ const sync=()=>{const remaining=[...selected.keys()].filter(id=>!operations.get(id)?.done).length;send.disabled=!remaining;if(send.textContent!=='Retry sending')send.textContent=remaining?'Send to '+remaining+' '+(remaining===1?'friend':'friends'):'Send';};
+ dmPicker(panel,valid,(r,row)=>{
+  const {peer}=r;if(send.disabled&&notice.textContent==='Sending…'||operations.get(peer.uid)?.done)return;
+  if(selected.has(peer.uid))selected.delete(peer.uid);else selected.set(peer.uid,peer);
+  row.setAttribute('aria-pressed',String(selected.has(peer.uid)));sync();
+ },{selected});
+ notice.setAttribute('role','status');panel.append(notice,send,b('Share outside Kiro',()=>externalGameShare(game),'subtle'));sync();
 }
 function openGameChat(){
  if(!userDialog.open)return;const epoch=accessEpoch,launchSeq=seq,body=userDialog.querySelector('.playbody');let host=document.getElementById('kiro-game-chat');
  if(host){host.remove();return;}
- host=el('section','','dm-game-chat');host.id='kiro-game-chat';body.append(host);const valid=()=>host.isConnected&&userDialog.open&&seq===launchSeq&&epoch===accessEpoch;
- const choose=()=>{host.replaceChildren(el('h3','Chat while playing'),b('Hide chat',()=>host.remove()));dmPicker(host,valid,r=>{dmPeer=r.peer;renderDirectThread(host,r.peer,valid,choose)});};
- if(dmPeer)renderDirectThread(host,dmPeer,valid,choose);else choose();
+ host=el('section','','dm-game-chat');host.id='kiro-game-chat';host.setAttribute('aria-label','Chat while playing');
+ const toolbar=el('header','','dm-game-chat-toolbar'),content=el('div');
+ toolbar.append(el('h3','Chat while playing'),iconButton('close','Hide chat',()=>host.remove()));
+ host.append(toolbar,content);body.append(host);
+ const valid=()=>host.isConnected&&userDialog.open&&seq===launchSeq&&epoch===accessEpoch;
+ const thread=peer=>renderDirectThread(content,peer,valid,choose);
+ const choose=()=>{content.replaceChildren();dmPicker(content,valid,r=>{dmPeer=r.peer;thread(r.peer);});};
+ if(dmPeer)thread(dmPeer);else choose();
 }
 
 function showExtras(){
@@ -486,28 +903,60 @@ function showExtras(){
   root.insertBefore(group,root.children[3]);
  }).catch(()=>{});}
 }
+const discoverState={query:'',genre:'',mode:'games'};
+function searchBox(label,placeholder,value=''){
+ const box=el('label','','kiro-search'),input=control('input',label);
+ input.type='search';input.placeholder=placeholder;input.value=value;box.append(icon('search'),input);
+ return {box,input};
+}
 function showDiscover(){
- const q=control('input','Search games');q.type='search';q.placeholder='Search games';const cats=control('select','Game category');
- for(const c of ['All genres',...new Set(games.map(g=>g.genre))])cats.append(el('option',c));
- const body=el('div');const refresh=()=>{
-  const list=ranked().filter(g=>(cats.selectedIndex===0||g.genre===cats.value)&&(g.title+' '+g.genre+' '+g.description).toLowerCase().includes(q.value.trim().toLowerCase()));
-  if(!list.length){body.replaceChildren(el('p','No loaded games match.'));const more=catalogueMore();if(more)body.append(more);return}
-  if(q.value.trim()||cats.selectedIndex){body.replaceChildren(grid(list,true));const more=catalogueMore();if(more)body.append(more);return}
-  const popular=[...list].filter(g=>d.played[g.id]).sort((a,b)=>d.played[b.id]-d.played[a.id]);
-  const recent=[...list].sort((a,b)=>(b.publishedAt||0)-(a.publishedAt||0)).filter(g=>g.publishedAt||g.custom);
-  body.replaceChildren(el('h2','Recommended for you'),grid(list.slice(0,5),true),
-    el('h2','Most played on this device'),popular.length?grid(popular.slice(0,5),true):el('p','Your most-played games will appear here.'),
-    el('h2','Recently published'),recent.length?grid(recent.slice(0,5),true):el('p','No community games published yet.'),
-    el('h2','All games'),grid(list,true));const more=catalogueMore();if(more)body.append(more);
+ const root=wrap(),body=el('div','','kiro-discover-results');root.classList.add('kiro-discover');
+ const row=el('form','','kiro-search-row'),{box,input:q}=searchBox('Search games or players','Search games or @username',discoverState.query);
+ const save=iconButton('bookmark','Saved games',()=>go('saved'));row.append(box,save);
+ const modes=el('div','','profile-mode'),cats=control('select','Game category');
+ for(const c of ['',...new Set(games.map(g=>g.genre))]){
+  const option=el('option',c||'All genres');option.value=c;cats.append(option);
+ }
+ cats.value=discoverState.genre;
+ const refresh=()=>{
+  const players=discoverState.mode==='players';
+  cats.hidden=players;
+  if(players){
+   body.replaceChildren(el('p','Enter an exact @username and select Search players.','fine'),b('Search players',findPlayer,'brand-button'));
+   return;
+  }
+  const query=q.value.trim().toLowerCase();
+  const list=ranked().filter(game=>(!cats.value||game.genre===cats.value)&&(game.title+' '+game.genre+' '+game.description).toLowerCase().includes(query));
+  body.replaceChildren(list.length?grid(list,true):el('p','No loaded games match.'));
+  const more=catalogueMore();if(more)body.append(more);
  };
- q.oninput=refresh;cats.onchange=refresh;const notice=el('div','','fine');notice.id='notice';notice.setAttribute('role','status');wrap(el('h1','Discover'),q,cats,notice,body);refresh();
+ const findPlayer=async()=>{
+  const query=q.value.trim();
+  if(!/^@?[a-zA-Z0-9_]{3,24}$/.test(query))throw Error('Enter a valid @username.');
+  body.replaceChildren(el('p','Searching…','fine'));
+  try{
+   const r=await api('search-username',{username:query});
+   if(!root.isConnected||discoverState.mode!=='players'||q.value.trim()!==query)return;
+   body.replaceChildren(r.profile?playerRow(r.profile):el('p','No player found.'));
+  }catch(e){if(root.isConnected&&discoverState.mode==='players')body.replaceChildren(el('p',e.message,'error'),b('Retry',findPlayer));}
+ };
+ for(const [mode,label] of auth.hosted?[['games','Games'],['players','Players']]:[]){
+  const tab=b(label,()=>{discoverState.mode=mode;for(const node of modes.children)node.setAttribute('aria-pressed',String(node===tab));refresh()});
+  tab.setAttribute('aria-pressed',String(discoverState.mode===mode));modes.append(tab);
+ }
+ q.oninput=()=>{discoverState.query=q.value;refresh()};
+ cats.onchange=()=>{discoverState.genre=cats.value;refresh()};
+ row.onsubmit=e=>{e.preventDefault();if(discoverState.mode==='players')findPlayer().catch(error=>message(error.message,true));};
+ const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');
+ root.append(pageHeading('Discover'),row,...(auth.hosted?[modes]:[]),cats,notice,body);
+ refresh();
 }
 function showSaved(){
- const root=wrap(el('h1','My Games'),el('p','Pick up a saved game or remove it from your collection.'));const notice=el('p');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
+ const root=wrap(pageHeading('Saved games',()=>window.KiroBack()||go('discover')));const notice=el('p');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const entries=d.saved.map(lookup).filter(Boolean);if(auth.hosted)resolveSaved().catch(e=>message(e.message,true));
  if(!entries.length&&!d.saved.length)root.append(el('p','No games saved yet.'),b('Browse games',()=>go('home')));
  if(auth.hosted)for(const id of d.saved.filter(id=>model?.missingSaved?.has(id))){const unavailable=el('div','','row');unavailable.append(el('p','Unavailable or archived game · '+id),b('Remove',()=>toggleSaved(id).then(showSaved)));root.append(unavailable)}
- for(const g of entries){const row=el('div','','row');row.append(tile(g),b('Remove '+g.title,()=>{return toggleSaved(g.id).then(showSaved)}));root.append(row)}
+ for(const g of entries){const row=el('div','','row kiro-saved-row');row.append(tile(g),b('Remove '+g.title,()=>{return toggleSaved(g.id).then(showSaved)}));root.append(row)}
  const more=accountMore('saved','Load more saved games',showSaved);if(more)root.append(more);
 }
 function profileSource(){return auth.hosted? (model?.mine||[]):d.made;}
@@ -529,6 +978,7 @@ async function overview(uid){
 }
 function showProfile(){
  if(!user)return;
+ updateChrome();
  const ticket=++profileTicket,uid=user.uid,epoch=accessEpoch;
  const valid=()=>user?.uid===uid&&epoch===accessEpoch&&route==='profile'&&ticket===profileTicket;
  const root=wrap();root.classList.add('kp-profile');
@@ -537,46 +987,38 @@ function showProfile(){
   Promise.all([overview(profilePeer),catalogPage(profilePeer)]).then(([result,catalog])=>{if(!valid())return;root.children[1].remove();renderVisitor(host,result,valid,catalog)},error=>{if(valid())profileError(host,error)});return;
  }
  const name=model?.profile?.name||user.name||'Player',made=profileSource(),own=model?.profile||{};
- const top=el('div','','kp-heading');top.append(el('h1',own.username?'@'+own.username:name),b('Settings',()=>profileTab('settings'),'kp-small'));root.append(top);
+ if(profilePanel==='edit'&&auth.hosted){renderProfileEditor(root,own,name,valid);root.append(notice);return;}
+ if(profilePanel==='settings'){renderSettings(root);root.append(notice);return;}
+ if(profilePanel==='wallet'&&auth.hosted){const wallet=el('section');root.append(pageHeading('Kiro Coins',()=>profileTab('published')),wallet,notice);renderWallet(wallet,valid);return;}
+ if(['followers','following'].includes(profilePanel)&&auth.hosted){
+  root.append(pageHeading(profilePanel==='followers'?'Followers':'Following',()=>profileTab('published')));
+  renderFollowPage(root,uid,profilePanel,valid);root.append(notice);return;
+ }
+ const top=el('div','','kp-heading');
+ top.append(iconButton('plus','Create',showCreateSheet),el('h1',own.username?'@'+own.username:'My profile'),iconButton('menu','Settings',()=>profileTab('settings')));root.append(top);
  const head=el('div','','profile-head kp-head'),avatar=avatarNode(name,profileState?.avatar),info=el('div');
  const stat=el('div','','kp-stats'),counts={};
  for(const [key,label,value] of [['games','Games',model?.mineCursor?made.length+'+':made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
   const number=el('strong',value===undefined?'—':String(value));counts[key]=number;
   const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.setAttribute('aria-label',label+(key==='followers'?' — accounts following you':key==='following'?' — accounts you follow':''));x.append(number,el('span',label));stat.append(x);
  }
- info.append(stat);head.append(avatar,info);root.append(head);
- root.append(el('h2',name,'kp-name'),el('p',own.bio||'Add a bio to tell players about yourself.','kp-bio'));
- const badges=el('div','','kp-badges');badges.append(el('span',(model?.creator==='approved'?'Approved creator':'Player'),'kp-chip'),el('span',String(own.coins??d.coins)+' '+(auth.hosted?'coins':'demo coins'),'kp-chip'));root.append(badges);
+ info.append(el('h2',name,'kp-name'),stat);head.append(avatar,info);root.append(head);
+ if(own.bio)root.append(el('p',own.bio,'kp-bio'));
  const actions=el('div','','kp-actions');
- if(auth.hosted)actions.append(b('Edit profile',()=>profileTab('edit'),'brand-button'),b('Find players',()=>profileTab('search')),b('Wallet · Kiro Coins',()=>profileTab('wallet')));
- else actions.append(b('Local account',()=>profileTab('settings')));
+ if(auth.hosted){
+  actions.append(b('Edit profile',()=>profileTab('edit'),'brand-button'));
+  if(own.username)actions.append(b('Share profile',()=>shareProfile(own.username)));
+  actions.append(iconButton('people','Find players',()=>{discoverState.mode='players';go('discover')}));
+ }else actions.append(b('Local account',()=>profileTab('settings')));
  root.append(actions);
  const tabs=el('div','','profile-mode kp-tabs');
- for(const [key,label] of [['published','Games'],['saved','Saved'],['activity','Activity']]){
-  const x=b(label,()=>profileTab(key));x.setAttribute('aria-pressed',String(profilePanel===key));tabs.append(x);
+ for(const [key,label,symbol] of [['published','Games','grid'],['saved','Saved','bookmark'],['activity','Activity','activity']]){
+  const x=b('',()=>profileTab(key));x.append(icon(symbol),el('span',label));x.setAttribute('aria-pressed',String(profilePanel===key));tabs.append(x);
  }
  root.append(tabs);
  const section=el('section','','kp-section');root.append(section,notice);
  const back=()=>profileTab('published');
- if(profilePanel==='edit'&&auth.hosted){
-  section.append(el('h2','Edit profile'));const form=el('form','','kp-form');
-  const field=(label,key,type='text',max=60)=>{const id='kp-'+key,l=el('label',label),x=control(type==='textarea'?'textarea':'input',label);x.id=id;l.htmlFor=id;if(type!=='textarea')x.type=type;x.maxLength=max;x.value=own[key]||'';form.append(l,x);return x;};
-  const username=field('Username','username','text',24),first=field('First name','firstName'),last=field('Last name','lastName'),bio=field('Bio','bio','textarea',300);username.required=first.required=last.required=true;username.autocomplete='username';first.autocomplete='given-name';last.autocomplete='family-name';username.pattern='[a-zA-Z0-9_]{3,24}';
-  const save=b('Save changes',async()=>{if(!form.reportValidity())return;save.disabled=true;try{const r=await api('profile-edit',{username:username.value.trim().toLowerCase(),firstName:first.value,lastName:last.value,bio:bio.value});if(!valid())return;Object.assign(model.profile,r.profile);user={...user,name:r.profile.name};profileState=null;profileStateAt=0;back();message('Profile updated.');}finally{save.disabled=false}},'brand-button');
-  form.onsubmit=e=>{e.preventDefault();save.click()};form.append(save,b('Cancel',back));section.append(form);
-  const photo=el('div','','kp-photo');photo.append(el('h2','Profile photo'),el('p','Choose an image. Kiro crops and compresses it before upload.','fine'));
-  const input=control('input','Choose a profile photo');input.type='file';input.accept='image/jpeg,image/png,image/webp';photo.append(input);
-  const upload=b('Upload photo',async()=>{const file=input.files?.[0];if(!file)throw Error('Choose a photo first.');upload.disabled=true;try{const jpeg=await photoJPEG(file);const r=await api('profile-avatar-set',{jpeg});if(!valid())return;model.profile.avatarUrl=r.avatarUrl;profileState={...profileState,avatar:jpeg};back();message('Photo saved.');}finally{upload.disabled=false}},'brand-button');
-  photo.append(upload,b('Remove photo',async()=>{await api('profile-avatar-set',{jpeg:''});if(!valid())return;model.profile.avatarUrl=null;profileState={...profileState,avatar:null};back();message('Photo removed.')}));section.append(photo);
- }else if(profilePanel==='wallet'&&auth.hosted){
-  renderWallet(section,valid);
- }else if(profilePanel==='settings'){
-  section.append(el('h2','Account settings'),el('p','Signed in as '+(user.email||'local account'),'kp-account'));
-  if(auth.hosted){section.append(el('p',user.verified?'Email verified':'Email verification required','fine'),el('p',user.totp?'Two-factor authentication enabled':'Protect your account with an authenticator app.'),...(!user.totp?[b('Enable two-factor authentication',()=>enrollGate(user),'brand-button')]:[]),b('Send password reset email',async()=>{await auth.reset(user.email);if(valid())message('Password reset email requested. Check your inbox.')}));}
-  section.append(b('Log out',async()=>{await auth.close();await access(null)},'kp-danger'),b('Back',back));
- }else if((profilePanel==='followers'||profilePanel==='following')&&auth.hosted){
-  section.append(el('h2',profilePanel==='followers'?'Followers':'Following'),el('p',profilePanel==='followers'?'People who follow you.':'People you follow.','fine'));renderFollowPage(section,uid,profilePanel,valid);section.append(b('Back',back));
- }else if(profilePanel==='search'&&auth.hosted){
+ if(profilePanel==='search'&&auth.hosted){
   section.append(el('h2','Find players'));const form=el('form'),input=control('input','Search username');input.placeholder='Search exact @username';input.maxLength=25;const result=el('div');
   const search=b('Search',async()=>{const query=input.value.trim();if(!query)throw Error('Enter a username.');search.disabled=true;try{const r=await api('search-username',{username:query});if(!valid())return;result.replaceChildren(r.profile?playerRow(r.profile):el('p','No player found.'))}finally{search.disabled=false}},'brand-button');form.onsubmit=e=>{e.preventDefault();search.click()};form.append(input,search);section.append(form,result,b('Back',back));
  }else if(profilePanel==='saved'){
@@ -590,14 +1032,15 @@ function showProfile(){
   if(auth.hosted){hydrateAccountSection('ledger','profile');const more=accountMore('ledger','Load more coin history',showProfile);if(more)section.append(more);}
   section.append(b('Friends & messages',()=>go('inbox')),b('Make your own game',()=>go('mog')));
  }else{
-  if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(el('h2','No published games yet'),el('p','Create your first private AI game. Post your game publicly when ready.'),b('Make a game',()=>go('mog'),'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
+  if(auth.hosted&&!model.mineReady){section.append(el('p',model.failed.mine?'Could not load your published games.':'Loading published games…','fine'));if(model.failed.mine)section.append(b('Retry',()=>{delete model.failed.mine;loadMine()}));}
+  else if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
  }
  if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
-  overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
+  overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));updateChrome();},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
  }
 }
 function playerRow(person){
- const row=el('button','','kp-player');row.type='button';row.append(avatarNode(person.name),el('span',person.name+' · @'+person.username));row.onclick=()=>{if(person.uid===user?.uid){profileTab('published');return}profilePeer=person.uid;profilePanel='published';showProfile()};return row;
+ const row=el('button','','kp-player');row.type='button';row.append(avatarNode(person.name),el('span',person.name+' · @'+person.username));row.onclick=()=>{if(route!=='profile')go('profile');if(person.uid===user?.uid){profileTab('published');return}profilePeer=person.uid;profilePanel='published';showProfile()};return row;
 }
 function renderFollowPage(host,uid,section,valid){
  const rows=el('div','','kp-list'),more=el('button','Loading…');more.type='button';more.disabled=true;host.append(rows,more);let cursor,started=false;
@@ -610,13 +1053,173 @@ function renderVisitor(host,result,valid,catalog){
  const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Following · Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid()){profileStateAt=0;profileState=null;showProfile();}}finally{follow.disabled=false}},'brand-button');follow.setAttribute('aria-pressed',String(result.isFollowing));actions.append(follow);if(result.followsYou)host.append(el('p','Follows you','kp-chip'));
  const edge=result.friendship;
  if(edge?.status==='pending'){if(edge.received){actions.append(b('Accept friend',async()=>{await api('friend-decision',{id:edge.id,accept:true});if(valid())showProfile()}),b('Decline',async()=>{await api('friend-decision',{id:edge.id,accept:false});if(valid())showProfile()}));}else actions.append(b('Cancel request',async()=>{await api('friend-change',{id:edge.id,action:'cancel'});if(valid())showProfile()}));}
- else if(edge?.status==='accepted')actions.append(b('Message',()=>{dmPeer=person;go('inbox')},'brand-button'),b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
+ else if(edge?.status==='accepted')actions.append(b('Message',()=>{dmPeer={...person,avatar:result.avatar};go('inbox')},'brand-button'),b('Remove friend',async()=>{if(!confirm('Remove this friend?'))return;await api('friend-change',{id:edge.id,action:'remove'});if(valid())showProfile()}));
  else if(!edge)actions.append(b('Add friend',async()=>{await api('friend-request',{userId:person.uid});if(valid())showProfile()}));
  host.append(actions,el('p','Following is separate from friendship. Following a player does not automatically make them a friend.','fine'),list);let published=mergeGames(legacyCommunity(result.games),catalogGames(catalog.games)),next=catalog.nextCursor;const showPublished=()=>{list.replaceChildren(el('h2','Published games'),published.length?grid(published):el('p','No published games yet.','fine'));if(next){const more=b('Load more games',async()=>{more.disabled=true;try{const page=await catalogPage(person.uid,next);if(valid()){published=mergeGames(published,catalogGames(page.games));next=page.nextCursor;showPublished()}}finally{more.disabled=false}});list.append(more)}};showPublished();
 }
-async function photoJPEG(file){
+async function shareProfile(username){
+ const url=new URL('scroll.html',location.href);url.hash=new URLSearchParams({player:username}).toString();
+ if(navigator.share){try{await navigator.share({title:'@'+username+' on Kiro',url:url.href});return}catch(e){if(e.name==='AbortError')return;}}
+ if(navigator.clipboard){await navigator.clipboard.writeText(url.href);message('Profile link copied.');return;}
+ const {panel}=openSheet('Share profile');const link=control('input','Profile link');link.readOnly=true;link.value=url.href;panel.append(link);link.select();
+}
+function renderSettings(root){
+ const back=()=>profileTab('published'),{box,input}=searchBox('Search settings','Search settings');
+ const groups=el('div'),exit=async()=>{await auth.close();await access(null)};
+ const sections=[];
+ if(auth.hosted)sections.push(
+  ['Your account',[
+   ['user','Edit profile',user.email||'',()=>profileTab('edit')],
+   ['shield','Password and security','Send a password reset email',async()=>{await auth.reset(user.email);message('Password reset email requested. Check your inbox.')}],
+   ...(!user.totp?[['shield','Two-factor authentication','Set up an authenticator app',()=>enrollGate(user)]]:[])
+  ]],
+  ['Your activity',[
+   ['bookmark','Saved games','Browse your collection',()=>go('saved')],
+   ['grid','Published games','View games on your profile',back],
+   ['activity','Game activity','Local scores and progress',()=>profileTab('activity')],
+   ['wallet','Wallet and referrals','Kiro Coins and transaction history',()=>profileTab('wallet')]
+  ]],
+  ['Communication',[
+   ['chat','Friends and messages','Accepted friends and requests',()=>go('inbox')],
+   ['phone','Call permissions','Microphone and camera access',()=>{
+    const {panel}=openSheet('Call permissions');
+    panel.append(el('p','Kiro requests microphone access when you join a call and camera access when you turn on video. To change access, open Kiro in your device settings.'));
+   }]
+  ]]
+ );
+ sections.push(['Support',[['info','About Kiro','Game creation and single-player arcade',()=>{
+  const {panel}=openSheet('About Kiro');panel.append(el('p','K.I.R.O brings original games, AI Studio, and friend chat together.'));
+ }]]],['Login',[['logout','Sign out',user.email||'',exit,'kp-danger']]]);
+ const draw=()=>{
+  const q=input.value.trim().toLowerCase();groups.replaceChildren();
+  for(const [group,entries] of sections){
+   const matches=entries.filter(([,title,detail])=>(group+' '+title+' '+detail).toLowerCase().includes(q));
+   if(!matches.length)continue;
+   const region=el('section','','kiro-settings-group');region.append(el('h2',group),...matches.map(x=>actionRow(...x)));groups.append(region);
+  }
+  if(!groups.children.length)groups.append(el('p','No matching settings.','fine'));
+ };
+ input.oninput=draw;root.append(pageHeading('Settings',back),box,groups);draw();
+}
+function renderProfileEditor(root,own,name,valid){
+ const back=()=>profileTab('published'),form=el('form','','kp-form'),photo=el('div','','kiro-edit-photo');
+ let avatar=avatarNode(name,profileState?.avatar);
+ const photoNotice=el('p','','fine');photoNotice.setAttribute('role','status');
+ const update=jpeg=>{const next=avatarNode(name,jpeg);avatar.replaceWith(next);avatar=next;updateChrome();};
+ let photoBusy=false;
+ const setPhoto=async jpeg=>{
+  if(photoBusy)return;
+  photoBusy=true;
+  try{
+   const r=await api('profile-avatar-set',{jpeg});
+   if(!valid())return;
+   model.profile.avatarUrl=r.avatarUrl;profileState={...profileState,avatar:jpeg||null};update(jpeg);
+   photoNotice.textContent=jpeg?'Photo saved.':'Photo removed.';
+  }finally{photoBusy=false;}
+ };
+ const picker=control('input','Choose a profile photo');
+ picker.type='file';picker.accept='image/jpeg,image/png,image/webp';picker.hidden=true;
+ picker.onchange=async()=>{
+  const file=picker.files?.[0];picker.value='';if(!file||!valid())return;
+  try{await cropPhoto(file,valid,setPhoto)}catch(e){if(valid())photoNotice.textContent=e.message;}
+ };
+ const picture=b('Edit profile picture',()=>{
+  const {panel}=openSheet('Profile picture'),preview=el('div','','kiro-edit-photo');
+  preview.append(avatarNode(name,profileState?.avatar));panel.append(preview);
+  panel.append(actionRow('image','Choose from library','',()=>{closeSocialSheet();picker.click()}));
+  if(nativePhoto)panel.append(actionRow('image','Take photo','',()=>{
+   if(photoResult)throw Error('Camera is already open.');
+   closeSocialSheet();
+   photoResult=async(jpeg,error)=>{
+    if(!valid())return;
+    if(error){photoNotice.textContent=error;return;}
+    if(!jpeg)return;
+    try{
+     const bytes=Uint8Array.from(atob(jpeg),character=>character.charCodeAt(0));
+     await cropPhoto(new Blob([bytes],{type:'image/jpeg'}),valid,setPhoto);
+    }catch(e){if(valid())photoNotice.textContent=e.message;}
+   };
+   try{window.gameHost.postMessage(JSON.stringify({type:'profile:take-photo'}));}
+   catch(e){photoResult=null;photoNotice.textContent='Could not open the camera.';}
+  }));
+  if(model.profile.avatarUrl||profileState?.avatar)panel.append(actionRow('trash','Remove current picture','',async()=>{closeSocialSheet();await setPhoto('')},'kp-danger'));
+ },'subtle');
+ photo.append(avatar,picture,picker,photoNotice);
+ if(auth.hosted&&own.avatarUrl&&profileState?.avatar===undefined)overview(user.uid).then(r=>{if(valid()&&!photoBusy){profileState=r;update(r.avatar)}}).catch(()=>{});
+ const field=(label,key,type='text',max=60)=>{
+  const box=el('label',label,'kiro-field'),input=el(type==='textarea'?'textarea':'input');
+  if(type!=='textarea')input.type=type;
+  input.maxLength=max;input.value=own[key]||'';box.append(input);form.append(box);return input;
+ };
+ const username=field('Username','username','text',24),first=field('First name','firstName'),last=field('Last name','lastName'),bio=field('Bio','bio','textarea',300);
+ username.required=first.required=last.required=true;
+ username.autocomplete='username';first.autocomplete='given-name';last.autocomplete='family-name';username.pattern='[a-zA-Z0-9_]{3,24}';
+ const feedback=el('p','','fine');feedback.setAttribute('role','status');
+ const save=el('button','Save changes','brand-button');save.type='submit';
+ form.onsubmit=async e=>{
+  e.preventDefault();if(save.disabled)return;save.disabled=true;feedback.textContent='Saving…';
+  try{
+   const r=await api('profile-edit',{username:username.value.trim().toLowerCase(),firstName:first.value,lastName:last.value,bio:bio.value});
+   if(!valid())return;
+   Object.assign(model.profile,r.profile);user={...user,name:r.profile.name};profileStateAt=0;back();message('Profile updated.');
+  }catch(e){if(valid())feedback.textContent=e.message;}
+  finally{save.disabled=false;}
+ };
+ form.append(feedback,save,b('Cancel',back));root.append(pageHeading('Edit profile',back),photo,form);
+}
+async function cropPhoto(file,valid,save){
  if(file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP image under 8 MB.');
- const image=await createImageBitmap(file);try{const side=Math.min(image.width,image.height);if(!side)throw Error('Invalid photo.');const canvas=document.createElement('canvas');canvas.width=canvas.height=160;const ctx=canvas.getContext('2d');ctx.fillStyle='#222';ctx.fillRect(0,0,160,160);ctx.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,160,160);for(const quality of [.8,.65,.5,.35,.2]){const value=canvas.toDataURL('image/jpeg',quality).split(',')[1];if(value&&value.length<=12000)return value;}throw Error('Photo is too large. Try a simpler image.');}finally{image.close()}
+ const image=await createImageBitmap(file,{imageOrientation:'from-image'});
+ if(!valid()){image.close();return;}
+ const {sheet,panel}=openSheet('Crop photo'),canvas=el('canvas','','kiro-crop-canvas');
+ const size=320,ctx=canvas.getContext('2d'),base=size/Math.min(image.width,image.height);
+ canvas.width=canvas.height=size;
+ const zoom=control('input','Zoom');zoom.type='range';zoom.min='1';zoom.max='5';zoom.step='.01';zoom.value='1';
+ const zoomLabel=el('label','Zoom','kiro-crop-zoom');zoomLabel.append(zoom);
+ let x=0,y=0,scale=base,previous=null;
+ const fingers=new Map();
+ const drawImage=(target,output)=>{
+  const factor=output/size;
+  target.fillStyle='#201e29';target.fillRect(0,0,output,output);
+  target.drawImage(image,(x+(size-image.width*scale)/2)*factor,(y+(size-image.height*scale)/2)*factor,image.width*scale*factor,image.height*scale*factor);
+ };
+ const draw=()=>{
+  x=Math.max(-(image.width*scale-size)/2,Math.min(x,(image.width*scale-size)/2));
+  y=Math.max(-(image.height*scale-size)/2,Math.min(y,(image.height*scale-size)/2));
+  drawImage(ctx,size);ctx.beginPath();ctx.rect(0,0,size,size);ctx.arc(size/2,size/2,size/2-1,0,2*Math.PI,true);
+  ctx.fillStyle='#0a0812c9';ctx.fill('evenodd');ctx.beginPath();ctx.arc(size/2,size/2,size/2-1,0,2*Math.PI);ctx.strokeStyle='#f4e8ff';ctx.stroke();
+ };
+ const gesture=()=>{
+  const [a,b]=[...fingers.values()];
+  return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(a.x-b.x,a.y-b.y)}:a||null;
+ };
+ const point=e=>{const rect=canvas.getBoundingClientRect();return {x:(e.clientX-rect.left)*size/rect.width,y:(e.clientY-rect.top)*size/rect.height,distance:0}};
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,point(e));previous=gesture();};
+ canvas.onpointermove=e=>{
+  if(!fingers.has(e.pointerId))return;
+  fingers.set(e.pointerId,point(e));const next=gesture(),oldScale=scale;
+  if(previous.distance&&next.distance){scale=Math.max(base,Math.min(base*5,scale*next.distance/previous.distance));zoom.value=String(scale/base);}
+  x=next.x-size/2+(x+size/2-previous.x)*scale/oldScale;
+  y=next.y-size/2+(y+size/2-previous.y)*scale/oldScale;
+  previous=next;draw();
+ };
+ canvas.onlostpointercapture=e=>{fingers.delete(e.pointerId);previous=gesture();};
+ zoom.oninput=()=>{scale=base*Number(zoom.value);draw();};
+ const note=el('p','Drag to reposition. Pinch or use the zoom slider.','fine');
+ const confirm=b('Use this photo',async()=>{
+  if(confirm.disabled||!valid())return;
+  confirm.disabled=true;
+  try{
+   const output=el('canvas');output.width=output.height=160;drawImage(output.getContext('2d'),160);
+   let jpeg;
+   for(const quality of [.8,.65,.5,.35,.2]){const encoded=output.toDataURL('image/jpeg',quality).split(',')[1];if(encoded&&encoded.length<=12000){jpeg=encoded;break;}}
+   if(!jpeg)throw Error('Photo is too large. Try a simpler image.');
+   await save(jpeg);if(socialSheet===sheet)closeSocialSheet();
+  }catch(e){note.textContent=e.message;}
+  finally{confirm.disabled=false;}
+ },'brand-button');
+ sheet.cleanup=()=>image.close();
+ panel.append(canvas,zoomLabel,note,confirm,b('Cancel',closeSocialSheet));draw();
 }
 function choice(name,value,holder){
  const x=b(name,()=>{selected=value;render()});x.setAttribute('aria-pressed',String(selected===value));holder.append(x);
@@ -637,7 +1240,7 @@ function renderWallet(host,valid){
  };
  load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
 }
-let aiStudioSelection=null,legacyStudio=false,nativeMogPreview=false;
+let aiStudioSelection=null,legacyStudio=false,nativeMogPreview=false,studioIntent=null;
 window.KiroEnableNativeMogPreview=enabled=>{nativeMogPreview=enabled===true&&typeof window.gameHost?.postMessage==='function'};
 window.KiroMogPreviewReturned=()=>{if(route==='mog'){const n=document.getElementById('mog-preview-status');if(n)n.textContent='Returned to AI Studio. No coins charged for preview.';else message('Returned to AI Studio.')}};
 function showAiStudio(root){
@@ -713,6 +1316,10 @@ function showAiStudio(root){
   else for(const g of publications.games){const card=el('div','','work-card');card.append(el('h3',g.title),el('p','@'+g.creatorName+' · version '+g.version,'fine'));if(nativeMogPreview)card.append(b('Play isolated preview · free',async()=>{const p=await api('mog-publication-source',{id:g.id});if(valid())playSource(p.sourceHtml)}));else card.append(el('p','Published AI games require the updated Android isolated player.','fine'));communitySection.append(card);}
   const core=[balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),receipt,projects,provider,...(picked?[mode]:[]),prompt,cost,generate,generationStatus,submissionSection,communitySection];
   host.replaceChildren(...core);
+  const intent=studioIntent;studioIntent=null;
+  if(intent==='projects'||(intent==='publish'||intent==='refine')&&!picked)projects.focus();
+  else if(intent==='publish')submissionSection.scrollIntoView({block:'start'});
+  else if(intent==='refine'||intent==='prompt')prompt.scrollIntoView({block:'nearest'});
   if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Private game creation is available to signed-in users. Generation spends coins; preview is free in the Android isolated player. '+(info.publicationEnabled?'Direct AI publication is enabled in this environment.':'Public publishing is disabled.'):'AI generation is temporarily unavailable. You can still open saved versions.','fine'));
   if(info.sourcePilotEnabled){
    const diagnostic=el('section','','ke-diagnostic'),resultBox=el('div','Not checked yet. No coins are charged.','fine');resultBox.setAttribute('role','status');resultBox.setAttribute('aria-live','polite');
@@ -761,7 +1368,7 @@ function verifiedMath(stage,game,launchSeq){
 }
 
 function showMog(legacy=legacyStudio){
- const root=wrap(b('‹ Profile',()=>{if(!window.KiroBack())go('profile')}),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
+ const root=wrap(pageHeading('Make Your Own Game',()=>window.KiroBack()||go('profile')));
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const level=auth.hosted?(model?.creator||'not_applied'):d.creator;
  // Private AI creation is independent of creator publication approval.
@@ -914,11 +1521,20 @@ function closeGame(restoreFocus=true){
  notifyNative();
  const trigger=returnFocus;returnFocus=null;
  if(restoreFocus&&trigger?.isConnected)trigger.focus({preventScroll:true});
- if(restoreFocus&&auth.hosted&&model?.homeReady&&route==='home'&&$('.game-feed button[aria-label="Save"]:disabled'))redrawAfterSync();
+ if(restoreFocus&&auth.hosted&&model?.homeReady&&route==='scroll'&&$('.game-feed button[aria-label="Save"]:disabled'))redrawAfterSync();
  return true;
 }
 window.KiroCloseGame=()=>closeGame();
-function launch(g){
+const enginesWithoutRules=new Set(['hidden-objects','tower-stack','snake']);
+async function ensureEngine(game){
+ if(window.KiroEngines.has(game.id))return;
+ if(!built.some(item=>item.engine==='v2'&&item.id===game.id))throw Error('Unknown game engine');
+ const folder='engines/'+game.id+'/';
+ if(!enginesWithoutRules.has(game.id))await loadScript(folder+'rules.js');
+ await loadScript(folder+'engine.js');
+ if(!window.KiroEngines.has(game.id))throw Error('Game engine unavailable');
+}
+async function launch(g){
   if(g.mogPublication){if(callSession){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
   const trigger=userDialog.open?returnFocus:document.activeElement;
@@ -933,6 +1549,7 @@ function launch(g){
   // Use a fixed, regular document layer and manage the focus/background lock explicitly.
   userDialog.setAttribute('open','');$('#shell').inert=true;placeCallPanel();
   notifyNative();$('#close-game').focus({preventScroll:true});
+  const openingSeq=seq;
   try{
   if(verified)prism($('#stage'),g,seq);
   else if(g.genre==='Runner'){
@@ -944,8 +1561,11 @@ function launch(g){
     runnerTimeout=setTimeout(()=>{
       if(userDialog.open&&seq===launchSeq&&!runnerReady)playerError(g,'The game did not finish loading. Please retry.');
     },8000);
-  }else if(window.KiroConsole&&window.KiroEngines&&window.KiroEngines.has(g.id)){
-    $('#game-controls').hidden=true;
+  }else if(g.engine==='v2'){
+    const launchSeq=seq;
+    $('#game-controls').hidden=true;$('#game-state').textContent='Loading game…';
+    await ensureEngine(g);
+    if(!userDialog.open||seq!==launchSeq)return;
     $('#game-state').textContent='Unverified preview results · no online coins';
     record(g);
     v2Console=window.KiroConsole.create({game:g,mount:$('#stage'),sdk,player:user.uid,best:d.best[g.id]||0,
@@ -962,6 +1582,7 @@ function launch(g){
       if(result.win){if(!d.wins.includes(g.id))markComplete(g,result.score);creditDemo(g)}write();sdk.emit('session:end',{...result,gameId:g.id,session:seq});}
   });
   }catch(err){
+    if(!userDialog.open||seq!==openingSeq)return;
     console.error('Kiro playback could not open',err?.name||'Error');
     playerError(g,'Could not load this game. Please retry.');
   }

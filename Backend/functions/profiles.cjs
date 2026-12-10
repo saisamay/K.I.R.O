@@ -29,18 +29,21 @@ function createProfiles(db,directory,clock=Date.now){
  const user=uid=>db.collection('users').doc(uid);
  const media=uid=>user(uid).collection('media').doc('avatar');
  const count=async query=>(await query.count().get()).data().count;
- async function avatar(uid){
-  if(!validUid(uid)||!await directory.byId(uid))return null;
+ async function avatarImage(uid){
   const jpeg=(await media(uid).get()).data()?.jpeg;
   if(typeof jpeg!=='string')return null;
   try{jpegBytes(jpeg);return jpeg}catch{return null}
+ }
+ async function avatar(uid){
+  if(!validUid(uid)||!await directory.byId(uid))return null;
+  return avatarImage(uid);
  }
  async function overview(uid,peer){
   const profile=await directory.byId(peer);if(!profile)deny('Player unavailable',404);
   const col=db.collection('followers');
   const [followers,following,image,edge,reverseEdge,friend,application]=await Promise.all([
    count(col.where('followedUid','==',peer)),count(col.where('followerUid','==',peer)),
-   profile.avatarUrl?avatar(peer):null,
+   profile.avatarUrl?avatarImage(peer):null,
    uid===peer?null:col.doc(pairId(uid,peer)).get(),
    uid===peer?null:col.doc(pairId(peer,uid)).get(),
    uid===peer?null:db.collection('friendships').doc(pairKey(uid,peer)).get(),
@@ -64,6 +67,6 @@ function createProfiles(db,directory,clock=Date.now){
   });
   return avatarUrl;
  }
- return {overview,avatar,setAvatar};
+ return {overview,avatar,avatarImage,setAvatar};
 }
 module.exports={createProfiles,jpegBytes};

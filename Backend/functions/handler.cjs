@@ -122,6 +122,7 @@ return async(req,res)=>{
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
   if(path==='call-current')return res.json(await calls.current(uid));
+  if(path==='call-history')return res.json(await calls.history(uid,b.userId));
   if(path==='call-start')return res.json(await calls.start(uid,b));
   if(path==='call-answer')return res.json(await calls.answer(uid,b));
   if(path==='call-end')return res.json(await calls.end(uid,b));
@@ -149,12 +150,13 @@ return async(req,res)=>{
   if(path==='mog-publications')return res.json(await mog.publications());
   if(path==='mog-publication-source')return res.json(await mog.publicationSource(b.id));
   if(path==='home-data'){
-   const [application,saved,published]=await Promise.all([
+   const [application,saved,published,avatar]=await Promise.all([
     d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
-    db.collection('publishedGames').orderBy('published','desc').limit(30).get()
+    db.collection('publishedGames').orderBy('published','desc').limit(30).get(),
+    profile.avatarUrl?profiles.avatarImage(uid).catch(()=>null):null
    ]);
    mark('data');timing();
-   return res.json({uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied',
+   return res.json({uid,profile:workspace(profile,true),avatar,admin:auth.admin===true,creator:application?.status||'not_applied',
     saved:{items:saved.docs.map(x=>x.id),nextCursor:saved.nextCursor},
     published:published.docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))});
   }

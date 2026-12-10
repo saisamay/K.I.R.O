@@ -12,6 +12,12 @@ import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
 import android.webkit.ValueCallback
 import android.net.Uri
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.graphics.Bitmap
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import android.webkit.WebSettings
 import android.webkit.SslErrorHandler
@@ -56,14 +62,83 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 class MainActivity : ComponentActivity() {
     private var arcade: WebView? = null
     private var backInFlight = false
+    private var previousAudioMode: Int? = null
+    private var previousSpeaker = false
+
+    @Suppress("DEPRECATION")
+    private fun setCallSpeaker(enabled: Boolean) {
+        val audio = getSystemService(AudioManager::class.java)
+        if (!enabled) {
+            val mode = previousAudioMode ?: return
+            if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+            else audio.isSpeakerphoneOn = previousSpeaker
+            audio.mode = mode
+            previousAudioMode = null
+            return
+        }
+        if (previousAudioMode != null) return
+        previousAudioMode = audio.mode
+        if (Build.VERSION.SDK_INT < 31) previousSpeaker = audio.isSpeakerphoneOn
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        if (Build.VERSION.SDK_INT >= 31) {
+            val speaker = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            if (speaker == null || !audio.setCommunicationDevice(speaker)) setCallSpeaker(false)
+        } else audio.isSpeakerphoneOn = true
+    }
+
     private var mogPreviewOpen = false
     private val mogPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         mogPreviewOpen = false
         arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null)
     }
+    private var takingAvatar = false
+    private fun returnAvatarPhoto(jpeg: String? = null, error: String? = null) {
+        takingAvatar = false
+        if (isTrustedHostedPage()) {
+            val value = jpeg?.let(JSONObject::quote) ?: "null"
+            val failure = error?.let(JSONObject::quote) ?: "null"
+            arcade?.evaluateJavascript("window.KiroAvatarPhotoResult?.($value,$failure)", null)
+        }
+    }
+    private val avatarCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (!takingAvatar) return@registerForActivityResult
+        if (bitmap == null) {
+            returnAvatarPhoto()
+        } else {
+            val encoded = ByteArrayOutputStream().use { cameraBytes ->
+                if (bitmap.compress(Bitmap.CompressFormat.JPEG, 85, cameraBytes) && cameraBytes.size() <= 350_000)
+                    Base64.encodeToString(cameraBytes.toByteArray(), Base64.NO_WRAP)
+                else null
+            }
+            if (encoded == null) returnAvatarPhoto(error = "Could not prepare the camera photo.")
+            else returnAvatarPhoto(jpeg = encoded)
+        }
+    }
+    private fun openAvatarCamera() {
+        if (!isTrustedHostedPage()) {
+            takingAvatar = false
+            return
+        }
+        try { avatarCamera.launch(null) }
+        catch (_: Exception) { returnAvatarPhoto(error = "No camera app is available.") }
+    }
+    private val avatarCameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (takingAvatar) {
+            if (granted) openAvatarCamera()
+            else returnAvatarPhoto(error = "Camera permission was denied. Allow access in device settings or choose from the library.")
+        }
+    }
+    private fun isTrustedHostedPage(): Boolean {
+        val page = Uri.parse(arcade?.url.orEmpty())
+        val expected = Uri.parse(BuildConfig.CLUB_URL)
+        return BuildConfig.CLUB_URL.isNotBlank() && page.scheme == "https" &&
+            page.path == "/scroll.html" && page.encodedAuthority == expected.encodedAuthority
+    }
     private var mediaRequest: PermissionRequest? = null
     private var mediaPrompt: AlertDialog? = null
+    private var mediaPermissionInFlight = false
     private val mediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        mediaPermissionInFlight = false
         val request = mediaRequest
         mediaRequest = null
         if (request != null) {
@@ -82,7 +157,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun cancelMedia() { mediaPrompt?.dismiss(); mediaPrompt = null; mediaRequest?.deny(); mediaRequest = null }
     private var photoCallback: ValueCallback<Array<Uri>>? = null
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val callback = photoCallback
         photoCallback = null
         val mime = uri?.let { runCatching { contentResolver.getType(it) }.getOrNull() }
@@ -97,7 +172,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             BackHandler { goBack() }
-            Column(Modifier.fillMaxSize().background(Color(0xFF0D0C17)).safeDrawingPadding().imePadding()) {
+            Column(Modifier.fillMaxSize().background(Color(0xFF14131B)).safeDrawingPadding().imePadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = {
@@ -105,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(it)).build()
                         WebView(it).apply {
                             arcade = this
-                            setBackgroundColor(android.graphics.Color.rgb(13, 12, 23))
+                            setBackgroundColor(android.graphics.Color.rgb(20, 19, 27))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -116,14 +191,18 @@ class MainActivity : ComponentActivity() {
                             webChromeClient = object : WebChromeClient() {
                                 override fun onPermissionRequest(request: PermissionRequest) {
                                     runOnUiThread {
-                                        if (!trustedMedia(request) || mediaRequest != null) { request.deny(); return@runOnUiThread }
+                                        if (!trustedMedia(request) || mediaRequest != null || mediaPermissionInFlight) { request.deny(); return@runOnUiThread }
                                         mediaRequest = request
                                         val camera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                                         mediaPrompt = AlertDialog.Builder(this@MainActivity).setTitle(if (camera) "Enable camera for this call?" else "Enable microphone for this call?").setMessage("Media is shared with the other call participant only after you allow access.").setPositiveButton("Allow") { _, _ ->
                                             mediaPrompt = null
                                             if (mediaRequest !== request || !trustedMedia(request)) { cancelMedia(); return@setPositiveButton }
                                             val missing = request.resources.mapNotNull { mediaPermission(it) }.distinct().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                                            if (missing.isEmpty()) { mediaRequest = null; request.grant(request.resources) } else mediaPermissions.launch(missing.toTypedArray())
+                                            if (missing.isEmpty()) { mediaRequest = null; request.grant(request.resources) } else {
+                                                mediaPermissionInFlight = true
+                                                try { mediaPermissions.launch(missing.toTypedArray()) }
+                                                catch (_: Exception) { mediaPermissionInFlight = false; cancelMedia() }
+                                            }
                                         }.setNegativeButton("Deny") { _, _ -> cancelMedia() }.setOnCancelListener { cancelMedia() }.create()
                                         mediaPrompt?.show()
                                     }
@@ -136,13 +215,13 @@ class MainActivity : ComponentActivity() {
                                     val imageOnly = params.acceptTypes.isNotEmpty() && params.acceptTypes.all { it in setOf("image/jpeg", "image/png", "image/webp", "image/*") }
                                     if (!allowed || !imageOnly || params.mode != FileChooserParams.MODE_OPEN || params.isCaptureEnabled || photoCallback != null) { callback.onReceiveValue(null); return true }
                                     photoCallback = callback
-                                    try { photoPicker.launch("image/*") } catch (_: Exception) { cancelPhoto() }
+                                    try { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } catch (_: Exception) { cancelPhoto() }
                                     return true
                                 }
                             }
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
-                                    cancelPhoto(); cancelMedia()
+                                    cancelPhoto(); cancelMedia(); runCatching { setCallSpeaker(false) }
                                     nativeTab.value = null
                                     pageError.value = false
                                 }
@@ -153,7 +232,7 @@ class MainActivity : ComponentActivity() {
                                         parsed.authority == android.net.Uri.parse(BuildConfig.CLUB_URL).authority &&
                                         parsed.path == "/scroll.html"
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) {
-                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28});window.KiroEnableNativeCalls?.()", null)
+                                        view.evaluateJavascript("if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28});window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -204,6 +283,25 @@ class MainActivity : ComponentActivity() {
                                                 val evt = JSONObject(data)
                                                 // Preview-only data. Never treat a WebView event as reward proof.
                                                 when (evt.optString("type")) {
+                                                    "call:audio-route" -> {
+                                                        val expected = Uri.parse(BuildConfig.CLUB_URL)
+                                                        if (isTrustedHostedPage() && sourceOrigin.encodedAuthority == expected.encodedAuthority) {
+                                                            runCatching { setCallSpeaker(evt.optBoolean("speaker")) }
+                                                            arcade?.evaluateJavascript("window.KiroNativeAudioRouteChanged?.(${previousAudioMode != null})", null)
+                                                        }
+                                                    }
+                                                    "profile:take-photo" -> {
+                                                        val expected = Uri.parse(BuildConfig.CLUB_URL)
+                                                        if (isTrustedHostedPage() && sourceOrigin.encodedAuthority == expected.encodedAuthority && !takingAvatar) {
+                                                            if (mediaRequest != null || mediaPermissionInFlight) {
+                                                                returnAvatarPhoto(error = "Finish the call permission request before taking a photo.")
+                                                            } else {
+                                                                takingAvatar = true
+                                                                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openAvatarCamera()
+                                                                else avatarCameraPermission.launch(Manifest.permission.CAMERA)
+                                                            }
+                                                        }
+                                                    }
                                                     "shell:route" -> {
                                                         val tab = evt.optString("route")
                                                         nativeTab.value = if (tab in listOf("home", "discover", "saved", "profile", "mog", "inbox")) tab else null
@@ -293,7 +391,7 @@ class MainActivity : ComponentActivity() {
             if (BuildConfig.CLUB_URL.isBlank()) "$LOCAL_ORIGIN/assets/scroll.html"
             else BuildConfig.CLUB_URL + "/scroll.html"
     }
-    override fun onDestroy() { cancelPhoto(); cancelMedia(); super.onDestroy() }
+    override fun onDestroy() { cancelPhoto(); cancelMedia(); runCatching { setCallSpeaker(false) }; super.onDestroy() }
     override fun onPause() { arcade?.onPause(); super.onPause() }
     override fun onResume() { super.onResume(); arcade?.onResume() }
 }
