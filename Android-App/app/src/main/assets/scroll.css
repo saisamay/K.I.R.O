@@ -18,3 +18,5 @@
 .ke-diagnostic{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:6px}.ke-diagnostic p{margin:4px 0;overflow-wrap:anywhere}.ke-connected{color:#9de8b3}.ke-diagnostic button{width:100%}
 
 .ke-receipt:empty,.ke-generation-status:empty{display:none}.ke-receipt{display:grid;gap:5px;border:1px solid var(--line);border-radius:12px;padding:12px}.ke-receipt p,.ke-generation-status{margin:0;overflow-wrap:anywhere}.ke-generation-status{padding:8px;color:#e1d8f5}
+
+.ke-receipt label{font-weight:600;font-size:13px;margin-top:6px}.ke-receipt input,.ke-receipt textarea,.ke-receipt select{width:100%;box-sizing:border-box}.ke-receipt textarea{min-height:86px}

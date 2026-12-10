@@ -17,14 +17,15 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  const canonicalVersion=(id,n)=>game(id).collection('versions').doc(String(n));
  const text=(value,n)=>typeof value==='string'?value.trim().slice(0,n):'';
  const publicationEnabled=()=>env.MOG_PUBLICATION_ENABLED==='1';
+ const categories=Object.freeze({arcade:'Arcade',puzzle:'Puzzle',strategy:'Strategy',hidden:'Hidden Object',numbers:'Numbers',word:'Word'});
  const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,provider:o.provider,expiresAt:o.expiresAt,providerAttempts:o.providerAttempts||1,...(o.actualModel?{model:o.actualModel}:{}),...(o.providerHttpStatus?{providerHttpStatus:o.providerHttpStatus}:{}),...(o.failure?{failure:o.failure}:{})});
- const publicSubmission=s=>({id:s.id,projectId:s.projectId,version:s.version,title:s.title,status:s.status,submittedAt:s.submittedAt,reviewedAt:s.reviewedAt??null,feedback:s.feedback??null,publishedId:s.publishedId??null});
- const publicPublication=p=>({id:p.id,title:p.title,creatorName:p.creatorName,ownerUid:p.ownerUid,version:p.version,publishedAt:p.publishedAt});
+ const publicSubmission=s=>({id:s.id,projectId:s.projectId,version:s.version,title:s.title,description:s.description||'AI-created game',categoryId:s.categoryId||'arcade',status:s.status,submittedAt:s.submittedAt,reviewedAt:s.reviewedAt??null,feedback:s.feedback??null,publishedId:s.publishedId??null});
+ const publicPublication=p=>({id:p.id,title:p.title,description:p.description||'AI-created game',categoryId:p.categoryId||'arcade',creatorName:p.creatorName,ownerUid:p.ownerUid,version:p.version,publishedAt:p.publishedAt});
  const byNewest=(a,b)=>(b.submittedAt||b.publishedAt||0)-(a.submittedAt||a.publishedAt||0);
  // Global private-creation switch; authenticated active accounts only. Publication is separately gated.
  const generationEnabled=()=>env.MOG_SOURCE_PILOT_ENABLED==='1';
  const mayPublish=admin=>admin===true&&publicationEnabled();
- async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,MOG_ATTEMPTS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0)),successes=Math.max(0,MOG_SUCCESS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogCompleted||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),remaining:limits,attemptsRemaining:attempts,successesRemaining:successes,resetAt:(today+1)*86400000}}
+ async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,MOG_ATTEMPTS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0)),successes=Math.max(0,MOG_SUCCESS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogCompleted||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),publicationCategories:Object.entries(categories).map(([id,name])=>({id,name})),remaining:limits,attemptsRemaining:attempts,successesRemaining:successes,resetAt:(today+1)*86400000}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
  async function settle(uid,operationId,output,failure='Reservation expired or project changed',providerHttpStatus=null){
@@ -94,22 +95,24 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  async function submit(uid,b){
   if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);
   const {projectId,version:number}=b,p=project(uid,projectId),id=hash('mog-submission',uid,projectId,number);
+  const title=text(b.title,80),description=text(b.description,300),categoryId=b.categoryId;
+  if(!title||!description||!Object.hasOwn(categories,categoryId)||b.title.length>80||b.description.length>300)deny('Enter a game title, description and category');
   return db.runTransaction(async t=>{
    const gid=gameId(uid,projectId),gRef=game(gid),vRef=canonicalVersion(gid,number),rRef=canonicalReview(gid,number);
-   const [a,pRow,vRow,existing,u,g,cv,cr,category]=await Promise.all([row(t,app(uid)),row(t,p),row(t,p.collection('versions').doc(String(number))),row(t,submission(id)),row(t,user(uid)),row(t,gRef),row(t,vRef),row(t,rRef),row(t,db.collection('gameCategories').doc('arcade'))]);
-   if(!active(u)||a?.status!=='approved')deny('Creator approval required',403);
+   const [pRow,vRow,existing,u,g,cv,cr,category]=await Promise.all([row(t,p),row(t,p.collection('versions').doc(String(number))),row(t,submission(id)),row(t,user(uid)),row(t,gRef),row(t,vRef),row(t,rRef),row(t,db.collection('gameCategories').doc(categoryId))]);
+   if(!active(u))deny('Active account required',403);
    if(!pRow||!vRow||number>pRow.version)deny('Generated version unavailable',404);
-   if(existing)return publicSubmission(existing);
+   if(existing){if(existing.title!==title||existing.description!==description||existing.categoryId!==categoryId)deny('This version already has a submission; its details cannot be changed',409);return publicSubmission(existing)}
    if(!category||cv||cr||g&&(g.ownerUid!==uid||g.source!=='creator'||g.status==='archived'))deny('Catalogue record conflict',409);
-   const html=validateSource(vRow.html),time=clock(),data={id,gameId:gid,ownerUid:uid,projectId,version:number,title:text(pRow.title,80)||'AI game',prompt:text(vRow.prompt,2400),provider:text(vRow.provider,32),model:text(vRow.model,100),sourceHash:hash(html),status:'submitted',submittedAt:time,reviewedAt:null,reviewerAdminUid:null,feedback:null,publishedId:null};
-   if(!g)t.create(gRef,{ownerUid:uid,categoryId:'arcade',parentGameId:null,title:data.title,description:text(data.prompt,300)||'AI-created game',thumbnailUrl:null,isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'submitted',playCount:0,activeVersionId:null,createdAt:time,publishedAt:null,source:'creator',genre:'AI Game',icon:'✦',color:'#584f92'});
+   const html=validateSource(vRow.html),time=clock(),data={id,gameId:gid,ownerUid:uid,projectId,version:number,title,description,categoryId,prompt:text(vRow.prompt,2400),provider:text(vRow.provider,32),model:text(vRow.model,100),sourceHash:hash(html),status:'submitted',submittedAt:time,reviewedAt:null,reviewerAdminUid:null,feedback:null,publishedId:null};
+   if(!g)t.create(gRef,{ownerUid:uid,categoryId,parentGameId:null,title,description,thumbnailUrl:null,isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'submitted',playCount:0,activeVersionId:null,createdAt:time,publishedAt:null,source:'creator',genre:categories[categoryId],icon:'✦',color:'#584f92'});
    t.create(vRef,{gameId:gid,versionNumber:number,promptText:data.prompt,authorUid:uid,aiModelName:data.model||data.provider,engineVersion:'kiro-mog-html-v1',sdkVersion:'kiro-sdk-v1',stylePresetId:null,bundleUrl:null,runtimeEntry:'isolated-mog:'+id,config:{engine:'mog-html-v1',publicationId:id,sourceHash:data.sourceHash},createdAt:time});
    t.create(rRef,{gameId:gid,versionId:String(number),submittedByUid:uid,reviewerAdminUid:null,status:'submitted',feedbackNotes:null,submittedAt:time,reviewedAt:null});
    t.create(submission(id),data);return publicSubmission(data);
   });
  }
  async function submissions(uid){const docs=(await db.collection('mogSubmissions').where('ownerUid','==',uid).limit(50).get()).docs;return {submissions:docs.map(d=>publicSubmission(d.data())).sort(byNewest)}}
- async function reviewList(admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const docs=(await db.collection('mogSubmissions').where('status','in',['submitted','under_review']).limit(50).get()).docs;return {submissions:docs.map(d=>publicSubmission(d.data())).sort(byNewest)}}
+ async function reviewList(admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const docs=(await db.collection('mogSubmissions').where('status','in',['submitted','under_review']).limit(50).get()).docs;return {submissions:docs.map(d=>({...publicSubmission(d.data()),ownerUid:d.data().ownerUid})).sort(byNewest)}}
  async function reviewSource(id,admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const s=(await submission(id).get()).data();if(!s)deny('Submission unavailable',404);const v=(await project(s.ownerUid,s.projectId).collection('versions').doc(String(s.version)).get()).data();if(!v?.html)deny('Submitted source unavailable',404);if(hash(v.html)!==s.sourceHash)deny('Submitted source changed',409);return {...publicSubmission(s),sourceHtml:v.html,sourceHash:hash(v.html)}}
  async function review(adminUid,b,admin=false){
   if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);
@@ -129,16 +132,18 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
     const time=clock();
     if(next==='Approved'){
      const p=project(s.ownerUid,s.projectId),vRef=p.collection('versions').doc(String(s.version));
-     const [v,u,prior,a]=await Promise.all([row(t,vRef),row(t,user(s.ownerUid)),row(t,publication(id)),row(t,app(s.ownerUid))]);
-     if(!active(u)||a?.status!=='approved')deny('Creator no longer eligible',409);
+     const categoryId=s.categoryId||'arcade',description=s.description||'AI-created game';
+     const [v,u,prior,category]=await Promise.all([row(t,vRef),row(t,user(s.ownerUid)),row(t,publication(id)),row(t,db.collection('gameCategories').doc(categoryId))]);
+     if(!active(u))deny('Creator no longer eligible',409);
+     if(!category||!Object.hasOwn(categories,categoryId))deny('Game category unavailable',409);
      if(g.activeVersionId&&Number(g.activeVersionId)>=s.version)deny('A newer version is already published',409);
      if(!v?.html)deny('Submitted source unavailable',404);
      if(hash(v.html)!==s.sourceHash)deny('Submitted source changed',409);
      const html=validatePublicationSource(v.html);
-     const data={id,gameId:gid,ownerUid:s.ownerUid,creators:[s.ownerUid],projectId:s.projectId,version:s.version,title:s.title,creatorName:text(u?.name,80)||'Kiro creator',provider:s.provider,model:s.model,sourceHtml:html,sourceHash:hash(html),status:'published',publishedAt:time};
+     const data={id,gameId:gid,ownerUid:s.ownerUid,creators:[s.ownerUid],projectId:s.projectId,version:s.version,title:s.title,description,categoryId,creatorName:text(u?.username,24)||'Kiro creator',provider:s.provider,model:s.model,sourceHtml:html,sourceHash:hash(html),status:'published',publishedAt:time};
      if(prior){if(prior.sourceHash!==data.sourceHash||prior.ownerUid!==data.ownerUid)deny('Publication conflict',409)}
      else t.create(publication(id),data);
-     t.set(gRef,{status:'approved',activeVersionId:String(s.version),publishedAt:time,title:s.title,description:text(s.prompt,300)||'AI-created game'},{merge:true});
+     t.set(gRef,{status:'approved',activeVersionId:String(s.version),publishedAt:time,title:s.title,description,categoryId,genre:categories[categoryId]},{merge:true});
      t.set(rRef,{status:'approved',reviewerAdminUid:adminUid,feedbackNotes:feedback||null,reviewedAt:time},{merge:true});
      t.set(submission(id),{status:'approved',reviewedAt:time,reviewerAdminUid:adminUid,feedback:feedback||null,publishedId:id},{merge:true});
      return {status:'approved',publication:publicPublication({...(prior||{}),...data})};
