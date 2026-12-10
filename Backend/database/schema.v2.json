@@ -396,9 +396,16 @@
         "status": "enum(ringing|active|ended|missed)",
         "rtcRoomId": "id",
         "startedAt": "ms?",
-        "endedAt": "ms?"
+        "endedAt": "ms?",
+        "id": "id",
+        "recipientUid": "id",
+        "initiatorName": "text",
+        "recipientName": "text",
+        "createdAt": "ms",
+        "expiresAt": "ms",
+        "endReason": "text?"
       },
-      "integrity": "members only; RTC transport external; terminal states",
+      "integrity": "accepted active friends; one foreground call per account; external RTC; terminal states; server-only users/{uid}/callState/current lookup and attempt counters",
       "references": {
         "{conversationId}": "conversation",
         "initiatedByUid": "app_user"

@@ -18,6 +18,7 @@ const {createCatalog}=require('./catalog-repository.cjs');
 const {createEconomy}=require('./economy.cjs');
 const {createMog}=require('./mog.cjs');
 const {createDirectMessages}=require('./direct-messages.cjs');
+const {createCalls}=require('./calls.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
@@ -27,6 +28,7 @@ const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const friendships=createFriendships(db,clock);
  const profiles=createProfiles(db,directory,clock);
  const officialCatalog=createCatalog(db,directory,FieldPath.documentId(),clock,process.env.MOG_PUBLICATION_ENABLED==='1');
+ const calls=createCalls(db,{clock});
  const direct=createDirectMessages(db,officialCatalog,FieldPath.documentId(),clock);
  const economy=createEconomy(db,clock),mog=createMog(db,economy,{clock});
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
@@ -119,6 +121,11 @@ return async(req,res)=>{
   const profile=await users.load(auth);mark('account');
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
+  if(path==='call-current')return res.json(await calls.current(uid));
+  if(path==='call-start')return res.json(await calls.start(uid,b));
+  if(path==='call-answer')return res.json(await calls.answer(uid,b));
+  if(path==='call-end')return res.json(await calls.end(uid,b));
+  if(path==='call-token')return res.json(await calls.token(uid,b));
   if(path==='dm-inbox')return res.json(await direct.inbox(uid,b.cursor));
   if(path==='dm-list')return res.json(await direct.list(uid,b));
   if(path==='dm-send')return res.json(await direct.send(uid,b));
