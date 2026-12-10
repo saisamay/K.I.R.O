@@ -1,5 +1,5 @@
 'use strict';
-const {deny}=require('./request.cjs');
+const {deny,RequestError}=require('./request.cjs');
 const PRICES=Object.freeze({gemini:{generate:50,refine:10,major:25,units:1},'janus-fast':{generate:100,refine:100,major:100,units:5},'janus-pro':{generate:300,refine:300,major:300,units:20}});
 function configured(env=process.env){
  const gemini=Boolean(env.MOG_GEMINI_API_KEY&&/^[a-zA-Z0-9.-]{1,80}$/.test(env.MOG_GEMINI_MODEL||'')&&cap('gemini',env)>0);
@@ -30,8 +30,9 @@ async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
   }else{
    response=await fetcher('https://janusengine.com/api/v1/tools/code.game',{method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+env.MOG_JANUS_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({prompt:instruction,engine:'canvas',model:provider==='janus-pro'?'pro':'fast',...(current?{current_html:current}:{})})});
   }
-  if(!response.ok)deny(providerFailure(response.status),502);
+  if(!response.ok){const status=Number(response.status);const code=Number.isInteger(status)&&status>=400&&status<=599?status:null;const error=new RequestError(providerFailure(code)+(code?' (HTTP '+code+')':''),502);error.providerHttpStatus=code;throw error;}
   const raw=await response.text();if(Buffer.byteLength(raw)>600000)deny('AI response too large',502);const result=JSON.parse(raw);
+  if(provider==='gemini'&&result.candidates?.[0]?.finishReason==='MAX_TOKENS')deny('Gemini output was truncated (MAX_TOKENS)',502);
   const html=provider==='gemini'?result.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('').replace(/^\s*```(?:html)?\s*|\s*```\s*$/gi,''):result.html;
   return {html:validateSource(html),model:provider==='gemini'?env.MOG_GEMINI_MODEL:provider};
  }catch(e){if(e.status===502)throw e;deny(e.name==='TimeoutError'||e.name==='AbortError'?'AI provider timed out':'AI provider response could not be processed',502)}
@@ -43,6 +44,10 @@ function providerFailure(status){
  if(status===404)return 'Provider model or endpoint unavailable';
  if(status===422)return 'Provider declined the prompt';
  if(status===429)return 'Provider rate limit or quota reached';
+ if(status===503)return 'Provider overloaded or temporarily unavailable';
+ if(status===500)return 'Provider internal error';
+ if(status===502||status===504)return 'Provider gateway error';
+ if(status===408)return 'Provider request timed out';
  return 'Provider temporarily unavailable';
 }
 async function probeProviders(env=process.env,fetcher=fetch){

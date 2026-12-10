@@ -2,7 +2,7 @@
 const {deny}=require('./request.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
 const {PRICES,configured,cap,generate,validateSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
-function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}={}){
+function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),wallClock=Date.now}={}){
  const {user,state,credit,row}=economy;
  const app=uid=>db.collection('creatorApplications').doc(uid);
  const project=(uid,id)=>user(uid).collection('mogProjects').doc(id);
@@ -16,7 +16,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  const canonicalVersion=(id,n)=>game(id).collection('versions').doc(String(n));
  const text=(value,n)=>typeof value==='string'?value.trim().slice(0,n):'';
  const publicationEnabled=()=>env.MOG_PUBLICATION_ENABLED==='1';
- const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,provider:o.provider,expiresAt:o.expiresAt,...(o.failure?{failure:o.failure}:{})});
+ const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId,provider:o.provider,expiresAt:o.expiresAt,providerAttempts:o.providerAttempts||1,...(o.providerHttpStatus?{providerHttpStatus:o.providerHttpStatus}:{}),...(o.failure?{failure:o.failure}:{})});
  const publicSubmission=s=>({id:s.id,projectId:s.projectId,version:s.version,title:s.title,status:s.status,submittedAt:s.submittedAt,reviewedAt:s.reviewedAt??null,feedback:s.feedback??null,publishedId:s.publishedId??null});
  const publicPublication=p=>({id:p.id,title:p.title,creatorName:p.creatorName,ownerUid:p.ownerUid,version:p.version,publishedAt:p.publishedAt});
  const byNewest=(a,b)=>(b.submittedAt||b.publishedAt||0)-(a.submittedAt||a.publishedAt||0);
@@ -26,7 +26,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,3-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),remaining:limits,attemptsRemaining:attempts}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
- async function settle(uid,operationId,output,failure='Reservation expired or project changed'){
+ async function settle(uid,operationId,output,failure='Reservation expired or project changed',providerHttpStatus=null){
   const time=clock(),opRef=op(uid,operationId);
   return db.runTransaction(async t=>{
    const [o,u,s]=await Promise.all([row(t,opRef),row(t,user(uid)),row(t,state(uid))]);
@@ -37,8 +37,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
     t.create(p.collection('versions').doc(String(o.version)),{html:output.html,prompt:o.prompt,provider:o.provider,model:output.model,createdAt:time,validation:'quarantined'});
     t.set(p,{title:prior?.title||o.prompt.slice(0,80),version:o.version,updatedAt:time,createdAt:prior?.createdAt||time,status:'draft'},{merge:true});
    }else credit(t,uid,u,'mog-refund-'+hash(operationId),o.cost,'AI generation refund','mog_refund',operationId,time);
-   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time,...(!success?{failure}:{})},{merge:true});
-   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status,...(!success?{failure}:{})});
+   const status=success?'completed':'refunded';t.set(opRef,{status,settledAt:time,...(!success?{failure,...(providerHttpStatus?{providerHttpStatus}:{})}:{})},{merge:true});
+   if(s?.pendingMog===operationId)t.set(state(uid),{pendingMog:null},{merge:true});return publicOp({...o,status,...(!success?{failure,providerHttpStatus}:{})});
   });
  }
  async function recover(uid){const s=(await state(uid).get()).data();const operationId=s?.pendingMog||s?.lastMog;if(!operationId)return null;const o=(await op(uid,operationId).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,operationId,null);return o?publicOp(o):null}
@@ -60,12 +60,30 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
    if((old?.version||0)!==b.expectedVersion||(!b.expectedVersion&&old))deny('Project changed',409);
    if(balance(u)<cost)deny('Not enough Kiro Coins',409);
    let current=null;if(old){const v=await row(t,p.collection('versions').doc(String(old.version)));if(!v?.html)deny('Prior version unavailable',409);current=v.html}
-   const oData={operationId:b.operationId,projectId,version:versionNumber,provider:b.provider,prompt:b.prompt,cost,status:'pending',requestHash:hash(b),createdAt:time,expiresAt:time+120000};
+   const oData={operationId:b.operationId,projectId,version:versionNumber,provider:b.provider,prompt:b.prompt,cost,status:'pending',providerAttempts:1,requestHash:hash(b),createdAt:time,expiresAt:time+120000};
    credit(t,uid,u,'mog-charge-'+hash(b.operationId),-cost,'AI game '+mode,'mog_spend',b.operationId,time);
    t.create(oRef,oData);t.set(state(uid),{pendingMog:b.operationId,lastMog:b.operationId,mogDay:today,mogAttempts:attempts+1},{merge:true});t.set(bucket,{used:(budget?.used||0)+price.units,day:today},{merge:true});return {current};
   });
   if(reservation.existing)return reservation.existing;
-  let output;try{output=await provider(b.provider,b.prompt,reservation.current,env);output={html:validateSource(output.html),model:String(output.model||b.provider).slice(0,100)}}catch(e){return settle(uid,b.operationId,null,e.status===502?String(e.message).slice(0,160):'Generation failed')}
+  // One bounded retry for an immediate Gemini server failure. Every provider call
+  // consumes a separate global budget unit; the user's original coin reservation is unchanged.
+  const started=wallClock();
+  let output;
+  const attempt=async()=>{const r=await provider(b.provider,b.prompt,reservation.current,env);return {html:validateSource(r.html),model:String(r.model||b.provider).slice(0,100)}};
+  const fail=e=>{const status=Number.isInteger(e?.providerHttpStatus)&&e.providerHttpStatus>=400&&e.providerHttpStatus<=599?e.providerHttpStatus:null;console.warn('Kiro MOG provider failure',{provider:b.provider,httpStatus:status});return settle(uid,b.operationId,null,e?.status===502?String(e.message).slice(0,160):'Generation failed',status)};
+  try{output=await attempt()}catch(e){
+   if(b.provider!=='gemini'||![500,502,503,504].includes(e?.providerHttpStatus)||wallClock()-started>7000)return fail(e);
+   const retry=await db.runTransaction(async t=>{
+    const [o,s,currentBudget]=await Promise.all([row(t,oRef),row(t,state(uid)),row(t,bucket)]);
+    if(o?.status!=='pending'||s?.pendingMog!==b.operationId||(o.providerAttempts||1)!==1||day(clock())!==today||clock()>=o.expiresAt||(currentBudget?.used||0)+price.units>cap(b.provider,env)||!generationEnabled())return false;
+    t.set(bucket,{used:(currentBudget?.used||0)+price.units,day:today},{merge:true});
+    t.set(oRef,{providerAttempts:2},{merge:true});return true;
+   });
+   if(!retry)return fail(e);
+   if(wallClock()-started>10000)return fail(e);
+   await sleep(1000+Math.floor(Math.random()*500));
+   try{output=await attempt()}catch(second){return fail(second)}
+  }
   return settle(uid,b.operationId,output);
  }
  async function submit(uid,b){

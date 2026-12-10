@@ -109,3 +109,18 @@ test('referral daily and lifetime limits block credits without touching existing
  await assert.rejects(x.economy.qualify('bob'),{status:429});
  assert.equal(x.rows.get('users/alice').coins,coins);assert.equal(x.rows.get('users/bob').coins,0);
 });
+
+test('provider error preserves safe upstream HTTP status without response body',async()=>{
+ await assert.rejects(generate('gemini','Board game',null,env,async()=>({ok:false,status:503,text:async()=>{throw Error('must not read raw error')}})),e=>e.status===502&&e.providerHttpStatus===503&&/HTTP 503/.test(e.message));
+});
+test('transient Gemini failure retries once, consumes two provider units, charges coins once',async()=>{
+ const x=setup();await x.economy.summary('alice');let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,sleep:async()=>{},provider:async()=>{calls++;if(calls===1)throw Object.assign(new Error('Provider unavailable (HTTP 503)'),{status:502,providerHttpStatus:503});return {html:HTML,model:'test'}}});
+ const out=await m.build('alice',request());assert.equal(out.status,'completed');assert.equal(out.providerAttempts,2);assert.equal(calls,2);assert.equal(x.rows.get('users/alice').coins,52);assert.equal(x.rows.get('mogBudgets/gemini_10').used,2);
+ await m.build('alice',request());assert.equal(calls,2);
+});
+test('retry respects provider budget and never silently uses Janus; final failure refunds',async()=>{
+ for(const [name,localEnv,status,expected] of [['gemini',{...env,MOG_GEMINI_DAILY_CALLS:'1'},503,1],['gemini',env,503,2],['gemini',env,401,1],['janus-fast',env,503,1]]){
+  const x=setup();x.add('alice',200);let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env:localEnv,sleep:async()=>{},provider:async p=>{assert.equal(p,name);calls++;throw Object.assign(new Error('Upstream error (HTTP '+status+')'),{status:502,providerHttpStatus:status})}});
+  const out=await m.build('alice',request('op1',{provider:name}));assert.equal(out.status,'refunded');assert.equal(out.providerHttpStatus,status);assert.equal(calls,expected);assert.equal(x.rows.get('users/alice').coins,200);assert.equal((await m.recover('alice')).providerHttpStatus,status);
+ }
+});
