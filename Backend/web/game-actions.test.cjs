@@ -3,8 +3,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 const src=fs.readFileSync(path.join(__dirname,'../../Android-App/app/src/main/assets/scroll.js'),'utf8');
 function setup(){
  const buttons=[],calls=[],messages=[];
- class Node{constructor(tag,text='',cls=''){this.tag=tag;this.textContent=text;this.className=cls;this.dataset={};this.attrs={};this.children=[];this.disabled=false}append(...items){this.children.push(...items)}setAttribute(k,v){this.attrs[k]=v}querySelector(tag){return this.children.find(x=>x.tag===tag)}}
- const ctx={d:{saved:[],liked:[],counts:{}},auth:{hosted:true},model:{homeReady:true,saved:[]},accessEpoch:1,gameActionLocks:new Map(),document:{querySelectorAll:()=>buttons.filter(b=>b.dataset.actionGame)},el:(...a)=>new Node(...a),b:(t,fn,cls)=>{const n=new Node('button',t,cls);n.click=fn;buttons.push(n);return n},api:async(p,body)=>{calls.push({p,...body});if(ctx.reject)throw Error('offline')},write(){},message:x=>messages.push(x),share:async g=>calls.push({share:g.id})};
+ class Node{constructor(tag,text='',cls=''){this.tag=tag;this.textContent=text;this.className=cls;this.dataset={};this.attrs={};this.children=[];this.disabled=false;this.style={setProperty(){}}}append(...items){this.children.push(...items)}setAttribute(k,v){this.attrs[k]=v}querySelector(tag){return this.children.find(x=>x.tag===tag)}}
+ const ctx={d:{saved:[],liked:[],counts:{}},auth:{hosted:true},model:{homeReady:true,saved:[]},accessEpoch:1,gameActionLocks:new Map(),document:{createTextNode:text=>new Node('#text',text),querySelectorAll:()=>buttons.filter(b=>b.dataset.actionGame)},el:(...a)=>new Node(...a),b:(t,fn,cls)=>{const n=new Node('button',t,cls);n.click=fn;buttons.push(n);return n},api:async(p,body)=>{calls.push({p,...body});if(ctx.reject)throw Error('offline')},write(){},message:x=>messages.push(x),share:async g=>calls.push({share:g.id})};
  vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('async function toggleSaved('),src.indexOf('function showFeed(){')),ctx);
  return {ctx,calls,messages,buttons};
 }
