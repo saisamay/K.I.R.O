@@ -20,9 +20,10 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  const publicSubmission=s=>({id:s.id,projectId:s.projectId,version:s.version,title:s.title,status:s.status,submittedAt:s.submittedAt,reviewedAt:s.reviewedAt??null,feedback:s.feedback??null,publishedId:s.publishedId??null});
  const publicPublication=p=>({id:p.id,title:p.title,creatorName:p.creatorName,ownerUid:p.ownerUid,version:p.version,publishedAt:p.publishedAt});
  const byNewest=(a,b)=>(b.submittedAt||b.publishedAt||0)-(a.submittedAt||a.publishedAt||0);
- const sourcePilot=admin=>admin===true&&env.MOG_SOURCE_PILOT_ENABLED==='1';
+ // Global private-creation switch; authenticated active accounts only. Publication is separately gated.
+ const generationEnabled=()=>env.MOG_SOURCE_PILOT_ENABLED==='1';
  const mayPublish=admin=>admin===true&&publicationEnabled();
- async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,3-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:sourcePilot(admin),publicationEnabled:publicationEnabled(),remaining:limits,attemptsRemaining:attempts}}
+ async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,3-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),remaining:limits,attemptsRemaining:attempts}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
  async function settle(uid,operationId,output,failure='Reservation expired or project changed'){
@@ -42,7 +43,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  }
  async function recover(uid){const s=(await state(uid).get()).data();const operationId=s?.pendingMog||s?.lastMog;if(!operationId)return null;const o=(await op(uid,operationId).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,operationId,null);return o?publicOp(o):null}
  async function build(uid,b,admin=false){
-  if(!sourcePilot(admin))deny('AI generation is restricted to an authorized source-only pilot until the isolated player is ready',403);
+  if(!generationEnabled())deny('Private AI generation is temporarily unavailable',403);
   await recover(uid);
   const priorOp=(await op(uid,b.operationId).get()).data();if(priorOp){if(priorOp.requestHash!==hash(b))deny('Operation ID already used',409);return publicOp(priorOp)}
   const price=PRICES[b.provider];if(!price||!configured(env)[b.provider])deny('AI provider is not configured',503);
@@ -50,9 +51,9 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
   if(!['generate','refine','major'].includes(mode)||b.expectedVersion>0&&mode==='generate'||b.expectedVersion===0&&(b.projectId||b.mode!=='generate')||b.expectedVersion>0&&!b.projectId)deny('Invalid project operation');
   const cost=price[mode],bucket=budgets(b.provider==='gemini'?'gemini':'janus',today),p=project(uid,projectId),oRef=op(uid,b.operationId);
   const reservation=await db.runTransaction(async t=>{
-   const [u,s,a,o,old,budget]=await Promise.all([row(t,user(uid)),row(t,state(uid)),row(t,app(uid)),row(t,oRef),row(t,p),row(t,bucket)]);
+   const [u,s,o,old,budget]=await Promise.all([row(t,user(uid)),row(t,state(uid)),row(t,oRef),row(t,p),row(t,bucket)]);
+   if(!active(u))deny('Active account required',403);
    if(o){if(o.requestHash!==hash(b))deny('Operation ID already used',409);return {existing:publicOp(o)}}
-   if(!active(u)||a?.status!=='approved')deny('Creator approval required',403);
    if(s?.pendingMog)deny('Generation already in progress',409);
    const attempts=s?.mogDay===today?s.mogAttempts||0:0;
    if(attempts>=3||(budget?.used||0)+price.units>cap(b.provider,env))deny('Daily AI budget reached',429);
@@ -129,7 +130,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  async function currentPublication(p){if(!p||p.status!=='published'||p.gameId!==gameId(p.ownerUid,p.projectId))return false;const [g,v,u]=await Promise.all([game(p.gameId).get(),canonicalVersion(p.gameId,p.version).get(),user(p.ownerUid).get()]);const row=g.data(),version=v.data();return active(u.data())&&row?.status==='approved'&&row.ownerUid===p.ownerUid&&row.activeVersionId===String(p.version)&&version?.config?.publicationId===p.id&&version.config.sourceHash===p.sourceHash;}
  async function publications(){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const docs=(await db.collection('mogPublications').where('status','==','published').limit(50).get()).docs;const activeRows=await Promise.all(docs.map(async d=>{const p=d.data();return await currentPublication(p)?publicPublication(p):null}));return {games:activeRows.filter(Boolean).sort(byNewest)}}
  async function publicationSource(id){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const p=(await publication(id).get()).data();if(!await currentPublication(p))deny('Published game unavailable',404);if(hash(p.sourceHtml)!==p.sourceHash)deny('Published source changed',409);return {...publicPublication(p),sourceHtml:validatePublicationSource(p.sourceHtml)}}
- async function diagnostics(uid,admin){if(!sourcePilot(admin))deny('Admin pilot only',403);return probeProviders(env)}
+ async function diagnostics(uid,admin){if(admin!==true||!generationEnabled())deny('Admin diagnostics only',403);return probeProviders(env)}
  return {ready,list,version,build,recover,submit,submissions,reviewList,reviewSource,review,publications,publicationSource,diagnostics};
 }
 module.exports={createMog};
