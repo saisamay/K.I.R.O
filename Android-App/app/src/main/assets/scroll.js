@@ -326,8 +326,16 @@ async function externalGameShare(g){
 }
 // Foreground media session lives outside route rendering. No generated game receives media or credentials.
 let nativeCalls=false,callSession=null,callPanel=null,rtcRoom=null,pendingRtcRoom=null,callBusy=false,callSerial=0,callPoll=null,rtcLibrary=null;
-window.KiroEnableNativeCalls=()=>{nativeCalls=true;};
-const canCall=()=>auth.hosted&&(!nativeNavigation||nativeCalls)&&!!navigator.mediaDevices?.getUserMedia;
+function callUnavailableReason(){
+ if(!auth.hosted)return 'Calling requires a connected Kiro account.';
+ if((nativeNavigation||typeof window.gameHost?.postMessage==='function')&&!nativeCalls)return 'Install the latest Kiro APK to enable calls.';
+ if(!window.isSecureContext)return 'Calling requires a secure HTTPS connection.';
+ if(typeof navigator.mediaDevices?.getUserMedia!=='function')return 'Microphone access is unavailable. Update Android System WebView or your browser.';
+ return '';
+}
+const canCall=()=>!callUnavailableReason();
+function refreshCallAvailability(){const reason=callUnavailableReason();for(const node of document.querySelectorAll('.dm-call-availability')){node.textContent=reason;node.hidden=!reason;}}
+window.KiroEnableNativeCalls=()=>{nativeCalls=true;refreshCallAvailability();};
 const callArgs=s=>({userId:s.peerUid,callId:s.id});
 function placeCallPanel(){if(callPanel){const target=userDialog.open?userDialog:document.body;if(callPanel.parentNode!==target)target.append(callPanel)}}
 function removeCallLocal(){callSerial++;callSession=null;const rooms=new Set([rtcRoom,pendingRtcRoom].filter(Boolean));rtcRoom=null;pendingRtcRoom=null;for(const room of rooms)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
@@ -350,7 +358,7 @@ function showCallPanel(s){
 }
 async function updateCall(s){if(!s){if(callSession)removeCallLocal();return}if(callSession&&callSession.id!==s.id)removeCallLocal();const same=callSession?.id===s.id&&callSession?.status===s.status;callSession=s;if(!same||!callPanel)showCallPanel(s);}
 async function startCall(peer,type){
- if(!canCall())throw Error('Install the updated Android APK or use a supported browser.');
+ if(!canCall())throw Error(callUnavailableReason());
  if(callSession||callBusy)throw Error('Finish your current call first.');
  callBusy=true;const serial=callSerial,epoch=accessEpoch;
  try{const r=await api('call-start',{userId:peer.uid,type,operationId:crypto.randomUUID()});if(serial===callSerial&&epoch===accessEpoch)await updateCall(r.call)}finally{if(serial===callSerial)callBusy=false}
@@ -427,9 +435,11 @@ function showDirectInbox(){
  root.append(b('Legacy groups & meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
 }
 function renderDirectThread(host,peer,outerValid,onBack){
- const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));if(canCall()){heading.append(b('Voice',()=>startCall(peer,'audio')),b('Video',()=>startCall(peer,'video')));}
+ const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));
+ const callControls=el('div','','dm-call-controls'),availability=el('p','','dm-call-availability fine');availability.setAttribute('role','status');
+ for(const [label,type] of [['Voice call','audio'],['Video call','video']]){const action=b(label,async()=>{try{const reason=callUnavailableReason();if(reason)throw Error(reason);await startCall(peer,type);refreshCallAvailability()}catch(e){availability.hidden=false;availability.textContent=e.message}});action.setAttribute('aria-label',label);callControls.append(action);}
  const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message'),send=el('button','Send','brand-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
- input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,older,list,note,form);
+ input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,callControls,availability,older,list,note,form);refreshCallAvailability();
  const valid=()=>outerValid()&&list.isConnected;
  let first=null,last=null,loading=false,pending=null,seen=new Set(),ordered=[],readId=null;
  const draw=()=>{list.replaceChildren();for(const m of ordered){const mine=m.senderUid===user?.uid,block=el('div','','dm-bubble '+(mine?'mine':'theirs'));if(m.type==='game_card'){block.append(el('small','Shared game'),el('strong',m.bodyText||'Kiro game'),b('Play game',async()=>{const game=catalogGame((await api('catalog-detail',{gameId:m.gameId})).game);if(!valid())return;if(!game)throw Error('Game is no longer available.');launch(game)}));}else block.append(el('div',m.bodyText||''));block.append(el('small',dmTime(m.createdAt),'dm-time'));list.append(block);}};
