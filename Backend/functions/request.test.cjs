@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-const {parsePath,parseRequest,readToken,quotaScope,quotas,RequestError,errorResponse}=require('./request.cjs');
+const {parsePath,parseRequest,readToken,requiresAdmin,quotaScope,quotas,RequestError,errorResponse}=require('./request.cjs');
 const req=(body,format='application/json; charset=utf-8',rawBody)=>({body,rawBody,get:key=>key==='content-type'?format:undefined});
 const reject=(f,status)=>assert.throws(f,e=>e instanceof RequestError&&e.status===status);
 test('canonical API routes and short direct function routes',()=>{
@@ -41,6 +41,18 @@ test('distinguishes internal errors and cost buckets',()=>{
  assert.equal(quotaScope('home-data'),'summary');
  assert.equal(quotaScope('me'),'summary');assert.equal(quotaScope('draft-generate'),'studio');assert.equal(quotaScope('chat-send'),'mutate');
  assert.ok(quotas.studio<quotas.summary&&quotas.summary<quotas.read);
+});
+
+test('MOG publication and admin review fields are explicit',()=>{
+ const submit={projectId:'project_1',version:2};assert.deepEqual(parseRequest(req(submit),'mog-submit'),submit);
+ reject(()=>parseRequest(req({...submit,version:0}),'mog-submit'),400);
+ reject(()=>parseRequest(req({...submit,ownerUid:'other'}),'mog-submit'),400);
+ const review={id:'submission_1',status:'Under Review'};assert.deepEqual(parseRequest(req(review),'mog-review'),review);
+ assert.deepEqual(parseRequest(req({...review,status:'Rejected',feedback:'Not ready'}),'mog-review'),{...review,status:'Rejected',feedback:'Not ready'});
+ reject(()=>parseRequest(req({...review,status:'Published'}),'mog-review'),400);
+ reject(()=>parseRequest(req({...review,feedback:'x'.repeat(401)}),'mog-review'),400);
+ assert.equal(requiresAdmin('mog-review'),true);assert.equal(requiresAdmin('mog-review-list'),true);assert.equal(requiresAdmin('mog-review-source'),true);
+ assert.equal(quotaScope('mog-publications'),'read');assert.equal(quotaScope('mog-submit'),'mutate');assert.equal(quotaScope('mog-review'),'mutate');
 });
 
 test('initial saved page preserves time ordering and cursor',async()=>{

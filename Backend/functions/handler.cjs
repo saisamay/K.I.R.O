@@ -37,9 +37,9 @@ const group=async(gid,uid)=>{const ref=root('groups',id(gid)),g=await d(ref);if(
 const friends=async(uid,peer)=>{const pair=await d(root('friendships',key(uid,id(peer))));return pair?.status==='accepted'};
 const launchGames=new Set(['afterglow','moss','frost','tile','moon','echo','flare','firefly','fakes','comet','harvest','dock','beat','slide','vault','sudoku','tic-tac-toe','chess','hidden-objects','multiplication-master','tower-stack','2048','block-puzzle','water-sort','word-connect','match-three','snake','bubble-shooter','connect-four','color-flow']);
 const prismLevels=Object.freeze({
- '1':{depth:9,coins:5,ledger:'prism-first-win'},
- '2':{depth:22,coins:8,ledger:'prism-level-2'},
- '3':{depth:35,coins:12,ledger:'prism-level-3'}
+ '1':{depth:9,ledger:'prism-first-win'},
+ '2':{depth:22,ledger:'prism-level-2'},
+ '3':{depth:35,ledger:'prism-level-3'}
 });
 const prismLevel=x=>Object.hasOwn(prismLevels,x??1)?prismLevels[x??1]:deny('Choose Prism level 1–3');
 const result=(doc)=>({id:doc.id,...doc.data()});
@@ -128,6 +128,13 @@ return async(req,res)=>{
   if(path==='mog-version')return res.json(await mog.version(uid,b.projectId,b.version));
   if(path==='mog-recover')return res.json({operation:await mog.recover(uid)});
   if(path==='mog-build')return res.json(await mog.build(uid,b,auth.admin===true));
+  if(path==='mog-submit')return res.json(await mog.submit(uid,b));
+  if(path==='mog-submissions')return res.json(await mog.submissions(uid));
+  if(path==='mog-review-list')return res.json(await mog.reviewList(auth.admin===true));
+  if(path==='mog-review-source')return res.json(await mog.reviewSource(b.id,auth.admin===true));
+  if(path==='mog-review')return res.json(await mog.review(uid,b,auth.admin===true));
+  if(path==='mog-publications')return res.json(await mog.publications());
+  if(path==='mog-publication-source')return res.json(await mog.publicationSource(b.id));
   if(path==='home-data'){
    const [application,saved,published]=await Promise.all([
     d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
@@ -313,13 +320,12 @@ return async(req,res)=>{
    });
   }else if(path==='puzzle-claim'){
    if((await d(root('games','slide')))?.status!=='approved')deny('Legacy reward game unavailable',404);
-   const level=prismLevel(b.level);const state=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger), ledger=mine.collection('ledger').doc(level.ledger);
-   r=await db.runTransaction(async t=>{const session=(await t.get(state)).data();const previous=await t.get(ledger);
+   const level=prismLevel(b.level);const state=mine.collection('gameState').doc(level.ledger==='prism-first-win'?'prism':level.ledger);
+   r=await db.runTransaction(async t=>{const session=(await t.get(state)).data();
     if(!session||session.used||session.session!==b.session||session.until<now()||!verify(session.tiles,b.moves))deny('Invalid or expired run',409);
     t.update(state,{used:true});
-    if(previous.exists)return {reward:0,alreadyEarned:true};
-    t.create(ledger,{reason:'Prism Slide · Level '+(b.level??1),time:now(),coins:level.coins});t.set(mine,{coins:FieldValue.increment(level.coins)},{merge:true});
-    return {reward:level.coins,alreadyEarned:false};
+    // Archived Prism levels stay playable, but Kiro Coins now come only from the current reward policy.
+    return {reward:0,retired:true};
    });
   }else deny('Not found',404);
   res.json(r);

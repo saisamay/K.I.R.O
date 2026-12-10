@@ -5,7 +5,10 @@ const {parseRequest}=require('./request.cjs');
 function memory(){
  const rows=new Map();let tail=Promise.resolve();const clone=x=>x===undefined?undefined:structuredClone(x);
  const snap=key=>({id:key.split('/').at(-1),exists:rows.has(key),data:()=>clone(rows.get(key))});
- function collection(path){return {doc:id=>({key:path+'/'+id,collection:n=>collection(path+'/'+id+'/'+n),get:async()=>snap(path+'/'+id)}),orderBy(){return this},limit(){return this},async get(){return {docs:[...rows.keys()].filter(k=>k.startsWith(path+'/')&&k.split('/').length===path.split('/').length+1).map(snap)}}}}
+ function collection(path){
+  const query=filters=>({orderBy(){return this},limit(){return this},where(field,op,value){return query([...filters,{field,op,value}])},async get(){const depth=path.split('/').length+1;return {docs:[...rows.keys()].filter(k=>k.startsWith(path+'/')&&k.split('/').length===depth&&filters.every(({field,op,value})=>{const row=rows.get(k);return op==='=='?row?.[field]===value:op==='in'&&value.includes(row?.[field])})).map(snap)}}});
+  return {doc:id=>({key:path+'/'+id,collection:n=>collection(path+'/'+id+'/'+n),get:async()=>snap(path+'/'+id)}),...query([])};
+ }
  const db={collection,runTransaction(fn){const run=tail.then(async()=>{const writes=[];let writing=false;const t={get:async ref=>{if(writing)throw Error('read after write');return snap(ref.key)},set:(ref,v,opt)=>{writing=true;writes.push(()=>rows.set(ref.key,opt?.merge?{...rows.get(ref.key),...clone(v)}:clone(v)))},create:(ref,v)=>{writing=true;writes.push(()=>{if(rows.has(ref.key))throw Error('duplicate '+ref.key);rows.set(ref.key,clone(v))})}};const value=await fn(t);writes.forEach(f=>f());return value});tail=run.catch(()=>{});return run}};
  return {rows,db};
 }
@@ -24,3 +27,68 @@ test('provider adapters use documented URLs, secrets stay in headers, Janus prio
 test('API fields reject client pricing, wallet changes and unknown providers',()=>{const req=body=>({body,get:()=> 'application/json'});assert.deepEqual(parseRequest(req(request()),'mog-build'),request());assert.throws(()=>parseRequest(req({...request(),cost:1}),'mog-build'),{status:400});assert.throws(()=>parseRequest(req({...request(),provider:'groq'}),'mog-build'),{status:400});assert.throws(()=>parseRequest(req({coins:1000}),'wallet-summary'),{status:400});});
 
 test('latest MOG receipt remains available after settlement; global and user budget are exposed without secrets',async()=>{const x=setup();await x.economy.summary('alice');const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>({html:HTML})});await m.build('alice',request(),true);const receipt=await m.recover('alice');assert.equal(receipt.status,'completed');assert.equal(receipt.cost,50);const info=await m.ready('alice',true);assert.equal(info.attemptsRemaining,2);assert.equal(info.remaining.gemini,9);assert.equal(info.remaining.janus,20);assert.equal(info.coins,52);assert.ok(!JSON.stringify(info).includes('fake'));});
+
+test('MOG submission is free, creator-owned, admin-reviewed and keeps source out of public listings',async()=>{
+ const x=setup();x.rows.set('users/alice',{...x.rows.get('users/alice'),name:'Alice'});await x.economy.summary('alice');
+ const envPub={...env,MOG_PUBLICATION_ENABLED:'1'},m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request(),true);const coins=x.rows.get('users/alice').coins;
+ const sub=await m.submit('alice',{projectId:'op1',version:1});assert.equal(sub.status,'submitted');
+ assert.equal((await m.submit('alice',{projectId:'op1',version:1})).id,sub.id);assert.equal(x.rows.get('users/alice').coins,coins);
+ await assert.rejects(m.submit('bob',{projectId:'op1',version:1}),{status:404});
+ assert.equal((await m.submissions('alice')).submissions.length,1);assert.equal((await m.reviewList(true)).submissions.length,1);
+ await assert.rejects(m.review('alice',{id:sub.id,status:'Approved'},true),{status:403});
+ await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},false),{status:403});
+ const approved=await m.review('bob',{id:sub.id,status:'Approved',feedback:'Looks playable'},true);
+ assert.equal(approved.status,'approved');assert.equal(approved.publication.ownerUid,'alice');
+ const listed=await m.publications();assert.equal(listed.games.length,1);assert.ok(!('sourceHtml' in listed.games[0]));
+ assert.equal((await m.publicationSource(sub.id)).sourceHtml,HTML);assert.equal((await m.review('bob',{id:sub.id,status:'Approved'},true)).status,'approved');
+ assert.equal(x.rows.get('users/alice').coins,coins);assert.equal(x.rows.get('users/bob').coins,0);
+});
+
+test('MOG review rejects tampered or unsafe source, invalid transitions and disabled publication',async()=>{
+ const envPub={...env,MOG_PUBLICATION_ENABLED:'1'};
+ let x=setup();await x.economy.summary('alice');let m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request(),true);let sub=await m.submit('alice',{projectId:'op1',version:1});
+ x.rows.set('users/alice/mogProjects/op1/versions/1',{...x.rows.get('users/alice/mogProjects/op1/versions/1'),html:HTML.replace('document.title="Game"','document.title="Changed"')});
+ await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
+
+ x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1});
+ const rejected=await m.review('bob',{id:sub.id,status:'Rejected',feedback:'Not ready'},true);
+ assert.equal(rejected.status,'rejected');await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
+ assert.equal((await m.publications()).games.length,0);
+ const off=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'0'},provider:async()=>({html:HTML})});
+ await assert.rejects(off.submit('alice',{projectId:'op1',version:1}),{status:403});await assert.rejects(off.publications(),{status:403});
+
+ x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML.replace('</body>','<script src="https://example.test/x.js"></script></body>'),model:'test'})});
+ await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1});
+ await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
+});
+
+test('provider timeout and rejected key refund exactly once and never leak secrets or go negative',async()=>{
+ const secret='super-secret-value-123';
+ const localEnv={...env,MOG_GEMINI_API_KEY:secret,MOG_JANUS_API_KEY:secret};
+ await assert.rejects(generate('gemini','x',null,localEnv,async()=>{throw Object.assign(new Error('boom'),{name:'TimeoutError'})}),e=>e.status===502&&!e.message.includes(secret)&&/timed out/.test(e.message));
+ await assert.rejects(generate('janus-fast','x',null,localEnv,async()=>({ok:false,status:401})),e=>e.status===502&&!e.message.includes(secret));
+ const x=setup();await x.economy.summary('alice');
+ let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env:localEnv,provider:async()=>{calls++;throw Object.assign(new Error('boom'),{name:'TimeoutError'})}});
+ const first=await m.build('alice',request(),true);assert.equal(first.status,'refunded');assert.equal(calls,1);
+ assert.equal((await m.build('alice',request(),true)).status,'refunded');assert.equal(calls,1);
+ assert.equal(x.rows.get('users/alice').coins,102);
+ const dump=JSON.stringify([first,await m.recover('alice'),await m.ready('alice',true),await m.list('alice')]);
+ assert.ok(!dump.includes(secret));assert.ok(!dump.includes('MOG_GEMINI_API_KEY')&&!dump.includes('MOG_JANUS_API_KEY'));
+ x.rows.set('users/alice',{...x.rows.get('users/alice'),coins:49});
+ await assert.rejects(m.build('alice',request('op2'),true),{status:409});
+ assert.equal(x.rows.get('users/alice').coins,49);
+});
+
+test('referral daily and lifetime limits block credits without touching existing balances',async()=>{
+ const x=setup();await x.economy.summary('alice');await x.economy.refer('bob','alice');x.advance(86400001);
+ const now=x.clock(),today=Math.floor(now/86400000),coins=x.rows.get('users/alice').coins;
+ x.rows.set('users/bob/economy/current',{...(x.rows.get('users/bob/economy/current')||{}),firstVerifiedAt:now-1000});
+ x.rows.set('users/alice/economy/current',{...(x.rows.get('users/alice/economy/current')||{}),referralDay:today,referralToday:5,referralTotal:5});
+ await assert.rejects(x.economy.qualify('bob'),{status:429});
+ x.rows.set('users/alice/economy/current',{...(x.rows.get('users/alice/economy/current')||{}),referralDay:today,referralToday:0,referralTotal:20});
+ await assert.rejects(x.economy.qualify('bob'),{status:429});
+ assert.equal(x.rows.get('users/alice').coins,coins);assert.equal(x.rows.get('users/bob').coins,0);
+});

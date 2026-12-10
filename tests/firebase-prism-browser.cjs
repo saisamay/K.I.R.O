@@ -23,13 +23,13 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   }
   assert.ok(solution?.length);
   for(const k of solution)await cells.nth(k).click();
-  await p.getByText('Verified! You earned 5 coins.',{exact:true}).waitFor();
-  await click('Close game');await click('Profile');await p.getByText('+5 coins · Prism Slide · Level 1',{exact:true}).waitFor();
+  await p.getByText('Puzzle solved. Legacy Prism rewards are closed; no coins were awarded.',{exact:true}).waitFor();
+  await click('Close game');await click('Profile');await click('Activity');await p.getByText('No rewards shown.',{exact:true}).waitFor();
   await click('Log out');
   await p.getByLabel('Email',{exact:true}).fill(email);await click('Reset password');
   await p.getByText(/check its inbox for a reset link/).waitFor();
   const codes=await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-kiro/oobCodes').then(r=>r.json());
   assert.ok(codes.oobCodes.some(code=>code.email===email&&code.requestType==='PASSWORD_RESET'));
-  console.log('PASS: connected browser Firebase signup → Discover → Prism → server-verified coins → Profile ledger and Firebase password reset');
+  console.log('PASS: connected browser Firebase signup → Discover → Prism → retired reward message → empty ledger and Firebase password reset');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

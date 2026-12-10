@@ -12,6 +12,14 @@ function validateSource(value){
  // This is a storage check, NOT a security sandbox or playability test.
  return value.trim();
 }
+function validatePublicationSource(value){
+ const html=validateSource(value);
+ if(/<(?:script|link|img|audio|video|source|iframe|object|embed|form)\b[^>]*\b(?:src|href|action)\s*=\s*["']?(?:https?:)?\/\//i.test(html))deny('Published games cannot load remote resources',409);
+ if(/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/i.test(html))deny('Published games cannot use network APIs',409);
+ if(/(?:@import\s+(?:url\()?|url\(\s*)["']?(?:https?:)?\/\//i.test(html))deny('Published games cannot import remote assets',409);
+ if(/\bwindow\.open\s*\(/i.test(html))deny('Published games cannot open external windows',409);
+ return html;
+}
 async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  if(!configured(env)[provider]||!cap(provider,env))deny('AI provider is not configured',503);
  const instruction='Create a complete single-file HTML5 Canvas game with touch and keyboard controls, responsive layout, instructions, restart and win/lose state. Use procedural assets, no external requests, imports, remote assets, personal information or credentials. Return only raw HTML. User game request: '+prompt;
@@ -50,4 +58,4 @@ async function probeProviders(env=process.env,fetcher=fetch){
  const [g,j]=await Promise.all([probe('gemini',gemini,{'x-goog-api-key':env.MOG_GEMINI_API_KEY||''}),probe('janus',env.MOG_JANUS_API_KEY?'https://janusengine.com/api/v1/me':null,{Authorization:'Bearer '+(env.MOG_JANUS_API_KEY||'')})]);
  return {gemini:g,janus:j};
 }
-module.exports={PRICES,configured,cap,validateSource,generate,probeProviders};
+module.exports={PRICES,configured,cap,validateSource,validatePublicationSource,generate,probeProviders};

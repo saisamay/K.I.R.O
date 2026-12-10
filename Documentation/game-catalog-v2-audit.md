@@ -11,7 +11,7 @@ Auditor: game catalogue v2 agent
 - **Catalogue** — `Games/assets/catalog.js` defines the 15 legacy titles in `window.ARC_GAMES`. `Games/assets/games.js` implements generic Memory / Sequence / Reaction / Puzzle / Timing / Catch engines through `window.ArcadeGames.create(game, surface, handlers)`.
 - **Playback** — `scroll.js#launch` opens the dialog, loads the runner in an iframe for `Runner` titles, renders Prism Slide's server-puzzle UI for `slide`, otherwise calls `ArcadeGames.create`. Closing destroys the active game and restores feed position/focus. Android back calls `window.KiroBack`, which closes the dialog first.
 - **SDK** — `Game-SDK/assets/sdk.js` exposes `init`, `session`, `emit`, `saveProgress`, `loadProgress`; events are `preview-game-event` DOM events plus a `gameHost` WebMessage JSON mirror. `MainActivity` only reads `shell:route`, `session:end` (log only) and `share:game` from the main frame; it never treats them as reward proof.
-- **Backend/DB** — `Backend/functions/handler.cjs` verifies Firebase ID tokens and owns Prism Slide server puzzles, reward claims and the ledger. `Backend/database/schema.v2.json` is the 37-entity manifest; `catalog.seed.json` mirrors the legacy 15 games; `admin.py` is create-only for missing catalogue documents.
+- **Backend/DB** — `Backend/functions/handler.cjs` verifies Firebase ID tokens and owns Prism Slide server puzzles, the Multiplication Master reward path and the ledger. Prism levels remain playable but no longer award online coins. `Backend/database/schema.v2.json` is the 37-entity manifest; `catalog.seed.json` mirrors the legacy 15 games; `admin.py` is create-only for missing catalogue documents.
 - **Assets/build** — Android packages asset directories directly. `Backend/prepare-web.sh` and `server.cjs` currently copy/serve only **flat** files from those directories.
 
 ## Gaps for this milestone
@@ -21,7 +21,7 @@ Auditor: game catalogue v2 agent
 3. The SDK has no state serialization, error reporting, version/capability advertisement, or completion event; local progress is limited to `{score, level}` and requires a signed-in player.
 4. `Games/README.md` documents shared-mechanic titles; asset packaging is flat-only, so a modular `engines/` tree cannot be served or deployed without build changes.
 5. Backend and Android hardcode legacy game IDs (`handler.cjs` save/story allowlists; `MainActivity.GAME_IDS`). New IDs must be coordinated; game scripts must never mutate balances.
-6. No per-game server verification exists beyond Prism Slide. All new results must be presented as unverified preview results until validators exist.
+6. No per-game server verification exists beyond Multiplication Master (and Prism Slide, whose online reward is retired). All new results must be presented as unverified preview results until validators exist.
 
 ## Implementation plan
 

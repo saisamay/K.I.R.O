@@ -149,8 +149,9 @@ class MainActivity : ComponentActivity() {
                                                 val preview = JSONObject(data)
                                                 if (preview.optString("type") == "mog:preview") {
                                                     val hosted = BuildConfig.CLUB_URL.isNotBlank() && sourceOrigin.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority
+                                                    val bundled = sourceOrigin.scheme == "https" && sourceOrigin.host == LOCAL_HOST
                                                     val html = preview.optString("html")
-                                                    if (hosted && android.os.Build.VERSION.SDK_INT >= 28 && html.toByteArray(Charsets.UTF_8).size <= 120000 && html.isNotBlank()) {
+                                                    if ((hosted || bundled) && android.os.Build.VERSION.SDK_INT >= 28 && html.toByteArray(Charsets.UTF_8).size <= 120000 && html.isNotBlank()) {
                                                         val open = Intent(this@MainActivity, MogPreviewActivity::class.java).putExtra(MogPreviewActivity.EXTRA_SOURCE, html)
                                                         if (!mogPreviewOpen) {
                                                             mogPreviewOpen = true

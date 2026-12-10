@@ -7,4 +7,4 @@ The shared script at Game-SDK/assets/sdk.js runs in the Android WebView and on F
 - saveProgress({score, level}) and loadProgress() store and read bounded browser-local state scoped to the player and game.
 - Android only receives main-frame messages from allowlisted origins. The host checks the runner iframe source and origin before accepting a completion.
 
-Reward eligibility is telemetry, never proof. The Prism Slide backend issues the board, replays legal moves, verifies completion, and updates the reward ledger atomically.
+Reward eligibility is telemetry, never proof. The Multiplication Master backend issues the questions, verifies all ten answers, and updates the reward ledger atomically. Prism Slide still verifies completed boards, but its online reward is retired.
