@@ -14,6 +14,7 @@
                 <data android:scheme="afterglow" android:host="play" />
             </intent-filter>
         </activity>
+        <activity android:name=".MogPreviewActivity" android:exported="false" android:process=":mog_preview" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".EmailQaActivity" android:enabled="${emailQaLauncherEnabled}"
             android:exported="${emailQaLauncherEnabled}" android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -487,7 +487,8 @@ function renderWallet(host,valid){
  };
  load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
 }
-let aiStudioSelection=null,legacyStudio=false;
+let aiStudioSelection=null,legacyStudio=false,nativeMogPreview=false;
+window.KiroEnableNativeMogPreview=enabled=>{nativeMogPreview=enabled===true&&typeof window.gameHost?.postMessage==='function'};
 function showAiStudio(root){
  const epoch=accessEpoch,valid=()=>route==='mog'&&accessEpoch===epoch&&root.isConnected;
  const host=el('section','','ke-studio');root.append(host);
@@ -509,13 +510,13 @@ function showAiStudio(root){
    const selected=provider.value;if(!info.providers[selected])throw Error('AI provider not configured.');
    const request={operationId:crypto.randomUUID(),provider:selected,mode:mode.value,expectedVersion:picked?.version||0,prompt:prompt.value.trim(),...(picked?{projectId:picked.id}:{})};
    generate.disabled=true;cost.textContent='Generating… coins reserved securely.';
-   try{const result=await api('mog-build',request);if(!valid())return;if(result.status==='completed'){aiStudioSelection=result.projectId;await draw();message('Source generated and stored. Secure playable preview is pending validation.')}else if(result.status==='refunded'){await draw();message('Generation failed. Coins refunded.')}else{await draw();message('Generation pending. Reopen AI Studio to check or recover it.')}}catch(e){if(valid()){cost.textContent='Request interrupted. Reopen AI Studio to recover any pending reservation.';message(e.message,true)}}finally{if(valid())generate.disabled=false}
+   try{const result=await api('mog-build',request);if(!valid())return;if(result.status==='completed'){aiStudioSelection=result.projectId;await draw();message('Source generated and stored. Open the version in the isolated Android pilot player.')}else if(result.status==='refunded'){await draw();message('Generation failed. Coins refunded.')}else{await draw();message('Generation pending. Reopen AI Studio to check or recover it.')}}catch(e){if(valid()){cost.textContent='Request interrupted. Reopen AI Studio to recover any pending reservation.';message(e.message,true)}}finally{if(valid())generate.disabled=false}
   },'brand-button');
   const quote=()=>{const n=info.prices[provider.value]?.[mode.value];cost.textContent=n===undefined?'No AI provider configured.':n+' coins · balance '+wallet.coins;generate.disabled=n===undefined||n>wallet.coins||!info.sourcePilotEnabled;};
   provider.onchange=mode.onchange=quote;quote();
   host.replaceChildren(balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),projects,provider,mode,prompt,cost,generate);
-  if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Admin source-only pilot: generation spends coins and saves source, but games cannot be played or published yet.':'AI spending is disabled until isolated playable preview passes validation.','fine'));
-  if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),source,el('p','AI drafts are private. Publishing is unavailable until isolated preview and review are implemented.','fine'));}
+  if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Admin pilot: generation spends coins, saves source and can be tested in the dedicated Android offline preview on the new APK. Public publishing is disabled.':'AI spending is disabled until isolated playable preview passes validation.','fine'));
+  if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),...(nativeMogPreview?[b('Play isolated preview',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:v.html}))},'brand-button')]:[el('p','Install the updated Android APK (Android 9+) to test isolated preview.','fine')]),source,el('p','AI drafts are private. Public publishing is unavailable until preview and review pass validation.','fine'));}
   host.append(el('p','Group AI collaboration is a later integration. Existing template studio remains available separately.','fine'),b('Open legacy template studio',()=>{legacyStudio=true;showMog(true)}));
  };
  draw().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry AI Studio',()=>showMog()))});

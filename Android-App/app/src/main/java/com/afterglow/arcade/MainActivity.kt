@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                                         parsed.authority == android.net.Uri.parse(BuildConfig.CLUB_URL).authority &&
                                         parsed.path == "/scroll.html"
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) {
-                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.()", null)
+                                        view.evaluateJavascript("window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28})", null)
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -140,6 +140,18 @@ class MainActivity : ComponentActivity() {
                                     if (isMainFrame && sourceOrigin.scheme == "https") {
                                         try {
                                             val data = message.data ?: return@addWebMessageListener
+                                            if (data.length <= 245000) {
+                                                val preview = JSONObject(data)
+                                                if (preview.optString("type") == "mog:preview") {
+                                                    val hosted = BuildConfig.CLUB_URL.isNotBlank() && sourceOrigin.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority
+                                                    val html = preview.optString("html")
+                                                    if (hosted && android.os.Build.VERSION.SDK_INT >= 28 && html.toByteArray(Charsets.UTF_8).size <= 120000 && html.isNotBlank()) {
+                                                        val open = Intent(this@MainActivity, MogPreviewActivity::class.java).putExtra(MogPreviewActivity.EXTRA_SOURCE, html)
+                                                        startActivity(open)
+                                                    }
+                                                    return@addWebMessageListener
+                                                }
+                                            }
                                             if (data.length <= 2048) {
                                                 val evt = JSONObject(data)
                                                 // Preview-only data. Never treat a WebView event as reward proof.
