@@ -44,8 +44,12 @@ test('distinguishes internal errors and cost buckets',()=>{
 });
 
 test('MOG publication and admin review fields are explicit',()=>{
- const submit={projectId:'project_1',version:2};assert.deepEqual(parseRequest(req(submit),'mog-submit'),submit);
+ const submit={projectId:'project_1',version:2,title:'Board game',description:'A game for two players',categoryId:'strategy'};assert.deepEqual(parseRequest(req(submit),'mog-submit'),submit);
  reject(()=>parseRequest(req({...submit,version:0}),'mog-submit'),400);
+ reject(()=>parseRequest(req({projectId:'project_1',version:2}),'mog-submit'),400);
+ reject(()=>parseRequest(req({...submit,categoryId:'unknown'}),'mog-submit'),400);
+ reject(()=>parseRequest(req({...submit,title:'x'.repeat(81)}),'mog-submit'),400);
+ reject(()=>parseRequest(req({...submit,description:'x'.repeat(301)}),'mog-submit'),400);
  reject(()=>parseRequest(req({...submit,ownerUid:'other'}),'mog-submit'),400);
  const review={id:'submission_1',status:'Under Review'};assert.deepEqual(parseRequest(req(review),'mog-review'),review);
  assert.deepEqual(parseRequest(req({...review,status:'Rejected',feedback:'Not ready'}),'mog-review'),{...review,status:'Rejected',feedback:'Not ready'});
