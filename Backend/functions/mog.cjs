@@ -1,7 +1,7 @@
 'use strict';
 const {deny}=require('./request.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
-const {PRICES,configured,cap,generate}=require('./mog-provider.cjs');
+const {PRICES,configured,cap,generate,validateSource}=require('./mog-provider.cjs');
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}={}){
  const {user,state,credit,row}=economy;
  const app=uid=>db.collection('creatorApplications').doc(uid);
@@ -9,7 +9,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
  const op=(uid,id)=>user(uid).collection('mogOperations').doc(id);
  const budgets=(name,date)=>db.collection('mogBudgets').doc(name+'_'+date);
  const publicOp=o=>({status:o.status,projectId:o.projectId,version:o.version,cost:o.cost,operationId:o.operationId});
- async function ready(uid){return {providers:configured(env),prices:PRICES,coins:balance((await user(uid).get()).data()),creator:(await app(uid).get()).data()?.status==='approved',previewEnabled:false}}
+ const sourcePilot=admin=>admin===true&&env.MOG_SOURCE_PILOT_ENABLED==='1';
+ async function ready(uid,admin=false){return {providers:configured(env),prices:PRICES,coins:balance((await user(uid).get()).data()),creator:(await app(uid).get()).data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:sourcePilot(admin)}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
  async function settle(uid,operationId,output){
@@ -28,7 +29,8 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
   });
  }
  async function recover(uid){const s=(await state(uid).get()).data();if(!s?.pendingMog)return null;const o=(await op(uid,s.pendingMog).get()).data();if(o?.status==='pending'&&o.expiresAt<=clock())return settle(uid,s.pendingMog,null);return o?publicOp(o):null}
- async function build(uid,b){
+ async function build(uid,b,admin=false){
+  if(!sourcePilot(admin))deny('AI generation is restricted to an authorized source-only pilot until the isolated player is ready',403);
   await recover(uid);
   const priorOp=(await op(uid,b.operationId).get()).data();if(priorOp){if(priorOp.requestHash!==hash(b))deny('Operation ID already used',409);return publicOp(priorOp)}
   const price=PRICES[b.provider];if(!price||!configured(env)[b.provider])deny('AI provider is not configured',503);
@@ -50,7 +52,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate}
    t.create(oRef,oData);t.set(state(uid),{pendingMog:b.operationId,mogDay:today,mogAttempts:attempts+1},{merge:true});t.set(bucket,{used:(budget?.used||0)+price.units,day:today},{merge:true});return {current};
   });
   if(reservation.existing)return reservation.existing;
-  let output;try{output=await provider(b.provider,b.prompt,reservation.current,env)}catch{return settle(uid,b.operationId,null)}
+  let output;try{output=await provider(b.provider,b.prompt,reservation.current,env);output={html:validateSource(output.html),model:String(output.model||b.provider).slice(0,100)}}catch{return settle(uid,b.operationId,null)}
   return settle(uid,b.operationId,output);
  }
  return {ready,list,version,build,recover};

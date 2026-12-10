@@ -192,7 +192,7 @@ async function access(next){
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 async function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null; if(userDialog.open)closeGame();}
+function gateReset(){ profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
@@ -487,7 +487,7 @@ function renderWallet(host,valid){
  };
  load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
 }
-let aiStudioSelection=null;
+let aiStudioSelection=null,legacyStudio=false;
 function showAiStudio(root){
  const epoch=accessEpoch,valid=()=>route==='mog'&&accessEpoch===epoch&&root.isConnected;
  const host=el('section','','ke-studio');root.append(host);
@@ -504,19 +504,19 @@ function showAiStudio(root){
   const provider=control('select','AI provider');for(const [id,label] of [['gemini','Gemini · Standard'],['janus-fast','Janus · Fast'],['janus-pro','Janus · Pro']]){const o=el('option',label+(info.providers[id]?'':' (not configured)'));o.value=id;o.disabled=!info.providers[id];provider.append(o)}provider.value=Object.keys(info.providers).find(k=>info.providers[k])||'';
   const mode=control('select','Refinement scope');for(const [id,label] of (picked?[['refine','Small refinement'],['major','Major refinement']]:[['generate','New game']])){const o=el('option',label);o.value=id;mode.append(o)}
   const prompt=control('textarea','AI game prompt');prompt.placeholder=picked?'Describe what to change in this game…':'Describe your game, rules, controls, levels and art style…';prompt.maxLength=2400;prompt.rows=5;
-  const cost=el('p','','fine');const generate=b(picked?'Refine with AI':'Generate with AI',async()=>{
+  const cost=el('p','','fine');const generate=b(picked?'Refine AI source':'Generate AI source',async()=>{
    if(!prompt.value.trim())throw Error('Describe the game first.');
    const selected=provider.value;if(!info.providers[selected])throw Error('AI provider not configured.');
    const request={operationId:crypto.randomUUID(),provider:selected,mode:mode.value,expectedVersion:picked?.version||0,prompt:prompt.value.trim(),...(picked?{projectId:picked.id}:{})};
    generate.disabled=true;cost.textContent='Generating… coins reserved securely.';
    try{const result=await api('mog-build',request);if(!valid())return;if(result.status==='completed'){aiStudioSelection=result.projectId;await draw();message('Source generated and stored. Secure playable preview is pending validation.')}else if(result.status==='refunded'){await draw();message('Generation failed. Coins refunded.')}else{await draw();message('Generation pending. Reopen AI Studio to check or recover it.')}}catch(e){if(valid()){cost.textContent='Request interrupted. Reopen AI Studio to recover any pending reservation.';message(e.message,true)}}finally{if(valid())generate.disabled=false}
   },'brand-button');
-  const quote=()=>{const n=info.prices[provider.value]?.[mode.value];cost.textContent=n===undefined?'No AI provider configured.':n+' coins · balance '+wallet.coins;generate.disabled=n===undefined||n>wallet.coins||!info.previewEnabled;};
+  const quote=()=>{const n=info.prices[provider.value]?.[mode.value];cost.textContent=n===undefined?'No AI provider configured.':n+' coins · balance '+wallet.coins;generate.disabled=n===undefined||n>wallet.coins||!info.sourcePilotEnabled;};
   provider.onchange=mode.onchange=quote;quote();
   host.replaceChildren(balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),projects,provider,mode,prompt,cost,generate);
-  if(!info.previewEnabled)host.append(el('p','AI spending is disabled in the app until isolated playable preview passes validation. Source inspection and provider configuration are available in the foundation.','fine'));
+  if(!info.previewEnabled)host.append(el('p',info.sourcePilotEnabled?'Admin source-only pilot: generation spends coins and saves source, but games cannot be played or published yet.':'AI spending is disabled until isolated playable preview passes validation.','fine'));
   if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');host.append(versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),source,el('p','AI drafts are private. Publishing is unavailable until isolated preview and review are implemented.','fine'));}
-  host.append(el('p','Group AI collaboration is a later integration. Existing template studio remains available separately.','fine'),b('Open legacy template studio',()=>{root.removeChild(host);showMog(true)}));
+  host.append(el('p','Group AI collaboration is a later integration. Existing template studio remains available separately.','fine'),b('Open legacy template studio',()=>{legacyStudio=true;showMog(true)}));
  };
  draw().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry AI Studio',()=>showMog()))});
 }
@@ -544,7 +544,7 @@ function verifiedMath(stage,game,launchSeq){
  state.textContent='Choose a verified challenge. Daily reward limit: 15 coins.';
 }
 
-function showMog(legacy=false){
+function showMog(legacy=legacyStudio){
  const root=wrap(b('‹ Profile',()=>{if(!window.KiroBack())go('profile')}),el('h1','Make Your Own Game'),el('p','Start with a prompt, test the result, then refine it.'));
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');root.append(notice);
  const level=auth.hosted?(model?.creator||'not_applied'):d.creator;
@@ -562,6 +562,7 @@ function showMog(legacy=false){
   }));return;
  }
  if(auth.hosted&&!legacy){showAiStudio(root);return;}
+ if(auth.hosted)root.append(b('Back to AI Studio',()=>{legacyStudio=false;showMog(false)}));
  const selector=el('div','','choice');choice('Solo', 'solo',selector);choice('Group','group',selector);root.append(selector);
  let workspace='solo', selectedGroup=null;
  if(selected==='group'){

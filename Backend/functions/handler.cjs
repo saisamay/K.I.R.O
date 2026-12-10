@@ -122,11 +122,11 @@ return async(req,res)=>{
   if(path==='referral-qualify')return res.json(await economy.qualify(uid));
   if(path==='math-start')return res.json(await economy.startMath(uid,b.difficulty));
   if(path==='math-claim')return res.json(await economy.claimMath(uid,b.sessionId,b.answers));
-  if(path==='mog-status')return res.json(await mog.ready(uid));
+  if(path==='mog-status')return res.json(await mog.ready(uid,auth.admin===true));
   if(path==='mog-list')return res.json(await mog.list(uid));
   if(path==='mog-version')return res.json(await mog.version(uid,b.projectId,b.version));
   if(path==='mog-recover')return res.json({operation:await mog.recover(uid)});
-  if(path==='mog-build')return res.json(await mog.build(uid,b));
+  if(path==='mog-build')return res.json(await mog.build(uid,b,auth.admin===true));
   if(path==='home-data'){
    const [application,saved,published]=await Promise.all([
     d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),

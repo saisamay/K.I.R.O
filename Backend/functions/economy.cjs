@@ -72,7 +72,7 @@ function createEconomy(db,clock=Date.now){
   return db.runTransaction(async t=>{
    const [p,u,s,g]=await Promise.all([row(t,reward(uid)),row(t,user(uid)),row(t,state(uid)),row(t,db.collection('games').doc('multiplication-master'))]);
    if(!p||p.sessionId!==sessionId||!active(u))deny('Invalid challenge',409);
-   if(p.used)return {reward:p.awarded||0,alreadyClaimed:true,coins:balance(u)};
+   if(p.used)return {reward:p.awarded||0,correct:p.correct??0,alreadyClaimed:true,coins:balance(u)};
    if(p.expiresAt<time||time-p.startedAt<8000||g?.status!=='approved'||g.activeVersionId!==p.versionId)deny('Invalid or expired challenge',409);
    const rule=difficulty[p.mode];if(!rule||!Array.isArray(answers)||answers.length!==10||!answers.every(Number.isSafeInteger))deny('Invalid answers');
    const correct=p.questions.reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0),earned=s?.rewardDay===today?s.rewardToday||0:0;
