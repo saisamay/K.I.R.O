@@ -5,7 +5,7 @@ const legacy=window.ARC_GAMES||[];
 const built=window.ARC_GAMES_V2||legacy;
 const savedCatalog=new Map();
 const lookup=id=>games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
-function catalogGame(row){const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
+function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
 const catalogGames=rows=>(rows||[]).map(catalogGame).filter(Boolean);
 const mergeGames=(...lists)=>[...new Map(lists.flat().map(g=>[g.id,g])).values()];
 const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'));
@@ -315,7 +315,7 @@ function showFeed(){
 }
 async function share(g){
  const shareURL=new URL(location.pathname,location.origin);shareURL.hash='play='+encodeURIComponent(g.id);
- if(!g.custom&&window.gameHost?.postMessage&&(location.hostname==='appassets.androidplatform.net'||nativeGameShare)){window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:g.id}));return;}
+ if(!g.custom&&!g.mogPublication&&window.gameHost?.postMessage&&(location.hostname==='appassets.androidplatform.net'||nativeGameShare)){window.gameHost.postMessage(JSON.stringify({type:'share:game',gameId:g.id}));return;}
  if(navigator.share){try{await navigator.share({title:g.title,url:shareURL.href});return}catch(e){if(e.name==='AbortError')return}}
  if(navigator.clipboard){try{await navigator.clipboard.writeText(shareURL.href);message('Game link copied.');return}catch{}}
  const host=userDialog.open?$('#game-action-notice'):$('#notice');
@@ -545,7 +545,7 @@ function showAiStudio(root){
    for(const s of reviewQueue.submissions){const card=el('div','','work-card'),source=el('pre','','source-code');source.hidden=true;const feedback=control('input','Review note (optional)');feedback.maxLength=400;const actions=el('div','','row');
     actions.append(b('Inspect source',async()=>{const r=await api('mog-review-source',{id:s.id});if(valid()){source.textContent=r.sourceHtml;source.hidden=false}}),b('Play isolated source',async()=>{const r=await api('mog-review-source',{id:s.id});if(valid())playSource(r.sourceHtml)}));
     if(s.status==='submitted')actions.append(b('Start review',async()=>{await api('mog-review',{id:s.id,status:'Under Review',feedback:feedback.value});await draw();message('Submission marked under review.')}));
-    actions.append(b('Approve',async()=>{await api('mog-review',{id:s.id,status:'Approved',feedback:feedback.value});await draw();message('Approved and published.')}),b('Reject',async()=>{await api('mog-review',{id:s.id,status:'Rejected',feedback:feedback.value});await draw();message('Submission rejected.')}));
+    if(s.status==='under_review')actions.append(b('Approve',async()=>{await api('mog-review',{id:s.id,status:'Approved',feedback:feedback.value});await refresh();if(valid())await draw();message('Approved and published.')}),b('Reject',async()=>{await api('mog-review',{id:s.id,status:'Rejected',feedback:feedback.value});await draw();message('Submission rejected.')}));
     card.append(el('h3',s.title),el('p','Owner '+s.ownerUid+' · version '+s.version+' · '+s.status,'fine'),feedback,actions,source);adminSection.append(card);}
   }
   const core=[balance,el('h2','AI Game Studio'),el('p','Generate original HTML5 game source using Gemini or Janus. Every refinement creates an immutable version.'),receipt,projects,provider,...(picked?[mode]:[]),prompt,cost,generate,generationStatus,submissionSection,communitySection];
@@ -755,6 +755,7 @@ function closeGame(restoreFocus=true){
 }
 window.KiroCloseGame=()=>closeGame();
 function launch(g){
+  if(g.mogPublication){if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
   const trigger=userDialog.open?returnFocus:document.activeElement;
   if(userDialog.open)closeGame(false);

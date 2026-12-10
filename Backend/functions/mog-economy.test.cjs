@@ -13,7 +13,7 @@ function memory(){
  return {rows,db};
 }
 const HTML='<!doctype html><html><body><canvas></canvas><script>document.title="Game"</script></body></html>';
-function setup(){const {db,rows}=memory();let now=10*86400000;const clock=()=>now;const add=(uid,coins=0)=>{rows.set('users/'+uid,{coins,uid,accountStatus:'active',onboardingComplete:true,signupDate:now});rows.set('creatorApplications/'+uid,{status:'approved'})};add('alice');add('bob');rows.set('games/multiplication-master',{status:'approved',source:'builtin',activeVersionId:'1'});const economy=createEconomy(db,clock);return {db,rows,economy,clock,add,advance:n=>now+=n}}
+function setup(){const {db,rows}=memory();let now=10*86400000;const clock=()=>now;const add=(uid,coins=0)=>{rows.set('users/'+uid,{coins,uid,accountStatus:'active',onboardingComplete:true,signupDate:now});rows.set('creatorApplications/'+uid,{status:'approved'})};add('alice');add('bob');rows.set('gameCategories/arcade',{name:'Arcade'});rows.set('games/multiplication-master',{status:'approved',source:'builtin',activeVersionId:'1'});const economy=createEconomy(db,clock);return {db,rows,economy,clock,add,advance:n=>now+=n}}
 const env={MOG_SOURCE_PILOT_ENABLED:'1',MOG_GEMINI_API_KEY:'fake',MOG_GEMINI_MODEL:'gemini-test',MOG_GEMINI_DAILY_CALLS:'10',MOG_JANUS_API_KEY:'fake',MOG_JANUS_DAILY_CREDITS:'20'};
 const request=(id='op1',extra={})=>({operationId:id,expectedVersion:0,mode:'generate',provider:'gemini',prompt:'Build a game',...extra});
 test('wallet welcome and daily bonus idempotent under concurrent calls; existing coins retained',async()=>{const x=setup();x.add('alice',25);const results=await Promise.all([x.economy.summary('alice'),x.economy.summary('alice')]);assert.ok(results.every(r=>r.coins===127));assert.equal(x.rows.get('users/alice').coins,127);x.advance(86400000);assert.equal((await x.economy.summary('alice')).coins,129);assert.equal([...x.rows.keys()].filter(k=>k.startsWith('users/alice/ledger/')).length,3)});
@@ -38,8 +38,9 @@ test('MOG submission is free, creator-owned, admin-reviewed and keeps source out
  assert.equal((await m.submissions('alice')).submissions.length,1);assert.equal((await m.reviewList(true)).submissions.length,1);
  await assert.rejects(m.review('alice',{id:sub.id,status:'Approved'},true),{status:403});
  await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},false),{status:403});
+ await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});await m.review('bob',{id:sub.id,status:'Under Review'},true);
  const approved=await m.review('bob',{id:sub.id,status:'Approved',feedback:'Looks playable'},true);
- assert.equal(approved.status,'approved');assert.equal(approved.publication.ownerUid,'alice');
+ assert.equal(approved.status,'approved');assert.equal(approved.publication.ownerUid,'alice');const canon=[...x.rows.entries()].find(([k,v])=>k.startsWith('games/mog-')&&k.split('/').length===2);assert.equal(canon[1].activeVersionId,'1');assert.equal(canon[1].status,'approved');assert.equal(x.rows.get(canon[0]+'/versions/1').config.publicationId,sub.id);
  const listed=await m.publications();assert.equal(listed.games.length,1);assert.ok(!('sourceHtml' in listed.games[0]));
  assert.equal((await m.publicationSource(sub.id)).sourceHtml,HTML);assert.equal((await m.review('bob',{id:sub.id,status:'Approved'},true)).status,'approved');
  assert.equal(x.rows.get('users/alice').coins,coins);assert.equal(x.rows.get('users/bob').coins,0);
@@ -49,11 +50,13 @@ test('MOG review rejects tampered or unsafe source, invalid transitions and disa
  const envPub={...env,MOG_PUBLICATION_ENABLED:'1'};
  let x=setup();await x.economy.summary('alice');let m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
  await m.build('alice',request(),true);let sub=await m.submit('alice',{projectId:'op1',version:1});
+ await m.review('bob',{id:sub.id,status:'Under Review'},true);
  x.rows.set('users/alice/mogProjects/op1/versions/1',{...x.rows.get('users/alice/mogProjects/op1/versions/1'),html:HTML.replace('document.title="Game"','document.title="Changed"')});
  await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
 
  x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML,model:'test'})});
  await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1});
+ await m.review('bob',{id:sub.id,status:'Under Review'},true);
  const rejected=await m.review('bob',{id:sub.id,status:'Rejected',feedback:'Not ready'},true);
  assert.equal(rejected.status,'rejected');await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
  assert.equal((await m.publications()).games.length,0);
@@ -61,7 +64,7 @@ test('MOG review rejects tampered or unsafe source, invalid transitions and disa
  await assert.rejects(off.submit('alice',{projectId:'op1',version:1}),{status:403});await assert.rejects(off.publications(),{status:403});
 
  x=setup();await x.economy.summary('alice');m=createMog(x.db,x.economy,{clock:x.clock,env:envPub,provider:async()=>({html:HTML.replace('</body>','<script src="https://example.test/x.js"></script></body>'),model:'test'})});
- await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1});
+ await m.build('alice',request(),true);sub=await m.submit('alice',{projectId:'op1',version:1});await m.review('bob',{id:sub.id,status:'Under Review'},true);
  await assert.rejects(m.review('bob',{id:sub.id,status:'Approved'},true),{status:409});
 });
 

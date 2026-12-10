@@ -25,7 +25,7 @@ const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const creators=createCreatorApplications(db,clock);
  const friendships=createFriendships(db,clock);
  const profiles=createProfiles(db,directory,clock);
- const officialCatalog=createCatalog(db,directory,FieldPath.documentId(),clock);
+ const officialCatalog=createCatalog(db,directory,FieldPath.documentId(),clock,process.env.MOG_PUBLICATION_ENABLED==='1');
  const economy=createEconomy(db,clock),mog=createMog(db,economy,{clock});
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
