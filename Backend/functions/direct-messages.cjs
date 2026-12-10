@@ -22,7 +22,9 @@ function createDirectMessages(db,catalog,idField,clock=Date.now){
   const [a,b,e]=await db.getAll(root('users',uid),root('users',peer),root('friendships',pairKey(uid,peer)));
   if(!active(a.data(),uid)||!active(b.data(),peer))deny('Player unavailable',404);
   relationship(e.data(),uid,peer);
-  return conversation(uid,peer);
+  const c=conversation(uid,peer),[cv,m,o]=await db.getAll(c,member(c,uid),member(c,peer));
+  if(cv.exists&&(cv.data()?.type!=='direct'||m.data()?.uid!==uid||o.data()?.uid!==peer))deny('Conversation unavailable',409);
+  return c;
  }
  const expose=(id,m)=>({id,senderUid:m.senderUid,type:m.type,bodyText:m.bodyText??null,gameId:m.gameId??null,createdAt:m.createdAt});
  async function inbox(uid,after){

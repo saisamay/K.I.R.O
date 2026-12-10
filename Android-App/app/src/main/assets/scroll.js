@@ -335,7 +335,7 @@ function dmRow(r,onClick){
 function dmPicker(host,valid,onSelect,{requests=false}={}){
  const rows=el('div','','dm-rows'),note=el('p','','fine'),search=control('input','Search friends');search.placeholder='Search friends';let all=[],cursor=null,busy=false,loaded=false;
  const more=b('Load more',()=>load());more.hidden=true;
- const draw=()=>{const q=search.value.trim().toLowerCase(),match=all.filter(r=>(r.peer.name+' '+r.peer.username).toLowerCase().includes(q));rows.replaceChildren();
+ const draw=()=>{const q=search.value.trim().toLowerCase(),match=all.filter(r=>(r.peer.name+' '+r.peer.username).toLowerCase().includes(q)).sort((a,b)=>(b.lastMessageAt||0)-(a.lastMessageAt||0));rows.replaceChildren();
  for(const r of match.filter(x=>x.status==='accepted'))rows.append(dmRow(r,onSelect));
  if(requests){const pending=match.filter(x=>x.status==='pending');if(pending.length)rows.append(el('h3','Requests'));for(const r of pending){const line=el('div','','dm-request');line.append(avatarNode(r.peer.name),el('span','@'+r.peer.username));if(r.received)line.append(b('Accept',async()=>{await api('friend-decision',{id:r.id,accept:true});if(valid()){all=[];cursor=null;await load()}}),b('Decline',async()=>{await api('friend-decision',{id:r.id,accept:false});if(valid()){all=[];cursor=null;await load()}}));else line.append(el('small','Requested'));rows.append(line)}}
  if(!rows.children.length&&loaded)rows.append(el('p',q?'No matching friends.':'No friends yet. Find a player in Profile and add them as a friend.','fine'));};
@@ -349,10 +349,11 @@ function showDirectInbox(){
  dmPicker(root,valid,r=>{dmPeer=r.peer;showDirectInbox()},{requests:true});
  root.append(b('Legacy groups & meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
 }
-function renderDirectThread(host,peer,valid,onBack){
+function renderDirectThread(host,peer,outerValid,onBack){
  const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));
  const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message'),send=el('button','Send','brand-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
  input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,older,list,note,form);
+ const valid=()=>outerValid()&&list.isConnected;
  let first=null,last=null,loading=false,pending=null,seen=new Set(),ordered=[],readId=null;
  const draw=()=>{list.replaceChildren();for(const m of ordered){const mine=m.senderUid===user?.uid,block=el('div','','dm-bubble '+(mine?'mine':'theirs'));if(m.type==='game_card'){block.append(el('small','Shared game'),el('strong',m.bodyText||'Kiro game'),b('Play game',async()=>{const game=catalogGame((await api('catalog-detail',{gameId:m.gameId})).game);if(!valid())return;if(!game)throw Error('Game is no longer available.');launch(game)}));}else block.append(el('div',m.bodyText||''));block.append(el('small',dmTime(m.createdAt),'dm-time'));list.append(block);}};
  const load=async(direction='after')=>{if(loading||!valid()||document.hidden)return;loading=true;try{const request={userId:peer.uid,direction:direction==='after'&&!last?'latest':direction};if(request.direction!=='latest')request.cursor=request.direction==='before'?first:last;if(request.direction!=='latest'&&!request.cursor)return;
@@ -371,8 +372,9 @@ function renderDirectThread(host,peer,valid,onBack){
 function showGameShare(g){
  closeSocialSheet();const epoch=accessEpoch,sheet=el('div','','dm-sheet'),panel=el('section','','dm-sheet-panel');sheet.setAttribute('role','dialog');sheet.setAttribute('aria-label','Share game');const valid=()=>socialSheet===sheet&&sheet.isConnected&&epoch===accessEpoch;
  const head=el('div','','dm-heading');head.append(el('h2','Share '+g.title),b('Close',closeSocialSheet));panel.append(head,el('p','Send to a friend in Kiro','fine'));
+ const notice=el('p','','fine');notice.setAttribute('role','status');sheet.append(panel);document.body.append(sheet);socialSheet=sheet;
  const sent=new Map();dmPicker(panel,valid,async r=>{const peer=r.peer.uid;if(sent.get(peer)?.done)return;let item=sent.get(peer);if(!item){item={operationId:crypto.randomUUID(),done:false,busy:false};sent.set(peer,item)}if(item.busy)return;item.busy=true;notice.textContent='Sending to @'+r.peer.username+'…';try{await api('dm-send',{userId:peer,operationId:item.operationId,type:'game_card',gameId:g.id});item.done=true;if(valid())notice.textContent='Sent to @'+r.peer.username;}catch(e){if(valid())notice.textContent=e.message}finally{item.busy=false}});
- const notice=el('p','','fine');notice.setAttribute('role','status');panel.append(notice,b('Share outside Kiro',()=>externalGameShare(g)));sheet.append(panel);document.body.append(sheet);socialSheet=sheet;
+ panel.append(notice,b('Share outside Kiro',()=>externalGameShare(g)));
 }
 function openGameChat(){
  if(!userDialog.open)return;const epoch=accessEpoch,launchSeq=seq,body=userDialog.querySelector('.playbody');let host=document.getElementById('kiro-game-chat');
