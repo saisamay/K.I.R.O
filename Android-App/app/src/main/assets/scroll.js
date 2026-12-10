@@ -67,7 +67,7 @@ window.KiroEnableNativeNavigation=()=>{
  nativeNavigation=true;document.documentElement.classList.add('kiro-native');notifyNative();
 };
 window.KiroNavigate=next=>{
- if(['home','discover','saved','profile'].includes(next)&&!userDialog.open)go(next);
+ if(['home','discover','saved','profile','inbox'].includes(next)&&!userDialog.open)go(next);
 };
 window.KiroBack=()=>{
  if(socialSheet){closeSocialSheet();return true;}
@@ -190,11 +190,11 @@ async function access(next){
  if(!user){visibility();authMode='login';authForm();return}
  d=restore();status();
  if(epoch!==accessEpoch)return;
- visibility();go('home');measure('verifiedToHomeMs',started);
+ visibility();go('home');if(auth.hosted)startCallPolling(epoch);measure('verifiedToHomeMs',started);
  if(auth.hosted){status('Syncing your games…');loadHome().catch(()=>{});}else openSharedGame();
 }
 async function openSharedGame(){const id=new URLSearchParams(location.hash.slice(1)).get('play');if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||userDialog.open)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){closeSocialSheet();dmPeer=null; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
+function gateReset(){clearCallState();closeSocialSheet();dmPeer=null; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(userDialog.open)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||userDialog.open||authPane)return;if(route==='home')feedPos=$('.game-feed')?.scrollTop??feedPos;render()}
@@ -324,6 +324,82 @@ async function externalGameShare(g){
  const host=userDialog.open?$('#game-action-notice'):$('#notice');
  if(host){const field=control('input','Shareable game link');field.readOnly=true;field.value=shareURL.href;host.replaceChildren(el('span','Copy this game link:'),field);field.focus();field.select();}else status('Game link: '+shareURL.href);
 }
+// Foreground media session lives outside route rendering. No generated game receives media or credentials.
+let nativeCalls=false,callSession=null,callPanel=null,rtcRoom=null,callBusy=false,callSerial=0,callPoll=null,rtcLibrary=null;
+window.KiroEnableNativeCalls=()=>{nativeCalls=true;};
+const canCall=()=>auth.hosted&&(!nativeNavigation||nativeCalls)&&!!navigator.mediaDevices?.getUserMedia;
+const callArgs=s=>({userId:s.peerUid,callId:s.id});
+function placeCallPanel(){if(callPanel){const target=userDialog.open?userDialog:document.body;if(callPanel.parentNode!==target)target.append(callPanel)}}
+function removeCallLocal(){callSerial++;callSession=null;const room=rtcRoom;rtcRoom=null;if(room)room.disconnect().catch(()=>{});callPanel?.remove();callPanel=null;callBusy=false;}
+function clearCallState(){clearTimeout(callPoll);callPoll=null;removeCallLocal();}
+function showCallPanel(s){
+ if(!callPanel){callPanel=el('section','','kiro-call-panel');callPanel.setAttribute('aria-label','Current call');callPanel.append(el('div','','kiro-call-title'),el('div','','kiro-call-video'),el('div','','kiro-call-actions'),el('p','','kiro-call-status'));placeCallPanel()}
+ callPanel.querySelector('.kiro-call-title').textContent=(s.type==='video'?'Video call · ':'Voice call · ')+s.peerName;
+ const actions=callPanel.querySelector('.kiro-call-actions'),note=callPanel.querySelector('.kiro-call-status');actions.replaceChildren();
+ if(s.status==='ringing'){
+  note.textContent=s.incoming?'Incoming call':'Ringing…';
+  if(s.incoming)actions.append(b('Accept',()=>answerCall(true),'brand-button'),b('Decline',()=>answerCall(false)));
+  else actions.append(b('Cancel',()=>endCall()));
+ }else if(s.status==='active'){
+  if(!rtcRoom){note.textContent='Accepted. Join to enable your microphone.';actions.append(b('Join call',joinCall,'brand-button'),b('End',endCall));}
+  else {note.textContent=rtcRoom.remoteParticipants.size?'Connected':'Waiting for friend to join';actions.append(b(rtcRoom.localParticipant.isMicrophoneEnabled?'Mute':'Unmute',async()=>{await rtcRoom.localParticipant.setMicrophoneEnabled(!rtcRoom.localParticipant.isMicrophoneEnabled);if(callSession)showCallPanel(callSession)}));
+   if(s.type==='video')actions.append(b(rtcRoom.localParticipant.isCameraEnabled?'Camera off':'Camera on',async()=>{await rtcRoom.localParticipant.setCameraEnabled(!rtcRoom.localParticipant.isCameraEnabled);if(callSession)showCallPanel(callSession)}));
+   actions.append(b('Audio playback',()=>rtcRoom?.startAudio()),b(callPanel.classList.contains('compact')?'Expand':'Minimize',()=>{callPanel.classList.toggle('compact');showCallPanel(s)}),b('End',endCall,'call-end'));
+  }
+ }
+}
+async function updateCall(s){if(!s){if(callSession)removeCallLocal();return}if(callSession&&callSession.id!==s.id)removeCallLocal();const same=callSession?.id===s.id&&callSession?.status===s.status;callSession=s;if(!same||!callPanel)showCallPanel(s);}
+async function startCall(peer,type){
+ if(!canCall())throw Error('Install the updated Android APK or use a supported browser.');
+ if(callSession||callBusy)throw Error('Finish your current call first.');
+ callBusy=true;const serial=callSerial,epoch=accessEpoch;
+ try{const r=await api('call-start',{userId:peer.uid,type,operationId:crypto.randomUUID()});if(serial===callSerial&&epoch===accessEpoch)await updateCall(r.call)}finally{if(serial===callSerial)callBusy=false}
+}
+async function answerCall(accept){if(!callSession||callBusy)return;const serial=callSerial,s=callSession;callBusy=true;
+ try{const r=await api('call-answer',{...callArgs(s),accept});if(serial!==callSerial)return;if(accept&&r.call.status==='active')await updateCall(r.call);else removeCallLocal()}finally{if(serial===callSerial)callBusy=false}
+}
+async function endCall(){const s=callSession;removeCallLocal();if(s)try{await api('call-end',callArgs(s))}catch{message('Media stopped locally. Server cleanup will retry when the call expires.',true)}}
+function sdkForCall(){if(window.LivekitClient?.Room)return Promise.resolve(window.LivekitClient);if(!rtcLibrary)rtcLibrary=new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src='livekit-client.umd.js';tag.onload=()=>window.LivekitClient?.Room?resolve(window.LivekitClient):reject(Error('RTC library unavailable'));tag.onerror=()=>reject(Error('RTC library unavailable'));document.head.append(tag)}).catch(e=>{rtcLibrary=null;throw e});return rtcLibrary}
+async function joinCall(){
+ if(!callSession||callSession.status!=='active'||callBusy||rtcRoom)return;
+ const s=callSession,serial=callSerial;callBusy=true;let room=null;
+ const note=()=>callPanel?.querySelector('.kiro-call-status');
+ try{
+  if(!canCall())throw Error('Microphone is unavailable on this build.');
+  if(note())note().textContent='Connecting…';
+  const LK=await sdkForCall();if(serial!==callSerial)return;
+  const ticket=await api('call-token',callArgs(s));if(serial!==callSerial)return;
+  room=new LK.Room({adaptiveStream:true,dynacast:true});
+  const tracks=callPanel.querySelector('.kiro-call-video');
+  const attach=(track,local=false)=>{if(serial!==callSerial||!tracks.isConnected)return;if(local&&track.kind!=='video')return;const node=track.attach();node.autoplay=true;node.playsInline=true;if(local)node.muted=true;tracks.append(node)};
+  const detach=track=>track.detach().forEach(n=>n.remove());
+  room.on(LK.RoomEvent.TrackSubscribed,track=>attach(track))
+   .on(LK.RoomEvent.TrackUnsubscribed,detach)
+   .on(LK.RoomEvent.LocalTrackPublished,p=>{if(p.track)attach(p.track,true)})
+   .on(LK.RoomEvent.LocalTrackUnpublished,p=>{if(p.track)detach(p.track)})
+   .on(LK.RoomEvent.ParticipantConnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
+   .on(LK.RoomEvent.ParticipantDisconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
+   .on(LK.RoomEvent.Reconnecting,()=>{if(note())note().textContent='Reconnecting…'})
+   .on(LK.RoomEvent.Reconnected,()=>{if(callSession&&rtcRoom===room)showCallPanel(callSession)})
+   .on(LK.RoomEvent.Disconnected,()=>{if(rtcRoom===room){rtcRoom=null;tracks.replaceChildren();if(callSession)showCallPanel(callSession)}});
+  await room.connect(ticket.url,ticket.token);if(serial!==callSerial){await room.disconnect();return}
+  await room.localParticipant.setMicrophoneEnabled(true);
+  if(serial!==callSerial){await room.disconnect();return}
+  rtcRoom=room;try{await room.startAudio()}catch{}
+  showCallPanel(s);
+ }catch(e){if(room)await room.disconnect().catch(()=>{});if(serial===callSerial){rtcRoom=null;if(callSession)showCallPanel(callSession);if(note())note().textContent='Unable to join. Check microphone permission and network, then retry.'}}
+ finally{if(serial===callSerial)callBusy=false}
+}
+function startCallPolling(epoch){
+ clearTimeout(callPoll);const tick=async()=>{
+  if(epoch!==accessEpoch||!user||!auth.hosted)return;
+  if(!document.hidden&&canCall()&&!callBusy){const serial=callSerial;try{const r=await api('call-current',{});if(epoch===accessEpoch&&serial===callSerial&&!callBusy)await updateCall(r.call)}catch{if(rtcRoom&&callPanel)callPanel.querySelector('.kiro-call-status').textContent='Call status unavailable · check connection';}}
+  if(epoch===accessEpoch)callPoll=setTimeout(tick,callSession?6000:15000);
+ };callPoll=setTimeout(tick,1000);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&rtcRoom)endCall()});
+window.addEventListener('pagehide',()=>clearCallState());
+
 let dmPeer=null,socialSheet=null;
 const dmTime=ms=>ms?new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
 function closeSocialSheet(){if(socialSheet){socialSheet.remove();socialSheet=null;}}
@@ -350,7 +426,7 @@ function showDirectInbox(){
  root.append(b('Legacy groups & meetings',()=>{location.href='club.html?from=scroll'},'subtle'));
 }
 function renderDirectThread(host,peer,outerValid,onBack){
- const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));
+ const heading=el('div','','dm-heading');heading.append(b('‹',onBack),avatarNode(peer.name),el('div',peer.name+' · @'+peer.username,'dm-person'));if(canCall()){heading.append(b('Voice',()=>startCall(peer,'audio')),b('Video',()=>startCall(peer,'video')));}
  const list=el('div','','dm-thread'),note=el('p','','fine'),form=el('form','','dm-compose'),input=control('input','Message'),send=el('button','Send','brand-button'),older=b('Load older messages',()=>load('before'));older.hidden=true;
  input.placeholder='Message…';input.maxLength=500;send.type='submit';form.append(input,send);host.replaceChildren(heading,older,list,note,form);
  const valid=()=>outerValid()&&list.isConnected;
@@ -564,7 +640,7 @@ function showAiStudio(root){
   if(!valid())return;
   model.profile.coins=wallet.coins;
   const picked=list.projects.find(x=>x.id===aiStudioSelection)||null;
-  const playSource=html=>{if(!nativeMogPreview){message('Open Kiro in the updated Android app to use the isolated player.',true);return}window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}))};
+  const playSource=html=>{if(callSession){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!nativeMogPreview){message('Open Kiro in the updated Android app to use the isolated player.',true);return}window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html}))};
   const receipt=el('section','','ke-receipt');receipt.setAttribute('role','status');receipt.setAttribute('aria-live','polite');
   const last=recovery.operation;
   if(last){const label=last.status==='completed'?'Game version saved':last.status==='refunded'?'Coins refunded':'Generation pending';receipt.append(el('strong',label),el('p',last.status==='completed'?last.cost+' coins spent · version '+last.version+(last.model?' · '+last.model:''):last.status==='refunded'?last.cost+' coins returned · '+(last.failure||'Generation failed')+' · '+(last.provider||'AI')+(last.providerAttempts>1?' · '+last.providerAttempts+' provider attempts':''):last.cost+' coins reserved · check status before retrying.'));if(last.status==='pending')receipt.append(b('Refresh generation status',()=>draw()));if(last.status==='completed'&&!picked)receipt.append(b('Open generated game',()=>{aiStudioSelection=last.projectId;return draw()}));}
@@ -819,7 +895,7 @@ function closeGame(restoreFocus=true){
  if(!userDialog.open)return false;
  closeSocialSheet();document.getElementById('kiro-game-chat')?.remove();
  clearTimeout(runnerTimeout);
- userDialog.removeAttribute('open');
+ userDialog.removeAttribute('open');placeCallPanel();
  $('#shell').inert=false;
  if(playData)sdk.emit('session:exit',{gameId:playData.id,session:seq});
  v2Console?.destroy();v2Console=null;
@@ -832,7 +908,7 @@ function closeGame(restoreFocus=true){
 }
 window.KiroCloseGame=()=>closeGame();
 function launch(g){
-  if(g.mogPublication){if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
+  if(g.mogPublication){if(callSession){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
   const trigger=userDialog.open?returnFocus:document.activeElement;
   if(userDialog.open)closeGame(false);
@@ -844,7 +920,7 @@ function launch(g){
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
   // Android WebView can paint the native dialog backdrop without painting its top-layer contents.
   // Use a fixed, regular document layer and manage the focus/background lock explicitly.
-  userDialog.setAttribute('open','');$('#shell').inert=true;
+  userDialog.setAttribute('open','');$('#shell').inert=true;placeCallPanel();
   notifyNative();$('#close-game').focus({preventScroll:true});
   try{
   if(verified)prism($('#stage'),g,seq);

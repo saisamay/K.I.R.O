@@ -32,7 +32,7 @@
         },
         {
           "key": "Permissions-Policy",
-          "value": "camera=(), microphone=(), geolocation=()"
+          "value": "camera=(self), microphone=(self), geolocation=()"
         },
         {
           "key": "X-Robots-Tag",
@@ -41,6 +41,6 @@
       ]
     }
   ],
-  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && cp -R Backend/public public",
+  "buildCommand": "npm ci --prefix Backend/web && bash Backend/prepare-web.sh && bash Backend/web/prepare-rtc.sh && cp -R Backend/public public",
   "installCommand": "npm ci"
 }
