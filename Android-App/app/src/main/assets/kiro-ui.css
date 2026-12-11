@@ -30,6 +30,8 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .wrap h2 { letter-spacing:-.025em; }
 #tabs { flex:0 0 auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; width:calc(100% - 24px); max-width:510px; margin:8px auto max(10px,env(safe-area-inset-bottom)); padding:5px; border:1px solid var(--line); border-radius:26px; background:var(--surface); }
 #tabs button { display:grid; justify-items:center; align-content:center; gap:5px; min-height:52px; border-radius:20px; }
+/* Suppress WebView touch flash; keep keyboard focus-visible and the selected pill. */
+#tabs button { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
 #tabs span, #tabs [aria-current=page] span { font-size:clamp(9px,2.7vw,11px); line-height:1; margin:0; color:inherit; }
 #tabs [aria-current=page] { background:#392d53; color:#f0e5ff; }
 #tabs .avatar { width:23px; height:23px; border-width:1px; font-size:11px; }
@@ -212,6 +214,10 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-cover-initial { font-size:clamp(26px,12vw,84px); font-weight:800; letter-spacing:-.06em; line-height:1; }
 .kiro-cover-category { font-size:11px; font-weight:600; padding:4px 8px; max-width:95%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-radius:999px; background:#101014; }
 .tile > .kiro-generated-cover,.kiro-home-hero > .kiro-generated-cover { position:absolute; inset:0; z-index:-2; padding-bottom:28%; }
+/* The legacy .tile span rule must not override the generated cover layout. */
+.tile > .kiro-generated-cover { display:grid; margin:0; padding-inline:6px; }
+.tile .kiro-cover-initial { font-size:clamp(24px,9vw,48px); margin:0; }
+.tile .kiro-cover-category { font-size:clamp(9px,2.6vw,11px); margin:0; max-width:100%; box-sizing:border-box; }
 .reel-art > .kiro-generated-cover { position:absolute; inset:0; padding-bottom:25%; }
 .reel-art > .kiro-generated-cover .kiro-cover-initial { font-size:clamp(64px,25vw,160px); }
 .kiro-share-preview > .kiro-generated-cover { flex:0 0 53px; height:63px; border-radius:8px; }
