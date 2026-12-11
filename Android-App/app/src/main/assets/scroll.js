@@ -289,7 +289,9 @@ async function access(next){
   const cached=cache.get('catalog');
   const checkStarted=performance.now();
   let state;
-  try{state=await api('session-bootstrap',deferStartupContent?{includeCatalog:false,compact:true}:{includeCatalog:!cached})}
+  // Cold cache: keep the first playable catalogue in the authorized bootstrap.
+  // Warm cache: defer unrelated content; never add a second request just for the first game.
+  try{state=await api('session-bootstrap',deferStartupContent&&cached?{includeCatalog:false,compact:true}:{includeCatalog:!cached})}
   catch{if(epoch===accessEpoch)connectionGate(next);return}
   if(epoch!==accessEpoch)return;
   measure('accountCheckMs',checkStarted);
