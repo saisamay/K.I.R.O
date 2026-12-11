@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
     private val tabs = listOf(Triple("home", "⌂", "Home"), Triple("discover", "⌕", "Discover"), Triple("inbox", "✉", "Chats"), Triple("saved", "▱", "My Games"), Triple("profile", "◉", "Profile"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val launchStart = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         setContent {
             BackHandler { goBack() }
@@ -331,6 +332,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             webViewClient = object : WebViewClient() {
+                                private var firstCommit = true
+                                override fun onPageCommitVisible(view: WebView, url: String) {
+                                    if (BuildConfig.DEBUG && firstCommit) {
+                                        firstCommit = false
+                                        Log.d("KiroTiming", "firstCommitMs=" + (android.os.SystemClock.elapsedRealtime() - launchStart))
+                                    }
+                                }
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
                                     cancelPhoto(); cancelMedia(); runCatching { setCallAudioActive(false); setCallRingtone(false) }
                                     nativeTab.value = null

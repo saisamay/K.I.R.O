@@ -1,5 +1,7 @@
 'use strict';
 (()=>{
+// A missing backend-mode script must never fall through to offline sign-in.
+if(document.getElementById('startup')?.dataset.failed||typeof window.KiroHosted!=='boolean')return;
 const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'), userDialog=$('#game-dialog'), engine=window.RunnerConfig, sdk=window.PreviewGameSDK;
 const legacy=window.ARC_GAMES||[];
 const built=window.ARC_GAMES_V2||legacy;
@@ -13,12 +15,35 @@ const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.c
 async function catalogPage(ownerUid,cursor){return api('catalog-page',{limit:20,...(ownerUid?{ownerUid}:{}),...(cursor?{cursor}:{})});}
 let authPane=null, accessEpoch=0,homePromise=null,authBusy=false;
 const loginMetrics={};window.KiroLoginMetrics=loginMetrics;
-function measure(name,start){loginMetrics[name]=Math.round(performance.now()-start)}
+let debugStartup=false;
+try{debugStartup=localStorage.getItem('kiro:debug:startup')==='1'}catch{}
+if(debugStartup){
+ performance.mark('kiro:js-ready');
+ if(window.PerformanceObserver?.supportedEntryTypes?.includes('longtask')){
+  new PerformanceObserver(list=>{
+   for(const entry of list.getEntries())console.debug('Kiro long task ms',Math.round(entry.startTime),Math.round(entry.duration));
+  }).observe({type:'longtask',buffered:true});
+ }
+}
+function measure(name,start){
+ loginMetrics[name]=Math.round(performance.now()-start);
+ if(!debugStartup)return;
+ try{
+  performance.measure('kiro:'+name,{start,end:performance.now()});
+  console.debug('Kiro timing',name,loginMetrics[name]);
+  if(name==='interactiveHomeMs'||name==='restoreMs'){
+   const resources=performance.getEntriesByType('resource');
+   console.debug('Kiro resources [start ms, duration ms, bytes]',JSON.stringify(
+    resources.map(r=>[Math.round(r.startTime),Math.round(r.duration),r.transferSize])));
+  }
+ }catch{}
+}
 const cache=window.KiroContentCache;
 let authState='initializing',sessionUid=null,interactiveFrom=0;
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
  const waiting=next==='initializing'||next==='restoring';
+ if(!waiting)$('#startup-retry').hidden=true;
  $('#startup').hidden=!waiting;$('#login').hidden=waiting||next==='authenticated';$('#shell').hidden=next!=='authenticated';
 }
 const mfaChoice=new Set();
@@ -162,7 +187,7 @@ function challengeGate(next){
  const code=g.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
  g.action('Verify and log in',async()=>{const started=performance.now();const result=await auth.resolveTotp(select.value,code.value.trim());measure('totpMs',started);code.value='';await access(result)});g.cancel();
 }
-function enrollGate(next){
+function enrollGate(next, onboarding=false){
  setAuthState('totp-enrollment');
  const g=gate('Secure your account','Optional: use an authenticator app for two-factor authentication.');
  const password=g.input('Confirm password','password',100);password.autocomplete='current-password';
@@ -177,9 +202,17 @@ function enrollGate(next){
   if(Number.isFinite(Date.parse(data.deadline)))setup.pane.append(el('p','Setup expires at '+new Date(data.deadline).toLocaleTimeString()+'. Start again if expired.'));
   const code=setup.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
   setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.replace(/\s/g,''));code.value='';secret.textContent='';image.removeAttribute('src');mfaChoice.add(result.uid);await access(result)});
-  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next)});setup.cancel();
+  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next,onboarding)});setup.cancel();
  });
- g.action('Skip for now',async()=>{await auth.cancelTotp();mfaChoice.add(next.uid);await access(next)});g.cancel();
+ g.action('Skip for now',async()=>{
+  const epoch=accessEpoch;
+  await auth.cancelTotp();
+  if(epoch!==accessEpoch||sessionUid!==next.uid||authPane!==g.pane)return;
+  mfaChoice.add(next.uid);
+  // Skipping changes no account data. Profile submission still validates on the server.
+  if(onboarding)profileGate(next);
+  else await access(next);
+ });g.cancel();
 }
 function profileGate(next){
  setAuthState('profile-onboarding');
@@ -243,7 +276,8 @@ async function access(next){
  sessionUid=next?.uid||null;
  if(!next||prior!==sessionUid)mfaChoice.clear();
  clearVerificationPane();$('#auth-form').style.removeProperty('display');
- gateReset();user=null;model=null;d=null;pending=null;screen.replaceChildren();
+ if(!auth.hosted||!next||user||model||(prior&&prior!==sessionUid))gateReset();
+ user=null;model=null;d=null;pending=null;screen.replaceChildren();
  setAuthState('restoring');notifyNative();
  if(auth.hosted&&next?.challenge){challengeGate(next);return}
  if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
@@ -257,7 +291,7 @@ async function access(next){
   catch{if(epoch===accessEpoch)connectionGate(next);return}
   if(epoch!==accessEpoch)return;
   measure('accountCheckMs',checkStarted);
-  if(!state.complete){cache.clear();if(!next.totp&&!mfaChoice.has(next.uid)){enrollGate(next);return}profileGate(next);return}
+  if(!state.complete){cache.clear();if(!next.totp&&!mfaChoice.has(next.uid)){enrollGate(next,true);return}profileGate(next);return}
   if(state.uid!==next.uid){connectionGate(next);return}
   next={...next,name:state.profile.name};
   model={uid:next.uid,profile:state.profile,admin:state.admin,creator:state.creator,homeReady:false,mineReady:false,mine:[],cursors:{},loading:{},failed:{},saved:[],friends:[],groups:[],ledger:[]};

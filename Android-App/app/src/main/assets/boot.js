@@ -1,9 +1,25 @@
 'use strict';
 (() => {
+  const startup = document.getElementById('startup');
+  const retry = document.getElementById('startup-retry');
+  function recoverStartup() {
+    if (!startup || startup.hidden || !retry) return;
+    retry.hidden = false;
+    retry.onclick = () => location.reload();
+  }
+  // A stalled deferred script can prevent the auth restoration timer from starting.
+  const deadline = setTimeout(recoverStartup, 16000);
+  window.addEventListener('DOMContentLoaded', () => {
+    clearTimeout(deadline);
+    if (!document.documentElement.dataset.authState) recoverStartup();
+  }, {once:true});
   function show(event) {
-    if(event?.target?.tagName==='SCRIPT'&&!document.getElementById('startup')?.hidden){
-      const retry=document.getElementById('startup-retry');
-      if(retry){retry.hidden=false;retry.onclick=()=>location.reload()}
+    if (event.target instanceof Element) {
+      if (event.target.matches('script[data-required]')) {
+        startup.dataset.failed = 'true';
+        recoverStartup();
+      }
+      return;
     }
     const shell = document.querySelector('#shell');
     const screen = document.querySelector('#screen');
