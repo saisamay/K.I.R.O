@@ -135,6 +135,8 @@ async function run(){
   await page.locator('.kiro-discover .tile img').first().evaluate(image=>image.decode());
   assert.equal(await page.locator('.kiro-discover .tile').count(),15);
   assert.equal(await page.locator('.kc-discover-grid').evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length),3);
+  assert.equal(await page.locator('.kiro-discover .kiro-search').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(37, 41, 46)');
+  assert.ok(Math.abs(await page.locator('.kc-discover-grid').evaluate(e=>parseFloat(getComputedStyle(e).columnGap))-6/2.625)<0.02);
   await capture('discover');
   for(const width of [320,360,375,390,412,430,480,600,768]){
    await page.setViewportSize({width,height:844});
@@ -191,6 +193,7 @@ async function run(){
   await button('Save changes').click();
   await page.getByText('Updated test biography').waitFor();
   await button('Settings').click();
+  assert.equal(await page.locator('.kiro-settings .kiro-search').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(43, 48, 54)');
   await capture('settings');
   await page.getByLabel('Search settings').fill('wallet');
   await page.getByText('Wallet and referrals',{exact:true}).waitFor();

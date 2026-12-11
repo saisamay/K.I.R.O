@@ -1090,7 +1090,8 @@ function showDiscover(){
  cats.onchange=()=>{discoverState.genre=cats.value;refresh()};
  row.onsubmit=e=>{e.preventDefault();if(discoverState.mode==='players')findPlayer().catch(error=>message(error.message,true));};
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');
- root.append(pageHeading('Discover'),row,...(auth.hosted?[modes]:[]),cats,notice,body);
+ const heading=el('h1','Discover','kiro-visually-hidden');
+ root.append(heading,row,...(auth.hosted?[modes]:[]),cats,notice,body);
  refresh();
 }
 function showSaved(){
@@ -1222,6 +1223,7 @@ async function shareProfile(username){
  const {panel}=openSheet('Share profile');const link=control('input','Profile link');link.readOnly=true;link.value=url.href;panel.append(link);link.select();
 }
 function renderSettings(root){
+ root.classList.add('kiro-settings');
  const back=()=>profileTab('published'),{box,input}=searchBox('Search settings','Search settings');
  const groups=el('div'),exit=async()=>{await auth.close();await access(null)};
  const sections=[];
