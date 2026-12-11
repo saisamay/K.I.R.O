@@ -1,4 +1,5 @@
 'use strict';
+const {Script}=require('node:vm');
 const {deny,RequestError}=require('./request.cjs');
 const PRICES=Object.freeze({gemini:{generate:50,refine:10,major:25,units:1},'janus-fast':{generate:100,refine:100,major:100,units:5},'janus-pro':{generate:300,refine:300,major:300,units:20}});
 function configured(env=process.env){
@@ -21,9 +22,20 @@ function validatePublicationSource(value){
  if(/\bwindow\.open\s*\(/i.test(html))deny('Published games cannot open external windows',409);
  return html;
 }
+function validateGeneratedSource(value){
+ let html;
+ try{html=validatePublicationSource(value)}
+ catch(error){if(error.status===409)deny(error.message,502);throw error;}
+ const scripts=[...html.replace(/<!--[^]*?-->/g,'').matchAll(/<script\b([^>]*)>([^]*?)<\/script\s*>/gi)];
+ const executable=scripts.filter(([,attrs,code])=>!attrs.trim()&&code.trim());
+ if(!executable.length||executable.length!==scripts.length)deny('AI output must include self-contained inline game JavaScript',502);
+ try{for(const [,,code] of executable)new Script(code)}
+ catch{deny('AI output contains invalid JavaScript',502)}
+ return html;
+}
 async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  if(!configured(env)[provider]||!cap(provider,env))deny('AI provider is not configured',503);
- const instruction='Create a compact complete self-contained HTML5 game with responsive mobile touch controls, instructions, restart and win/lose state. Use inline CSS and JavaScript only, simple procedural visuals, no external resources or credentials. Prefer under 12000 characters; preserve all requested core mechanics. Return raw HTML only. User game request: '+prompt;
+ const instruction='Create a compact complete self-contained HTML5 game with responsive mobile touch controls, instructions, restart and win/lose state. Use inline CSS and classic scripts (<script> without attributes) only, simple procedural visuals, and no external resources or credentials. Fit the visible game area after resize. The Kiro player provides Close and Restart around your page. Initialize from a fresh page without account APIs, persistent storage, popups, or network. Prefer under 12000 characters; preserve all requested core mechanics. Return raw HTML only. User game request: '+prompt;
  const geminiTimeout=Math.min(28000,Math.max(8000,Number(env.MOG_GEMINI_REQUEST_TIMEOUT_MS)||26000));
  let response;
  try{
@@ -65,4 +77,4 @@ async function probeProviders(env=process.env,fetcher=fetch){
  const [g,j]=await Promise.all([probe('gemini',gemini,{'x-goog-api-key':env.MOG_GEMINI_API_KEY||''}),probe('janus',env.MOG_JANUS_API_KEY?'https://janusengine.com/api/v1/me':null,{Authorization:'Bearer '+(env.MOG_JANUS_API_KEY||'')})]);
  return {gemini:g,janus:j};
 }
-module.exports={PRICES,configured,cap,fallbackGeminiModel,validateSource,validatePublicationSource,generate,probeProviders};
+module.exports={PRICES,configured,cap,fallbackGeminiModel,validateSource,validatePublicationSource,validateGeneratedSource,generate,probeProviders};

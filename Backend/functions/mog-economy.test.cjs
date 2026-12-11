@@ -45,6 +45,22 @@ test('private MOG accepts active accounts without admin or creator approval; dis
  assert.equal(x.rows.get('users/alice').coins,52);assert.equal(x.rows.get('users/bob').coins,52);assert.equal(calls,2);
  await assert.rejects(off.diagnostics('alice',false),{status:403});
 });
+test('MOCK provider output that cannot run offline refunds once with a specific reason',async()=>{
+ const x=setup();x.add('alice',100);
+ const bad=[
+  ['<html><script>const = 2;</script></html>','AI output contains invalid JavaScript'],
+  ['<html><script src="https://example.test/game.js"></script></html>','Published games cannot load remote resources'],
+  ['<html><script type="application/json">{"board":[]}</script></html>','AI output must include self-contained inline game JavaScript']
+ ];
+ for(const [index,[html,reason]] of bad.entries()){
+  const mog=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>({html,model:'MOCK'})});
+  const body=request('bad-source-'+index);
+  const result=await mog.build('alice',body);
+  assert.equal(result.status,'refunded');assert.equal(result.failure,reason);
+  assert.deepEqual(await mog.build('alice',body),result);
+  assert.equal(x.rows.get('users/alice').coins,100);
+ }
+});
 test('MOG charges once, preserves immutable versions, passes prior HTML to refinement and rejects changed revision',async()=>{const x=setup();await x.economy.summary('alice');let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async(p,prompt,current)=>{calls++;if(calls===2)assert.equal(current,HTML);return {html:HTML,model:'test'}}});let r=await m.build('alice',request(),true);assert.equal(r.status,'completed');assert.equal((await m.build('alice',request(),true)).status,'completed');assert.equal(calls,1);assert.equal(x.rows.get('users/alice').coins,52);await m.build('alice',request('op2',{projectId:'op1',expectedVersion:1,mode:'refine'}),true);assert.equal(x.rows.get('users/alice').coins,42);assert.equal((await m.version('alice','op1',1)).html,HTML);assert.equal((await m.version('alice','op1',2)).html,HTML);await assert.rejects(m.version('bob','op1',1),{status:404});await assert.rejects(m.build('alice',request('op3',{projectId:'op1',expectedVersion:1,mode:'refine'}),true),{status:409});});
 test('failed or malformed generation refunds exactly once, budget not refunded; global Janus cap',async()=>{const x=setup();x.add('alice',400);let calls=0;const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>{calls++;return {html:'invalid'}}});const b=request('janus1',{provider:'janus-pro'});assert.equal((await m.build('alice',b,true)).status,'refunded');assert.equal((await m.build('alice',b,true)).status,'refunded');assert.equal(calls,1);assert.equal(x.rows.get('users/alice').coins,400);await assert.rejects(m.build('alice',request('janus2',{provider:'janus-fast'}),true),{status:429});assert.equal(x.rows.get('mogBudgets/janus_10').used,20);});
 test('concurrent generation reservations never overspend and expired reservations refund',async()=>{const x=setup();x.add('alice',60);let finish;const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:()=>new Promise(r=>finish=r)});const pending=m.build('alice',request(),true);while(!finish)await new Promise(r=>setImmediate(r));assert.equal(x.rows.get('users/alice').coins,10);await assert.rejects(m.build('alice',request('op2'),true),{status:409});x.advance(121000);assert.equal((await m.recover('alice')).status,'refunded');finish({html:HTML});assert.equal((await pending).status,'refunded');assert.equal(x.rows.get('users/alice').coins,60);});

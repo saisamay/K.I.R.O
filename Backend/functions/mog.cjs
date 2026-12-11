@@ -1,7 +1,7 @@
 'use strict';
 const {deny}=require('./request.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
-const {PRICES,configured,cap,fallbackGeminiModel,generate,validateSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
+const {PRICES,configured,cap,fallbackGeminiModel,generate,validateGeneratedSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
 const MOG_ATTEMPTS_PER_DAY=6,MOG_SUCCESS_PER_DAY=3;
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),wallClock=Date.now}={}){
  const {user,state,credit,row}=economy;
@@ -73,7 +73,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
   // consumes a separate global budget unit; the user's original coin reservation is unchanged.
   const started=wallClock();
   let output;
-  const attempt=async(attemptEnv={...env,MOG_GEMINI_REQUEST_TIMEOUT_MS:26000})=>{const r=await provider(b.provider,b.prompt,reservation.current,attemptEnv);return {html:validateSource(r.html),model:String(r.model||b.provider).slice(0,100)}};
+  const attempt=async(attemptEnv={...env,MOG_GEMINI_REQUEST_TIMEOUT_MS:26000})=>{const r=await provider(b.provider,b.prompt,reservation.current,attemptEnv);return {html:validateGeneratedSource(r.html),model:String(r.model||b.provider).slice(0,100)}};
   const fail=e=>{const status=Number.isInteger(e?.providerHttpStatus)&&e.providerHttpStatus>=400&&e.providerHttpStatus<=599?e.providerHttpStatus:null;console.warn('Kiro MOG provider failure',{provider:b.provider,httpStatus:status,kind:e?.providerFailureKind==='timeout'?'timeout':'upstream_or_invalid_output',elapsedMs:wallClock()-started});return settle(uid,b.operationId,null,e?.status===502?String(e.message).slice(0,160):'Generation failed',status)};
   try{output=await attempt()}catch(e){
    if(b.provider!=='gemini'||!(e?.providerFailureKind==='timeout'||[408,500,502,503,504].includes(e?.providerHttpStatus))||wallClock()-started>29000)return fail(e);
