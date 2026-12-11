@@ -43,3 +43,9 @@ The previous and updated browser fixture captures are under `kiro-before` and `k
 Discover starts with the search field while retaining its accessible heading and Kiro game/player filters. Search uses #25292E with a 44 dp field, 12 dp leading inset and a 56 dp header row. The three-column game grid uses the observed 6 px / 2.625 gap and preserves portrait covers. Settings uses its separately observed #2B3036 search fill and flat rows with a 49.52 dp minimum. Rows grow for Kiro descriptions and larger text. The nine-width browser run passed after these changes, including the new grid-gap and field-color assertions. Neither entire screen has passed a matching Android visual comparison.
 
 Additional A evidence: Home → Share exposes a three-column recipient grid, 360 × 361 px cells, and a 116 px search row. Side gutter is #191C1F and the field interior is #2B3036. No recipient was selected. Profile → Edit profile has a 56 dp header; its form fields and divider bounds were recorded without field values. No field was edited. Local files: `share.bounds`, `share.json`, `share.png`, `profile-edit.bounds`.
+
+## Share picker and contrast checks
+
+The game-sharing sheet uses a three-column recipient grid with the observed #191C1F panel and #2B3036 search fill. Recipients have accessible names, pressed state, avatars and a visible selection ring. The inbox keeps its existing list and previews. The duplicate-send protection, recipient IDs, game metadata and retry logic are unchanged. A fresh nine-width regression passed, including two selected recipients, the grid count, both sends and the correct game ID. All 111 Node tests passed. The reference account never sent a message.
+
+Computed WCAG contrast from measured RGB values: Settings title against header 18.10:1, selected Home glyph against its selected fill 13.42:1, and Kiro nav glyph against its bar 15.70:1. Other semantic roles remain unmeasured.

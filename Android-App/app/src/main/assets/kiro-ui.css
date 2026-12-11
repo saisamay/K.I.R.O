@@ -7,6 +7,8 @@
   --chrome-header-height:56px;
   --explore-field:#25292e;
   --settings-field:#2b3036;
+  --share-panel:var(--chrome-bar);
+  --share-field:var(--settings-field);
   --explore-gap:2.286px;
   --search-height:44px;
   --settings-row-height:49.52px;
@@ -183,6 +185,13 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 #inbox[data-unread] { position:relative; }
 #inbox[data-unread]::after { content:""; position:absolute; top:7px; right:12px; }
 .dm-rows [aria-pressed=true] { border-color:var(--blue); background:var(--raised); }
+.kiro-game-share { background:var(--share-panel); color:var(--chrome-text); }
+.kiro-game-share .kiro-search { background:var(--share-field); border:0; }
+.kiro-game-share .dm-rows { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; }
+.kiro-game-share .dm-rows > p { grid-column:1 / -1; }
+.kiro-game-share .kiro-recipient { display:grid; justify-items:center; align-content:center; gap:3px; aspect-ratio:1; min-width:0; padding:4px; background:transparent; border:0; color:inherit; }
+.kiro-recipient strong, .kiro-recipient small { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kiro-game-share .kiro-recipient[aria-pressed=true] .avatar { outline:2px solid currentColor; outline-offset:2px; }
 .kiro-share-preview { display:flex; align-items:center; gap:10px; margin-block:0 10px; }
 .kiro-share-preview img { width:53px; height:63px; object-fit:cover; border-radius:8px; }
 .dm-game-card-art:empty, .dm-conversation > p:empty, .kiro-discover > #notice:empty { display:none; }

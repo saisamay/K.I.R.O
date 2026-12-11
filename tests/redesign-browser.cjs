@@ -239,6 +239,8 @@ async function run(){
   await button('Share a game').click();
   await page.getByRole('button',{name:/Sudoku @kiro/}).click();
   await page.getByRole('button',{name:/Dash @dash/}).click();
+  assert.equal(await page.locator('.kiro-game-share .dm-rows').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),3);
+  assert.equal(await page.locator('.kiro-recipient[aria-pressed=true]').count(),2);
   await capture('share');
   await button('Send to 2 friends').click();
   await page.getByText('Game sent.',{exact:true}).waitFor();

@@ -768,8 +768,12 @@ function dmPicker(host,valid,onSelect,{requests=false,quick=false,selected=null}
   }
   if(!showRequests){
    for(const r of accepted){
-    const row=dmRow(r,onSelect);
-    if(selected)row.setAttribute('aria-pressed',String(selected.has(r.peer.uid)));
+    const row=selected?b('',()=>onSelect(r,row),'kiro-recipient'):dmRow(r,onSelect);
+    if(selected){
+     row.append(avatarNode(r.peer.name,r.peer.avatar),el('strong',r.peer.name),el('small','@'+r.peer.username));
+     row.setAttribute('aria-label',r.peer.name+' @'+r.peer.username);
+     row.setAttribute('aria-pressed',String(selected.has(r.peer.uid)));
+    }
     if(requests&&r.callEvent?.outcome==='missed'){
      const item=el('div','','dm-callback-row');
      row.classList.add('dm-missed-call');
@@ -983,6 +987,7 @@ function showConversationGamePicker(peer,onSent){
 }
 function showGameShare(game,initialPeer=null,onSent){
  const {sheet,panel}=openSheet('Share game'),epoch=accessEpoch;
+ panel.classList.add('kiro-game-share');
  const valid=()=>socialSheet===sheet&&sheet.isConnected&&epoch===accessEpoch;
  const selected=new Map(),operations=new Map(),notice=el('p','','fine');
  if(initialPeer)selected.set(initialPeer.uid,initialPeer);
