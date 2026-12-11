@@ -81,7 +81,7 @@
       for (let index = 0; index < 64; index++) {
         const cell = K.el('div', 'mt-cell');
         cell.dataset.index = String(index);
-        cell.addEventListener('click', () => tapCell(index));
+        cell.addEventListener('click', () => { if (Date.now() >= suppressClick) tapCell(index); });
         cells.push(cell); boardEl.append(cell);
       }
       const msg = K.el('p', 'mt-msg', 'Swap two adjacent gems to make a line.');
@@ -193,7 +193,7 @@
       }
 
       function tapCell(index) {
-        if (!active || busy || done || Date.now() < suppressClick) return;
+        if (!active || busy || done) return;
         if (selected < 0) {
           selected = index;
           render();

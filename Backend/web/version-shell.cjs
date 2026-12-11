@@ -6,7 +6,12 @@ const root=path.resolve(__dirname,'../public'),htmlFile=path.join(root,'scroll.h
 const html=fs.readFileSync(htmlFile,'utf8');
 const assets=[...html.matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map(match=>match[1]);
 const covers=fs.readdirSync(path.join(root,'covers')).filter(file=>file.endsWith('.webp')).map(file=>'covers/'+file);
-const files=[...new Set([...assets,...covers])].sort();
+const engines=fs.readdirSync(path.join(root,'engines'),{withFileTypes:true})
+ .filter(entry=>entry.isDirectory())
+ .flatMap(entry=>fs.readdirSync(path.join(root,'engines',entry.name))
+  .filter(file=>file==='engine.js'||file==='rules.js')
+  .map(file=>'engines/'+entry.name+'/'+file));
+const files=[...new Set([...assets,...covers,...engines,'console/console.js'])].sort();
 const digest=createHash('sha256');
 for(const file of files)digest.update(file).update(createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest());
 const prefix='shell/'+digest.digest('hex').slice(0,24)+'/';

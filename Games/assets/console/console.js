@@ -44,6 +44,8 @@
     let timerValue = null;
     let levelVisible = false;
     let statusTimer = 0;
+    let startTimer = 0;
+    let firstFrame = 0;
     let el = null;
     let offs = [];
     let resumeOffer = Boolean(stored && stored.state && !stored.finished);
@@ -226,14 +228,24 @@
       el.loading.hidden = false;
       status('Loading ' + (game.title || 'game') + '…');
       syncControls();
-      setTimeout(() => {
+      clearTimeout(startTimer);
+      startTimer = setTimeout(() => {
         if (destroyed || token !== runToken) return;
+        let phase = 'engine-create';
         try {
           stored = savedState ? { v: 2, state: savedState, difficulty } : stored;
+          options.onStartPhase?.('engine-start-requested');
           engine = definition.create(context());
           if (!engine || typeof engine.start !== 'function') throw new Error('Game engine failed to start.');
+          options.onStartPhase?.(phase);
+          phase = 'engine-start';
           engine.start();
           state = 'playing';
+          options.onStartPhase?.(phase);
+          cancelAnimationFrame(firstFrame);
+          firstFrame = requestAnimationFrame(() => {
+            if (!destroyed && token === runToken) options.onStartPhase?.('first-frame');
+          });
           el.loading.hidden = true;
           if (!sessionStarted) {
             sessionStarted = true;
@@ -245,7 +257,8 @@
         } catch (error) {
           state = 'failed';
           el.loading.hidden = true;
-          R.safeError(error);
+          teardownEngine();
+          options.onStartPhase?.(phase, 'failed', error);
           emit('error', { message: 'Game failed to start.', code: 'engine-start' });
           el.stage.replaceChildren();
           const box = R.el('div', 'kc-error');
@@ -325,6 +338,8 @@
       destroyed = true;
       runToken++;
       clearTimeout(statusTimer);
+      clearTimeout(startTimer);
+      cancelAnimationFrame(firstFrame);
       teardownEngine();
       sound.dispose();
       offs.forEach((off) => { try { off(); } catch (_) {} });

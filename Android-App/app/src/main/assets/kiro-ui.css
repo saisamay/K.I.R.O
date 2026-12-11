@@ -188,7 +188,7 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-permission-row > div { display:grid; gap:4px; min-width:0; }
 .kiro-permission-row button { min-height:48px; border-radius:999px; }
 /* KIRO-013: use the full available WebView surface. */
-#game-dialog[open] { display:flex; align-items:stretch; justify-content:stretch; width:100%; height:100vh; height:100dvh; padding:0; background:var(--canvas); }
+#game-dialog:not([hidden]) { display:flex; align-items:stretch; justify-content:stretch; position:fixed; inset:0; width:100%; height:auto; padding:0; background:var(--canvas); }
 #game-dialog .playbody { display:flex; flex:1; flex-direction:column; gap:6px; width:100%; max-width:none; height:100%; min-width:0; min-height:0; max-height:none; border:0; border-radius:0; padding:max(4px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); overflow:hidden; }
 #game-dialog .playtop { position:relative; z-index:6; flex:0 0 auto; justify-content:flex-start; gap:8px; background:var(--canvas); }
 #playing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

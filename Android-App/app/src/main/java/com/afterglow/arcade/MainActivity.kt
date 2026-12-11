@@ -64,6 +64,12 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
     "bubble-shooter", "connect-four", "color-flow")
 
 class MainActivity : ComponentActivity() {
+    private val playerDiagnosticPattern = Regex(
+        "[a-z0-9-]{1,40} (player-open|sdk-init|player-controls|game-assets|rules|engine-registration|" +
+            "console-script|console-open|engine-start-requested|engine-create|engine-start|first-frame) " +
+            "(ok|failed) [0-9]{1,6}ms [0-9]{1,5}x[0-9]{1,5} [0-9]{1,5}x[0-9]{1,5} " +
+            "(none|Error|TypeError|ReferenceError|RangeError|TimeoutError|AbortError)( Phase failed)?"
+    )
     private var arcade: WebView? = null
     private var backInFlight = false
     private var previousAudioMode: Int? = null
@@ -405,6 +411,12 @@ class MainActivity : ComponentActivity() {
                                                 val evt = JSONObject(data)
                                                 // Preview-only data. Never treat a WebView event as reward proof.
                                                 when (evt.optString("type")) {
+                                                    "player:diagnostic" -> {
+                                                        val line = evt.optString("line")
+                                                        if (BuildConfig.DEBUG && playerDiagnosticPattern.matches(line)) {
+                                                            Log.i("KiroPlayer", line)
+                                                        }
+                                                    }
                                                     "call:ringtone" -> {
                                                         val expected = Uri.parse(BuildConfig.CLUB_URL)
                                                         if (isTrustedHostedPage() && sourceOrigin.encodedAuthority == expected.encodedAuthority) {

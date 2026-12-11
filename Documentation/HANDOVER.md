@@ -24,3 +24,33 @@
 5. Run release regressions and build the connected candidate using the staging URL supplied in the execution brief.
 
 Browser commands use `PLAYWRIGHT_MODULE=/home/samay/.kiro-test-tools/node_modules/playwright`. Historical `tests/gameplay.cjs` and `tests/scroll.cjs` select retired UI paths, per `FINAL_INTEGRATION_AUDIT.md`. Confirm the current status before release. All hosted write tests must point at `demo-kiro`.
+
+## B. Built-in gameplay restoration
+
+The source already used a non-modal `dialog[open]`, and the recovered CSS stretched it using fixed insets. The recovered one-title browser check passed before additional hardening. The owner’s first failing phone operation is still unknown. The evidence ranks launch initialization outside error handling and unbounded lazy loading ahead of mixed-build asset risk. Non-modal dialog layout remains a compatibility risk. The trusted player now uses a regular fixed section, locks background interaction, restores focus and leaves launch failures recoverable. Vercel’s immutable build path includes all 15 engines, their rule dependencies and the console. The launch log records allowlisted phase names, elapsed time, dimensions and sanitized failure descriptions. Enable it under **Profile → Settings → Gameplay diagnostics**. The in-player **Diagnostics** action exposes the text. Debug APKs also use the `KiroPlayer` logcat tag.
+
+The new input harness reproduced a distinct Match Three touch defect. Two quick pointer taps used the same suppression guard as the synthesized click and the second tap was ignored. The guard now applies only to the synthesized click. The regression uses two consecutive touchscreen actions and verifies score gain and a single move consumed.
+
+## D. Game acceptance checkpoint
+
+**BROWSER (not WebView)** using freshly built Vercel-shaped assets and mock auth transport. Every row passed launch, real input, expected state change, and teardown with no stale progress write.
+
+| Title | Input and checked state |
+| --- | --- |
+| Sudoku | Entered a correct digit and changed exactly one square |
+| Tic Tac Toe | Placed one mark in local mode |
+| Chess | Moved e2 to e4 and verified move history |
+| Hidden Objects | Tapped a seeded object and verified the find |
+| Multiplication Master | Answered a practice question and earned score |
+| Tower Stack | Dropped a block and verified tower height and score |
+| 2048 | Sent a direction and checked the move, score and spawned tile |
+| Block Puzzle | Picked and placed a piece |
+| Water Sort | Poured and compared both tubes with the rules result |
+| Word Connect | Built and submitted a target word |
+| Match Three | Swapped adjacent gems and checked score and move count |
+| Snake | Turned upward and verified head position |
+| Bubble Shooter | Fired a shot and verified shot count |
+| Connect Four | Dropped one disc into the bottom row |
+| Color Flow | Traced and verified a matching endpoint path |
+
+The harness also tests blocked console download and Retry. Browser startup recovery, redesign, and simulated Compose-shell navigation passed. The calling browser script initially needed the pinned RTC bundle. The Android offline build compiled and installed. Android System UI reported an ANR during automation, so device-side interaction remains pending. Record physical status as **FIX DELIVERED, UNVERIFIED ON DEVICE**.
