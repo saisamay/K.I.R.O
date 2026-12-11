@@ -63,3 +63,11 @@ The reward entry previously appeared only after practice assets and the console 
 - **BROWSER (not WebView), mock API** passed reward entry after an intentionally failed practice script, restoration at question four after closing, and exact retry following a 503.
 - **Android WebView emulator**, API 36.1/WebView 134, offline APK, recovered from the System UI interruption and passed Sudoku start, board rendering, Pause, Resume, Android Back, the on-screen diagnostics action and the fixed `KiroPlayer` logcat path. This was the bundled runtime with an offline account.
 - The connected reward claim on the owner’s account remains unverified.
+
+## B. Shared player and fullscreen
+
+Player contract v1 exposes capabilities for official engines, verified modes, legacy embedded runners and isolated HTML. The trusted shell owns the entry, title, catalogue social actions, launch state, Retry, Back and focus return. Official engines retain the v2 console controls and results. Android’s isolated runtime adds a trusted title bar and Restart, accounts for system bars, cutouts and keyboard, and reports the result against the original launch identifier. Existing APKs can use the prior native callback. Generated HTML still runs in its own process and opaque-origin WebView with network, account bridge and storage denied. Legacy community HTML can restart but has no shared pause, result or reward API.
+
+**BROWSER (not WebView)** passed all 15 through Game Scroll and opened all 15 from Discover, Saved games, and shared links. Home was exercised with Sudoku. Community launch failure, retry and Back were tested using a mocked native bridge. The local LiveKit server run exchanged audio and decoded video between two browser clients.
+
+**ANDROID WEBVIEW (emulator)** passed the bundled isolation fixture with a score increment, landscape rotation and retained score, restart reset, Android Back, and checks for blocked network, storage and account bridge. A deployed community publication and its physical-device rotation are pending.

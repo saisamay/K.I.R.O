@@ -30,6 +30,12 @@ const games = globalThis.ARC_GAMES_V2.map(game => ({
   playCount: 0,
   activeVersionId: '1'
 }));
+const community = {
+  id:'community-check', title:'Community Check', description:'Isolated game fixture', genre:'Puzzle',
+  categoryId:'puzzle', ownerUid:'creator', creatorUsername:'fixture', source:'creator', runtimeEntry:'isolated-mog:'+'a'.repeat(64)
+};
+const catalog = [...games, community];
+const isolatedSource = '<!doctype html><button id="counter">0</button><script>counter.onclick=()=>counter.textContent=1</script>';
 const profile = { name: 'Deployed Pilot', username: 'deployed_pilot', coins: 0 };
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
@@ -56,10 +62,11 @@ export const cloudAuth = {
   checkVerification: async () => ({ verified: true }), resendVerification: async () => ({}),
   api: async (apiPath) => {
     const fixtures = {
-      'session-bootstrap': { uid: 'pilot', complete: true, profile: ${JSON.stringify(profile)}, catalog: { games: ${JSON.stringify(games)}, nextCursor: null } },
-      'home-data': { uid: 'pilot', profile: ${JSON.stringify(profile)}, saved: { items: [], nextCursor: null }, published: [], creator: null },
-      'catalog-page': { games: ${JSON.stringify(games)}, nextCursor: null },
+      'session-bootstrap': { uid: 'pilot', complete: true, profile: ${JSON.stringify(profile)}, catalog: { games: ${JSON.stringify(catalog)}, nextCursor: null } },
+      'home-data': { uid: 'pilot', profile: ${JSON.stringify(profile)}, saved: { items: ${JSON.stringify(games.map(game=>game.id))}, nextCursor: null }, published: [], creator: null },
+      'catalog-page': { games: ${JSON.stringify(catalog)}, nextCursor: null },
       'catalog-detail': { game: ${JSON.stringify(games[0])} },
+      'mog-publication-source': { sourceHtml: ${JSON.stringify(isolatedSource)} },
       'catalog-by-ids': { games: [] },
       'my-games': { games: [] },
       'wallet-summary': { coins: 0 },
@@ -97,7 +104,8 @@ const scenarios = {
   'tic-tac-toe': {
     setup: board => tap(board, '2 Players'),
     input: board => tap(board, 'Square 1'),
-    expect: next => Boolean(next.board[0]) && next.board.filter(Boolean).length === 1
+    expect: next => Boolean(next.board[0]) && next.board.filter(Boolean).length === 1,
+    finish: board => tap(board, 'Square 4', 'Square 2', 'Square 5', 'Square 3')
   },
   chess: {
     setup: board => tap(board, '2 Players'),
@@ -211,9 +219,11 @@ async function run() {
     await page.addInitScript(() => {
       localStorage.setItem('kiro:debug:player', '1');
       window.diagnosticPackets = [];
+      window.previewPackets = [];
       window.gameHost = { postMessage(raw) {
         const message = JSON.parse(raw);
         if (message.type === 'player:diagnostic') window.diagnosticPackets.push(message.line);
+        if (message.type === 'mog:preview') window.previewPackets.push(message);
       }};
     });
 
@@ -253,6 +263,7 @@ async function run() {
         await pause.waitFor();
         await pause.tap();
         assert.equal(await page.locator('#shell').evaluate(node => node.inert), true);
+        assert.equal(await player.getAttribute('data-player-version'),'1');
         assert.ok(requests.includes('/' + prefix + 'engines/' + id + '/engine.js'), 'engine requested outside build fingerprint');
         const before = await state(page);
         assert.ok(before, 'engine did not serialize');
@@ -266,6 +277,12 @@ async function run() {
         assert.ok(row.expect(after, before, details), 'unexpected state after input');
         progress.state = 'PASS';
         await tap(player, 'Resume');
+        if (row.finish) {
+          await row.finish(board);
+          await player.getByText('Level complete', {exact:true}).waitFor();
+        }
+        await tap(player.locator('.kc-controls'), 'Restart');
+        await page.waitForFunction(()=>document.querySelector('.kc-controls .kc-btn:nth-child(2)')?.disabled===false);
         await page.evaluate(() => window.KiroBack());
         await player.waitFor({ state: 'hidden' });
         assert.equal(await page.locator('#stage').locator(':scope > *').count(), 0);
@@ -273,6 +290,9 @@ async function run() {
         const closed = await state(page);
         await page.waitForTimeout(250);
         assert.deepEqual(await state(page), closed, 'detached engine wrote progress');
+        await trigger.tap();
+        await player.locator('.kc-controls').getByRole('button', {name:'Continue',exact:true}).waitFor();
+        await tap(player, 'Close game');
         progress.cleanup = 'PASS';
       } catch (error) {
         failure.push(id + ': ' + error.message.split('\n').slice(0, 4).join(' '));
@@ -280,8 +300,57 @@ async function run() {
       }
       console.log('BROWSER (not WebView) ' + id + ' ' + JSON.stringify(progress));
     }
-    assert.ok(requests.includes('/' + prefix + 'console/console.js'));
     const lines = await page.evaluate(() => window.diagnosticPackets);
+    if (!process.env.KIRO_GAME) {
+      await tap(page.locator('#tabs'), 'Home');
+      await tap(page.locator('#screen'), 'Saved games');
+      await page.getByRole('heading', {name:'Saved games'}).waitFor();
+      for (const {title} of games) {
+        await tap(page.locator('.kiro-saved-row').filter({has:button(page,title)}), title);
+        await player.locator('.kc').waitFor();
+        assert.equal(await player.locator('#playing').textContent(),title);
+        await tap(player, 'Close game');
+      }
+      await page.evaluate(()=>window.KiroBack());
+      await tap(page.locator('#tabs'), 'Discover');
+      for (const {title} of games) {
+        await tap(page.locator('.kiro-discover-results'), title);
+        await player.locator('.kc').waitFor();
+        assert.equal(await player.locator('#playing').textContent(),title);
+        await tap(player, 'Close game');
+      }
+      for (const {id,title} of games) {
+        await page.goto(origin + '/scroll.html?case=' + id + '#play=' + id);
+        await player.locator('.kc').waitFor();
+        assert.equal(await player.locator('#playing').textContent(),title);
+        await tap(player, 'Close game');
+      }
+      console.log('BROWSER (not WebView) 15/15 opened from Discover, Saved games and shared links.');
+      await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
+      await tap(page.locator('#screen'), community.title);
+      await page.waitForFunction(()=>window.previewPackets.length===1);
+      assert.equal(await player.getAttribute('data-runtime'),'isolated');
+      assert.equal(await player.getAttribute('data-capabilities'),'close restart');
+      assert.equal(await player.locator('iframe').count(),0);
+      const request = await page.evaluate(()=>window.previewPackets[0]);
+      assert.equal(request.playerVersion,1);
+      assert.equal(request.title,community.title);
+      assert.equal(request.html,isolatedSource);
+      await page.evaluate(id=>window.KiroMogPreviewReturned(id+1,'closed'),request.requestId);
+      assert.equal(await player.isVisible(),true);
+      await page.evaluate(id=>window.KiroMogPreviewReturned(id,'failed'),request.requestId);
+      await tap(player,'Retry game');
+      await page.waitForFunction(()=>window.previewPackets.length===2);
+      await page.evaluate(()=>{
+        const id=window.previewPackets[1].requestId;
+        window.KiroMogPreviewReturned(id,'opened');
+        window.KiroMogPreviewReturned(id,'closed');
+      });
+      await player.waitFor({state:'hidden'});
+      assert.equal(await page.locator('#shell').evaluate(node=>node.inert),false);
+      console.log('BROWSER (not WebView), mock native bridge: community open, retry, and return.');
+    }
+    assert.ok(requests.includes('/' + prefix + 'console/console.js'));
     assert.ok(lines.some(line => /first-frame ok/.test(line)), 'first-frame diagnostic missing');
     assert.ok(lines.some(line => /game-assets failed/.test(line)), 'resource failure diagnostic missing');
     assert.ok(lines.every(line => /^[a-z0-9-]+ [a-z-]+ (ok|failed) \d+ms \d+x\d+ \d+x\d+ [A-Za-z]+(?: Phase failed)?$/.test(line)));

@@ -66,7 +66,7 @@ private val GAME_IDS = setOf("afterglow", "moss", "frost", "tile", "moon", "echo
 class MainActivity : ComponentActivity() {
     private val playerDiagnosticPattern = Regex(
         "[a-z0-9-]{1,40} (player-open|sdk-init|player-controls|game-assets|rules|engine-registration|" +
-            "console-script|console-open|engine-start-requested|engine-create|engine-start|first-frame) " +
+            "console-script|console-open|engine-start-requested|engine-create|engine-start|first-frame|isolated-source|isolated-dispatch|isolated-return) " +
             "(ok|failed) [0-9]{1,6}ms [0-9]{1,5}x[0-9]{1,5} [0-9]{1,5}x[0-9]{1,5} " +
             "(none|Error|TypeError|ReferenceError|RangeError|TimeoutError|AbortError)( Phase failed)?"
     )
@@ -128,9 +128,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private var mogPreviewOpen = false
-    private val mogPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    private var mogPreviewRequest = 0
+    private fun reportIsolatedPlayer(requestId: Int, outcome: String) {
+        arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.($requestId,${JSONObject.quote(outcome)})", null)
+    }
+
+    private val mogPreview = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         mogPreviewOpen = false
-        arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null)
+        if (mogPreviewRequest == 0) arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null)
+        else reportIsolatedPlayer(mogPreviewRequest, if (result.resultCode == RESULT_OK) "closed" else "failed")
+        mogPreviewRequest = 0
     }
 
     private var takingAvatar = false
@@ -360,7 +367,7 @@ class MainActivity : ComponentActivity() {
                                         if (isHosted && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                                             view.evaluateJavascript("window.KiroEnableNativePermissionSettings?.()", null)
                                         }
-                                        view.evaluateJavascript("if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28});window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();window.KiroEnableNativeCallLifecycle?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
+                                        view.evaluateJavascript("if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28},1);window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();window.KiroEnableNativeCallLifecycle?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -397,12 +404,27 @@ class MainActivity : ComponentActivity() {
                                                     val hosted = BuildConfig.CLUB_URL.isNotBlank() && sourceOrigin.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority
                                                     val bundled = sourceOrigin.scheme == "https" && sourceOrigin.host == LOCAL_HOST
                                                     val html = preview.optString("html")
-                                                    if ((hosted || bundled) && android.os.Build.VERSION.SDK_INT >= 28 && html.toByteArray(Charsets.UTF_8).size <= 120000 && html.isNotBlank()) {
-                                                        val open = Intent(this@MainActivity, MogPreviewActivity::class.java).putExtra(MogPreviewActivity.EXTRA_SOURCE, html)
-                                                        if (!mogPreviewOpen) {
-                                                            mogPreviewOpen = true
-                                                            try { mogPreview.launch(open) } catch (_: Exception) { mogPreviewOpen = false; arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null) }
-                                                        }
+                                                    val version = preview.optInt("playerVersion", 0)
+                                                    val id = preview.optInt("requestId", 0)
+                                                    if (version != 0 && (version != 1 || id <= 0)) return@addWebMessageListener
+                                                    if (!(hosted || bundled) || Build.VERSION.SDK_INT < 28 ||
+                                                        html.toByteArray(Charsets.UTF_8).size > 120000 || html.isBlank() || mogPreviewOpen) {
+                                                        if (id > 0) reportIsolatedPlayer(id, "failed")
+                                                        return@addWebMessageListener
+                                                    }
+                                                    val open = Intent(this@MainActivity, MogPreviewActivity::class.java)
+                                                        .putExtra(MogPreviewActivity.EXTRA_SOURCE, html)
+                                                        .putExtra(MogPreviewActivity.EXTRA_TITLE, preview.optString("title").take(100))
+                                                    mogPreviewOpen = true
+                                                    mogPreviewRequest = id
+                                                    try {
+                                                        mogPreview.launch(open)
+                                                        if (version == 1) reportIsolatedPlayer(id, "opened")
+                                                    } catch (_: Exception) {
+                                                        mogPreviewOpen = false
+                                                        mogPreviewRequest = 0
+                                                        if (id > 0) reportIsolatedPlayer(id, "failed")
+                                                        else arcade?.evaluateJavascript("window.KiroMogPreviewReturned?.()", null)
                                                     }
                                                     return@addWebMessageListener
                                                 }

@@ -7,6 +7,7 @@ import android.util.Base64
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -31,29 +32,57 @@ import java.io.ByteArrayInputStream
 class MogPreviewActivity : Activity() {
     companion object {
         const val EXTRA_SOURCE = "kiro.mog.html"
+        const val EXTRA_TITLE = "kiro.mog.title"
         private var profileReady = false
         private const val POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
     }
     private var game: WebView? = null
     private lateinit var root: LinearLayout
     private lateinit var notice: TextView
+    private var loadDeadline: Runnable? = null
+    private fun fail(text: String) {
+        loadDeadline?.let(notice::removeCallbacks)
+        loadDeadline = null
+        notice.text = text
+        setResult(RESULT_CANCELED)
+        game?.visibility = View.INVISIBLE
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(16,16,24))
-            setPadding(12,12,12,12)
+            setBackgroundColor(Color.rgb(16, 16, 24))
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            fitsSystemWindows = true
+            if (Build.VERSION.SDK_INT >= 30) {
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                    view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                    insets
+                }
+            } else fitsSystemWindows = true
         }
-        val close = Button(this).apply { text = "Back to AI Studio"; setOnClickListener { setResult(RESULT_OK); finish() } }
-        notice = TextView(this).apply { text = "AI-generated preview · offline · no verified rewards. Do not enter personal information."; setTextColor(Color.WHITE); setPadding(8,8,8,8) }
-        root.addView(close); root.addView(notice); setContentView(root)
+        val title = intent.getStringExtra(EXTRA_TITLE)?.filterNot(Char::isISOControl)
+            ?.take(100)?.takeIf(String::isNotBlank) ?: "Game preview"
+        val bar = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        val close = Button(this).apply { text = "Close game"; setOnClickListener { finish() } }
+        val restart = Button(this).apply { text = "Restart"; isEnabled = false }
+        val label = TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        bar.addView(close)
+        bar.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(restart)
+        notice = TextView(this).apply { text = "Loading game…"; setTextColor(Color.WHITE); setPadding(8, 8, 8, 8) }
+        root.addView(bar); root.addView(notice); setContentView(root)
         val source = intent.getStringExtra(EXTRA_SOURCE)
         intent.removeExtra(EXTRA_SOURCE)
         if (Build.VERSION.SDK_INT < 28 || source.isNullOrBlank() || source.toByteArray(Charsets.UTF_8).size > 120000) {
-            notice.text = "Preview unavailable on this device or source exceeds the limit."
+            fail("Preview unavailable on this device or source exceeds the limit.")
             return
         }
         try {
@@ -105,29 +134,51 @@ class MogPreviewActivity : Activity() {
                     if (request.isForMainFrame && request.url.toString() == documentUrl) return null
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (game !== view || loadDeadline == null || url != documentUrl) return
+                    loadDeadline?.let(notice::removeCallbacks)
+                    loadDeadline = null
+                    notice.text = "Offline game · no coin rewards"
+                    setResult(RESULT_OK)
+                }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                    if (request.isForMainFrame) { notice.text = "Preview document could not load (WebView error ${error.errorCode}). Return to AI Studio and retry."; view.visibility = View.GONE }
+                    if (request.isForMainFrame) fail("Game could not load. Restart or close to retry.")
                 }
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) { handler.cancel() }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    discard(view); notice.text = "Game renderer stopped. Close and try a different generated version."
+                    discard(view); restart.isEnabled = false; fail("Game renderer stopped. Close and retry.")
                     return true
                 }
             }
             if (Build.VERSION.SDK_INT >= 29) {
                 web.webViewRenderProcessClient = object : WebViewRenderProcessClient() {
                     override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
-                        notice.text = "Game is unresponsive. Stopping isolated renderer."
+                        fail("Game is unresponsive. Close and retry.")
                         renderer?.terminate()
                     }
                     override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {}
                 }
             }
             root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            web.loadData(encoded, "text/html", "base64")
+            fun load() {
+                loadDeadline?.let(notice::removeCallbacks)
+                val timeout = Runnable {
+                    web.stopLoading()
+                    fail("Game timed out. Restart or close to retry.")
+                }
+                loadDeadline = timeout
+                web.visibility = View.VISIBLE
+                notice.text = "Loading game…"
+                setResult(RESULT_CANCELED)
+                notice.postDelayed(timeout, 10_000)
+                web.loadData(encoded, "text/html", "base64")
+            }
+            restart.isEnabled = true
+            restart.setOnClickListener { load() }
+            load()
         } catch (_: Exception) {
             game?.let { discard(it) }
-            notice.text = "Could not start isolated game preview."
+            fail("Could not start isolated game.")
         }
     }
     private fun discard(web: WebView) {
@@ -137,5 +188,9 @@ class MogPreviewActivity : Activity() {
     }
     override fun onPause() { game?.onPause(); super.onPause() }
     override fun onResume() { super.onResume(); game?.onResume() }
-    override fun onDestroy() { game?.let { discard(it) }; super.onDestroy() }
+    override fun onDestroy() {
+        loadDeadline?.let(notice::removeCallbacks)
+        game?.let { discard(it) }
+        super.onDestroy()
+    }
 }
