@@ -71,8 +71,11 @@ window.createKiroCallController = function ({
  }
  function place() {
   const expanded=!!panel&&!minimized;
-  shell.inert=expanded||gameDialog.open;
-  gameDialog.inert=expanded;
+  const sheet=document.querySelector('.kiro-sheet[open]');
+  shell.inert=expanded||gameDialog.open||!!sheet;
+  gameDialog.inert=expanded||!!sheet;
+  if(sheet)sheet.inert=expanded;
+  if(panel){panel.root.inert=!!sheet&&minimized;panel.root.classList.toggle('call-sheet-behind',!!sheet&&minimized);}
   const dockedInGame=!!panel&&minimized&&gameDialog.open;
   gameDialog.classList.toggle('call-dock-visible',dockedInGame);
   document.body.classList.toggle('kiro-call-docked-in-game',dockedInGame);

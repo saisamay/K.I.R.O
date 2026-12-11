@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.webkit.PermissionRequest
 import android.content.Intent
+import android.provider.Settings
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
         catch (_: Exception) { returnAvatarPhoto(error = "No camera app is available.") }
     }
     private val avatarCameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notePermissionRequest(Manifest.permission.CAMERA)
         if (takingAvatar) {
             if (granted) openAvatarCamera()
             else returnAvatarPhoto(error = "Camera permission was denied. Allow access in device settings or choose from the library.")
@@ -169,9 +171,74 @@ class MainActivity : ComponentActivity() {
         return BuildConfig.CLUB_URL.isNotBlank() && page.scheme == "https" &&
             page.path == "/scroll.html" && page.encodedAuthority == expected.encodedAuthority
     }
+    // Settings-only permission requests; the WebChromeClient call path remains authoritative.
+    private var settingsPermissionInFlight = false
+    private var settingsRequestedPermission: String? = null
+    private val permissionHistory by lazy { getSharedPreferences("kiro_permission_history", MODE_PRIVATE) }
+    private fun notePermissionRequest(permission: String) {
+        permissionHistory.edit().putBoolean(permission, true).apply()
+    }
+    private fun permissionState(permission: String): String = when {
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED -> "granted"
+        shouldShowRequestPermissionRationale(permission) -> "denied"
+        permissionHistory.getBoolean(permission, false) -> "needs-settings"
+        else -> "denied"
+    }
+    private fun publishPermissionState(error: String? = null) {
+        if (!isTrustedHostedPage()) return
+        val state = JSONObject().put("microphone", permissionState(Manifest.permission.RECORD_AUDIO))
+            .put("camera", permissionState(Manifest.permission.CAMERA))
+            .put("busy", settingsPermissionInFlight || mediaPermissionInFlight || takingAvatar)
+        if (error != null) state.put("error", error)
+        arcade?.evaluateJavascript("window.KiroPermissionStateChanged?.($state)", null)
+    }
+    private val settingsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        settingsRequestedPermission?.let { notePermissionRequest(it) }
+        settingsRequestedPermission = null
+        settingsPermissionInFlight = false
+        publishPermissionState()
+    }
+    private fun openPermissionSettings() {
+        if (!isTrustedHostedPage()) return
+        if (settingsPermissionInFlight || mediaPermissionInFlight || takingAvatar) {
+            publishPermissionState("Finish the current permission request first.")
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (_: Exception) { publishPermissionState("Could not open Android settings.") }
+    }
+    private fun requestSettingsPermission(kind: String) {
+        if (!isTrustedHostedPage()) return
+        val permission = when (kind) {
+            "microphone" -> Manifest.permission.RECORD_AUDIO
+            "camera" -> Manifest.permission.CAMERA
+            else -> return
+        }
+        if (settingsPermissionInFlight || mediaPermissionInFlight || mediaRequest != null || takingAvatar || photoCallback != null) {
+            publishPermissionState("Finish the current permission request first.")
+            return
+        }
+        when (permissionState(permission)) {
+            "granted" -> publishPermissionState()
+            "needs-settings" -> openPermissionSettings()
+            else -> {
+                settingsPermissionInFlight = true
+                settingsRequestedPermission = permission
+                publishPermissionState()
+                try { settingsPermission.launch(permission) }
+                catch (_: Exception) {
+                    settingsRequestedPermission = null
+                    settingsPermissionInFlight = false
+                    publishPermissionState("Could not request permission. Open Android settings.")
+                }
+            }
+        }
+    }
     private var mediaRequest: PermissionRequest? = null
     private var mediaPermissionInFlight = false
-    private val mediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val mediaPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        results.keys.forEach { notePermissionRequest(it) }
         mediaPermissionInFlight = false
         val request = mediaRequest
         mediaRequest = null
@@ -229,7 +296,7 @@ class MainActivity : ComponentActivity() {
                             webChromeClient = object : WebChromeClient() {
                                 override fun onPermissionRequest(request: PermissionRequest) {
                                     runOnUiThread {
-                                        if (!trustedMedia(request) || mediaRequest != null || mediaPermissionInFlight || takingAvatar) {
+                                        if (!trustedMedia(request) || mediaRequest != null || mediaPermissionInFlight || settingsPermissionInFlight || takingAvatar) {
                                             Log.i("KiroCall", "webview-permission-rejected")
                                             request.deny()
                                             return@runOnUiThread
@@ -276,6 +343,9 @@ class MainActivity : ComponentActivity() {
                                         parsed.authority == android.net.Uri.parse(BuildConfig.CLUB_URL).authority &&
                                         parsed.path == "/scroll.html"
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) {
+                                        if (isHosted && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                                            view.evaluateJavascript("window.KiroEnableNativePermissionSettings?.()", null)
+                                        }
                                         view.evaluateJavascript("if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28});window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();window.KiroEnableNativeCallLifecycle?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
                                     }
                                 }
@@ -347,10 +417,20 @@ class MainActivity : ComponentActivity() {
                                                             arcade?.evaluateJavascript("window.KiroNativeAudioRouteChanged?.($speaker)", null)
                                                         }
                                                     }
+                                                    "permission:state", "permission:request", "permission:settings" -> {
+                                                        val expected = Uri.parse(BuildConfig.CLUB_URL)
+                                                        if (isTrustedHostedPage() && sourceOrigin.encodedAuthority == expected.encodedAuthority) {
+                                                            when (evt.optString("type")) {
+                                                                "permission:state" -> publishPermissionState()
+                                                                "permission:request" -> requestSettingsPermission(evt.optString("kind"))
+                                                                "permission:settings" -> openPermissionSettings()
+                                                            }
+                                                        }
+                                                    }
                                                     "profile:take-photo" -> {
                                                         val expected = Uri.parse(BuildConfig.CLUB_URL)
                                                         if (isTrustedHostedPage() && sourceOrigin.encodedAuthority == expected.encodedAuthority && !takingAvatar) {
-                                                            if (mediaRequest != null || mediaPermissionInFlight) {
+                                                            if (mediaRequest != null || mediaPermissionInFlight || settingsPermissionInFlight) {
                                                                 returnAvatarPhoto(error = "Finish the call permission request before taking a photo.")
                                                             } else {
                                                                 takingAvatar = true
@@ -450,7 +530,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() {
         runCatching { setCallRingtone(false) }
-        if (!mediaPermissionInFlight && isTrustedHostedPage()) {
+        if (!mediaPermissionInFlight && !settingsPermissionInFlight && isTrustedHostedPage()) {
             arcade?.evaluateJavascript("window.KiroNativeCallBackgrounded?.()", null)
         }
         super.onStop()
@@ -462,5 +542,8 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
     override fun onPause() { arcade?.onPause(); super.onPause() }
-    override fun onResume() { super.onResume(); arcade?.onResume() }
+    override fun onResume() {
+        super.onResume(); arcade?.onResume()
+        publishPermissionState()
+    }
 }

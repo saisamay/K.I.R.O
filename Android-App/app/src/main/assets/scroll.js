@@ -184,9 +184,49 @@ function enrollGate(next){
 function profileGate(next){
  setAuthState('profile-onboarding');
  const g=gate('Complete your profile','Choose a unique username and enter your personal details.');
- const first=g.input('First name'),last=g.input('Last name'),username=g.input('Username','text',24),bio=g.input('Bio (optional)','text',300);
- username.autocomplete='username';first.autocomplete='given-name';last.autocomplete='family-name';
- g.action('Create profile',async()=>{await auth.api('onboarding-complete',{firstName:first.value.trim(),lastName:last.value.trim(),username:username.value.trim(),bio:bio.value.trim()});await access(next)});g.cancel();
+ g.pane.classList.add('kiro-onboarding-fields');
+ const fields={};
+ function field(key,label,max,help=''){
+  const box=el('label',label,'kiro-field'),input=control('input',label);
+  input.id='onboard-'+key;input.type='text';input.maxLength=max;input.required=key!=='bio';
+  const hint=el('small',help,'kiro-field-help'),error=el('small','','kiro-field-error');
+  hint.id=input.id+'-help';error.id=input.id+'-error';error.setAttribute('aria-live','polite');error.hidden=true;
+  input.setAttribute('aria-describedby',[help?hint.id:null,error.id].filter(Boolean).join(' '));
+  box.append(input);if(help)box.append(hint);box.append(error);g.pane.append(box);
+  fields[key]={input,error,box};return input;
+ }
+ const first=field('firstName','First name',60),last=field('lastName','Last name',60),username=field('username','Username',24,'3–24 characters: a–z, 0–9 or underscore (_).'),bio=field('bio','Bio (optional)',300);
+ username.autocomplete='username';username.autocapitalize='none';username.spellcheck=false;first.autocomplete='given-name';last.autocomplete='family-name';
+ const value=key=>key==='username'?fields[key].input.value.trim().toLowerCase():fields[key].input.value.trim();
+ function validation(key){
+  const v=value(key);
+  if(key==='username')return /^[a-z0-9_]{3,24}$/.test(v)?'':(!v?'Enter a username.':'Use 3–24 letters, digits or underscores.');
+  if(key==='bio')return v.length>300?'Keep your bio within 300 characters.':'';
+  if(!v)return key==='firstName'?'Enter your first name.':'Enter your last name.';
+  return v.length>60||/[\u0000-\u001f\u007f]/.test(v)?'Use 1–60 characters without control characters.':'';
+ }
+ function mark(key,text){const {input,error,box}=fields[key];error.textContent=text;error.hidden=!text;input.setAttribute('aria-invalid',String(Boolean(text)));box.classList.toggle('kiro-invalid',Boolean(text));}
+ function focusField(key){
+  const {input}=fields[key],viewport=window.visualViewport;
+  const reveal=()=>{if(input.isConnected&&document.activeElement===input)input.scrollIntoView({block:'center',inline:'nearest'});};
+  input.focus();requestAnimationFrame(reveal);
+  if(viewport){viewport.addEventListener('resize',reveal,{once:true});setTimeout(()=>viewport.removeEventListener('resize',reveal),1000);}
+ }
+ for(const [key,{input}] of Object.entries(fields)){
+  input.addEventListener('blur',()=>{if(key==='username')input.value=value(key);mark(key,validation(key));});
+  input.addEventListener('input',()=>{if(key==='username'||input.getAttribute('aria-invalid')==='true')mark(key,validation(key));});
+ }
+ g.action('Create profile',async()=>{
+  let firstInvalid=null;for(const key of Object.keys(fields)){const error=validation(key);mark(key,error);if(error&&!firstInvalid)firstInvalid=key;}
+  if(firstInvalid){g.feedback.textContent='Check the highlighted fields.';focusField(firstInvalid);return;}
+  const body=Object.fromEntries(Object.keys(fields).map(key=>[key,value(key)]));username.value=body.username;
+  try{await auth.api('onboarding-complete',body)}catch(e){
+   if(/username/i.test(e.message||'')){mark('username',/unavailable/i.test(e.message)?'That username is already taken or unavailable. Choose another.':e.message);focusField('username');return;}
+   if(e.message==='Invalid request fields')throw Error('Please check your name, username and bio, then try again. If the problem continues, contact support.');
+   throw e;
+  }
+  await access(next);
+ });g.cancel();
 }
 function connectionGate(next){
  setAuthState('network-error');
@@ -420,7 +460,16 @@ async function resolveSaved(){const current=model,epoch=accessEpoch,ids=d.saved.
 async function toggleSaved(id){if(auth.hosted&&!model?.homeReady)throw Error('Saved games are still syncing.');if(gameActionLocks.has(id))return;const current=d,epoch=accessEpoch,saved=!d.saved.includes(id),lock={};gameActionLocks.set(id,lock);syncGameActions(id);try{if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);if(model){model.savedRevision=(model.savedRevision||0)+1;model.saved=[...d.saved];cache.drop('home')}write()}finally{if(gameActionLocks.get(id)===lock){gameActionLocks.delete(id);syncGameActions(id)}}}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
 function gameArt(game,{lazy=true}={}){
- if(game.engine!=='v2'||!built.some(item=>item.id===game.id))return icon('game');
+ if(game.engine!=='v2'||!built.some(item=>item.id===game.id)){
+  const art=el('span','','kiro-generated-cover');art.setAttribute('aria-hidden','true');
+  const title=String(game.title||'Game').trim()||'Game';let hash=2166136261;
+  for(const ch of String(game.id||title))hash=Math.imul(hash^ch.codePointAt(0),16777619)>>>0;
+  const colors=['#244965','#4f376d','#215850','#683c46','#3d4c78','#674b27'];
+  art.style.setProperty('--cover-tone',colors[hash%colors.length]);
+  const initials=title.split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
+  art.append(el('span',initials,'kiro-cover-initial'),el('span',String(game.genre||game.categoryId||'Community').slice(0,24),'kiro-cover-category'));
+  return art;
+ }
  const image=el('img');image.src=staticPrefix+'covers/'+game.id+'.webp';image.alt='';image.decoding='async';
  if(lazy)image.loading='lazy';
  return image;
@@ -533,22 +582,88 @@ function refreshUnread(){
 function closeSocialSheet(){
  if(!socialSheet)return;
  const sheet=socialSheet;socialSheet=null;
- sheet.cleanup?.();sheet.close?.();sheet.remove();
+ try{sheet.cleanup?.()}finally{
+  sheet.remove();sheet.releaseModal?.();calls.place();
+  const trigger=sheet.returnFocus;
+  if(trigger?.isConnected&&!trigger.closest('[inert]'))trigger.focus({preventScroll:true});
+ }
 }
 function openSheet(title){
+ const previousFocus=socialSheet?.returnFocus||document.activeElement;
  closeSocialSheet();
- const sheet=el('dialog','','kiro-sheet'),panel=el('section','','kiro-sheet-panel'),head=el('header','','kiro-sheet-head');
+ const sheet=el('div','','kiro-sheet kiro-sheet-fallback'),panel=el('section','','kiro-sheet-panel'),head=el('header','','kiro-sheet-head');
+ sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('open','');sheet.tabIndex=-1;sheet.returnFocus=previousFocus;
  const handle=b('',closeSocialSheet,'kiro-sheet-handle');handle.setAttribute('aria-label','Dismiss '+title);
  const heading=el('h2',title);heading.id='kiro-sheet-title';sheet.setAttribute('aria-labelledby',heading.id);
  head.append(heading,iconButton('close','Close',closeSocialSheet));panel.append(handle,head);sheet.append(panel);
- let start=0;
- handle.onpointerdown=e=>{start=e.clientY;handle.setPointerCapture(e.pointerId);};
- handle.onpointerup=e=>{if(e.clientY-start>35)closeSocialSheet()};
- sheet.addEventListener('cancel',e=>{e.preventDefault();closeSocialSheet()});
+ let drag=null;
+ handle.onpointerdown=e=>{if(e.button!==0)return;drag={id:e.pointerId,y:e.clientY};handle.setPointerCapture(e.pointerId);};
+ handle.onpointerup=e=>{if(drag?.id===e.pointerId&&e.clientY-drag.y>35){drag=null;closeSocialSheet();return}drag=null;};
+ handle.onpointercancel=()=>{drag=null;};
  sheet.addEventListener('click',e=>{if(e.target===sheet)closeSocialSheet()});
- socialSheet=sheet;document.body.append(sheet);
- try{sheet.showModal()}catch{sheet.setAttribute('open','');sheet.classList.add('kiro-sheet-fallback');}
+ const focusable=()=>[...sheet.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(x=>x.tabIndex>=0&&!x.closest('[hidden],[inert]')&&x.getClientRects().length);
+ const active=()=>socialSheet===sheet&&!sheet.inert;
+ const keydown=e=>{
+  if(!active())return;
+  if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeSocialSheet();return;}
+  if(e.key!=='Tab')return;
+  const nodes=focusable(),first=nodes[0],last=nodes.at(-1),current=document.activeElement;
+  if(!first){e.preventDefault();sheet.focus();return;}
+  if(!nodes.includes(current)||(e.shiftKey&&current===first)||(!e.shiftKey&&current===last)){e.preventDefault();(e.shiftKey?last:first).focus();}
+ };
+ const focusin=e=>{if(active()&&!sheet.contains(e.target))(focusable()[0]||sheet).focus({preventScroll:true});};
+ document.addEventListener('keydown',keydown,true);document.addEventListener('focusin',focusin,true);
+ const viewport=window.visualViewport;
+ const fitViewport=()=>{
+  if(!viewport)return;
+  sheet.style.setProperty('--kiro-sheet-height',viewport.height+'px');
+  sheet.style.setProperty('--kiro-sheet-limit',Math.floor(viewport.height*.85)+'px');
+  sheet.style.setProperty('--kiro-sheet-top',viewport.offsetTop+'px');
+ };
+ viewport?.addEventListener('resize',fitViewport);viewport?.addEventListener('scroll',fitViewport);
+ sheet.releaseModal=()=>{document.removeEventListener('keydown',keydown,true);document.removeEventListener('focusin',focusin,true);viewport?.removeEventListener('resize',fitViewport);viewport?.removeEventListener('scroll',fitViewport);};
+ socialSheet=sheet;document.body.append(sheet);fitViewport();calls.place();
+ queueMicrotask(()=>{if(active()&&!sheet.contains(document.activeElement))sheet.focus({preventScroll:true});});
  return {sheet,panel};
+}
+let nativePermissionSettings=false,permissionSheetUpdate=null;
+window.KiroEnableNativePermissionSettings=()=>{nativePermissionSettings=true;permissionSheetUpdate?.();};
+window.KiroPermissionStateChanged=state=>permissionSheetUpdate?.(state);
+function showPermissionSheet(){
+ const {sheet,panel}=openSheet('Call permissions');
+ const notice=el('p','','fine');notice.setAttribute('role','status');
+ const help=el('p','Microphone is used for voice calls. Camera is used when you turn on video. You can change access in Android settings at any time.','fine');
+ panel.append(help);
+ const rows={};
+ function send(type,kind){
+  if(!nativePermissionSettings||!window.gameHost?.postMessage){notice.textContent='Permission controls require the updated Android app. You can manage access in Android Settings.';return;}
+  try{window.gameHost.postMessage(JSON.stringify({type,...(kind?{kind}:{})}));}catch{notice.textContent='Could not reach Android permission settings.';}
+ }
+ for(const [kind,label,symbol] of [['microphone','Microphone','mic'],['camera','Camera','video']]){
+  const row=el('div','','kiro-permission-row'),copy=el('div'),status=el('small','Checking…','fine');
+  copy.append(el('strong',label),status);
+  const action=b('Turn on',()=>send('permission:request',kind),'brand-button');action.disabled=true;
+  row.append(icon(symbol),copy,action);panel.append(row);rows[kind]={status,action};
+ }
+ const settings=b('Open Android settings',()=>send('permission:settings'),'subtle');settings.disabled=!nativePermissionSettings;panel.append(settings,notice);
+ const refresh=state=>{
+  if(socialSheet!==sheet)return;
+  settings.disabled=!nativePermissionSettings;
+  if(!nativePermissionSettings){for(const {status,action} of Object.values(rows)){status.textContent='Unavailable in this build';action.disabled=true;}notice.textContent='Use the updated Android APK to manage permissions here.';return;}
+  if(!state){send('permission:state');return;}
+  notice.textContent=state.error||'';
+  for(const [kind,{status,action}] of Object.entries(rows)){
+   const value=state[kind];status.textContent=value==='granted'?'Allowed':value==='needs-settings'?'Not allowed · change in settings':value==='denied'?'Not allowed':'Unknown';
+   action.textContent=value==='granted'||value==='needs-settings'?'Settings':'Turn on';
+   action.disabled=Boolean(state.busy)||!['granted','needs-settings','denied'].includes(value);
+   action.onclick=()=>send(value==='granted'||value==='needs-settings'?'permission:settings':'permission:request',kind);
+  }
+  settings.disabled=Boolean(state.busy);
+ };
+ permissionSheetUpdate=refresh;
+ const visible=()=>{if(!document.hidden)refresh();};document.addEventListener('visibilitychange',visible);
+ sheet.cleanup=()=>{document.removeEventListener('visibilitychange',visible);if(permissionSheetUpdate===refresh)permissionSheetUpdate=null;};
+ refresh();
 }
 function actionRow(symbol,title,detail,action,extra=''){
  const row=b('',action,'kiro-settings-row '+extra),copy=el('span');
@@ -965,7 +1080,7 @@ function showProfile(){
  top.append(iconButton('plus','Create',showCreateSheet),el('h1',own.username?'@'+own.username:'My profile'),iconButton('menu','Settings',()=>profileTab('settings')));root.append(top);
  const head=el('div','','profile-head kp-head'),avatar=avatarNode(name,profileState?.avatar),info=el('div');
  const stat=el('div','','kp-stats'),counts={};
- for(const [key,label,value] of [['games','Games',model?.mineCursor?made.length+'+':made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
+ for(const [key,label,value] of [['games','Games',auth.hosted&&!model?.mineReady?undefined:model?.mineCursor?made.length+'+':made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
   const number=el('strong',value===undefined?'—':String(value));counts[key]=number;
   const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.setAttribute('aria-label',label+(key==='followers'?' — accounts following you':key==='following'?' — accounts you follow':''));x.append(number,el('span',label));stat.append(x);
  }
@@ -999,7 +1114,11 @@ function showProfile(){
   if(auth.hosted){hydrateAccountSection('ledger','profile');const more=accountMore('ledger','Load more coin history',showProfile);if(more)section.append(more);}
   section.append(b('Friends & messages',()=>go('inbox')),b('Make your own game',()=>go('mog')));
  }else{
-  if(auth.hosted&&!model.mineReady){section.append(el('p',model.failed.mine?'Could not load your published games.':'Loading published games…','fine'));if(model.failed.mine)section.append(b('Retry',()=>{delete model.failed.mine;loadMine()}));}
+  if(auth.hosted&&!model.mineReady){
+   const failed=model.failed.mine||(!model.homeReady&&model.failed.home);
+   const note=el('p',failed?'Could not load your published games.':'Loading published games…','fine');note.setAttribute('role','status');section.append(note);
+   if(failed)section.append(b('Retry',async()=>{delete model.failed.mine;if(!model.homeReady){try{await loadHome()}catch{return}}loadMine();if(valid())showProfile();}));
+  }
   else if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
  }
  if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
@@ -1049,8 +1168,7 @@ function renderSettings(root){
   ['Communication',[
    ['chat','Friends and messages','Accepted friends and requests',()=>go('inbox')],
    ['phone','Call permissions','Microphone and camera access',()=>{
-    const {panel}=openSheet('Call permissions');
-    panel.append(el('p','Kiro requests microphone access when you join a call and camera access when you turn on video. To change access, open Kiro in your device settings.'));
+    showPermissionSheet();
    }]
   ]]
  );
@@ -1508,9 +1626,10 @@ async function launch(g){
   const trigger=userDialog.open?returnFocus:document.activeElement;
   if(userDialog.open)closeGame(false);
   returnFocus=trigger;playData=g;playLeft=false;runnerReady=false;seq++;
+  $('#game-social-menu').open=false;
   sdk.init({gameId:g.id,session:seq,player:user.uid});
   $('#playing').textContent=g.title;$('#game-state').textContent=g.description+(auth.hosted&&g.id!=='slide'&&g.id!=='multiplication-master'?' · No online coins for this game.':'');$('#stage').replaceChildren();$('#game-action-notice').replaceChildren();$('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
-  if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>openGameChat()));
+  if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
   $('#game-score').textContent='';$('#pause-game').disabled=true;$('#pause-game').textContent='Pause';$('#reset-game').disabled=true;
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
   // Android WebView can paint the native dialog backdrop without painting its top-layer contents.

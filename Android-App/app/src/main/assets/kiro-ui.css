@@ -91,7 +91,7 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-sheet { position:fixed; inset:0; margin:0; padding:0; width:100%; height:100%; max-width:none; max-height:none; background:transparent; border:0; color:var(--ink); overflow:hidden; }
 .kiro-sheet[open] { display:grid; align-items:end; justify-items:center; }
 .kiro-sheet::backdrop { background:#080710bb; }
-.kiro-sheet-panel { width:min(100%,590px); max-height:84dvh; overflow:auto; overscroll-behavior:contain; padding:10px var(--gutter) max(18px,env(safe-area-inset-bottom)); background:var(--surface); border:1px solid var(--line); border-radius:25px 25px 0 0; }
+.kiro-sheet-panel { width:min(100%,590px); max-height:85vh; max-height:85dvh; overflow:auto; overscroll-behavior:contain; padding:10px var(--gutter) max(18px,env(safe-area-inset-bottom)); background:var(--surface); border:1px solid var(--line); border-radius:28px 28px 0 0; }
 .kiro-sheet-panel h2 { text-align:center; }
 .kiro-sheet-head { display:flex; align-items:center; justify-content:space-between; }
 .kiro-sheet-head h2 { flex:1; }
@@ -102,6 +102,12 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-crop-zoom { width:100%; }
 .kiro-crop-zoom input { accent-color:var(--blue); }
 .dm-inbox { gap:12px; }
+.dm-inbox > .kiro-search {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: var(--touch, 48px);
+  box-sizing: border-box;
+}
 .dm-inbox .dm-row { grid-template-columns:42px minmax(0,1fr) auto auto; text-align:left; background:var(--surface); }
 .dm-inbox .dm-heading { justify-content:flex-start; }
 .dm-inbox .dm-heading .dm-person { flex:1; min-width:0; display:grid; }
@@ -163,3 +169,54 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .playbody { position:relative; }
 .dm-game-chat-toolbar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .dm-game-chat-toolbar h3 { margin:0; }
+
+/* KIRO-010: onboarding only; existing gate and theme remain unchanged. */
+.kiro-onboarding-fields .kiro-field { margin-block:10px; }
+.kiro-onboarding-fields .kiro-field input { min-height:44px; scroll-margin-block:24px; }
+.kiro-onboarding-fields .kiro-field-help { color:var(--muted); font-size:12px; line-height:1.4; }
+.kiro-onboarding-fields .kiro-field-error { color:var(--danger); font-size:12px; line-height:1.4; }
+.kiro-onboarding-fields .kiro-invalid { border-color:var(--danger); }
+.kiro-onboarding-fields .brand-button { border-radius:999px; }
+/* KIRO-014/015: regular fixed sheet, never native dialog top layer. */
+.kiro-sheet-handle { min-height:44px; height:44px; }
+.kiro-call.call-sheet-behind { z-index:150; }
+.kiro-sheet[open] { height:100vh; height:var(--kiro-sheet-height,100dvh); top:var(--kiro-sheet-top,0px); bottom:auto; }
+.kiro-sheet-panel { box-sizing:border-box; min-height:0; max-height:var(--kiro-sheet-limit,85dvh); }
+.kiro-permission-row { display:grid; grid-template-columns:24px minmax(0,1fr) auto; align-items:center; gap:10px; padding:12px 0; border-bottom:1px solid var(--line); }
+.kiro-permission-row > div { display:grid; gap:4px; min-width:0; }
+.kiro-permission-row button { min-height:48px; border-radius:999px; }
+/* KIRO-013: use the full available WebView surface. */
+#game-dialog[open] { display:flex; align-items:stretch; justify-content:stretch; width:100%; height:100vh; height:100dvh; padding:0; background:var(--canvas); }
+#game-dialog .playbody { display:flex; flex:1; flex-direction:column; gap:6px; width:100%; max-width:none; height:100%; min-width:0; min-height:0; max-height:none; border:0; border-radius:0; padding:max(4px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); overflow:hidden; }
+#game-dialog .playtop { position:relative; z-index:6; flex:0 0 auto; justify-content:flex-start; gap:8px; background:var(--canvas); }
+#playing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#game-social-menu { flex:0 0 auto; }
+#game-social-menu summary { display:flex; align-items:center; min-height:48px; cursor:pointer; padding:8px 12px; border-radius:999px; background:var(--surface); border:1px solid var(--line); }
+#game-social-menu summary::-webkit-details-marker { display:none; }
+#game-social-menu[open] #game-social-actions { position:absolute; top:100%; right:0; width:min(100%,320px); padding:8px; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 8px 24px #0008; }
+#game-social-actions .kc-play-actions { margin:0; }
+#game-social-actions button { min-height:44px; }
+#game-action-notice:empty { display:none; }
+#game-dialog #game-state, #game-dialog #game-action-notice { flex:0 0 auto; margin:0; max-height:4.5em; overflow:auto; }
+#game-dialog #stage { flex:1 1 0; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; }
+#game-dialog #stage > iframe { flex:1 1 0; width:100%; height:100%; min-height:0; max-height:none; border-radius:0; }
+#game-dialog #stage canvas { display:block; width:auto; height:auto; min-height:0; max-width:100%; max-height:100%; object-fit:contain; }
+#game-dialog #game-controls { flex:0 0 auto; margin:0; }
+#game-dialog #stage > .kc { flex:1 1 auto; min-height:0; border:0; border-radius:0; box-shadow:none; background:var(--canvas); padding:0; }
+#game-dialog .kc-top, #game-dialog .kc-controls, #game-dialog .kc-status { flex:0 0 auto; }
+#game-dialog .kc-body { flex:1 1 auto; min-height:0; }
+#game-dialog .kc-stage { flex:1 1 auto; min-height:0; max-height:none; border-radius:0; }
+#game-dialog .kc-results { overflow:auto; }
+/* KIRO-011: deterministic local artwork; never presented as a gameplay screenshot. */
+.kiro-generated-cover { display:grid; place-content:center; justify-items:center; gap:8px; min-width:0; overflow:hidden; color:#fff; background:repeating-linear-gradient(135deg,transparent 0 20px,#ffffff0a 20px 21px),linear-gradient(145deg,var(--cover-tone),#15151e); }
+.kiro-cover-initial { font-size:clamp(26px,12vw,84px); font-weight:800; letter-spacing:-.06em; line-height:1; }
+.kiro-cover-category { font-size:11px; font-weight:600; padding:4px 8px; max-width:95%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-radius:999px; background:#101014; }
+.tile > .kiro-generated-cover,.kiro-home-hero > .kiro-generated-cover { position:absolute; inset:0; z-index:-2; padding-bottom:28%; }
+.reel-art > .kiro-generated-cover { position:absolute; inset:0; padding-bottom:25%; }
+.reel-art > .kiro-generated-cover .kiro-cover-initial { font-size:clamp(64px,25vw,160px); }
+.kiro-share-preview > .kiro-generated-cover { flex:0 0 53px; height:63px; border-radius:8px; }
+.kiro-share-preview .kiro-cover-initial { font-size:24px; }
+.kiro-share-preview .kiro-cover-category { display:none; }
+
+.dm-game-card-art > .kiro-generated-cover { width:100%; height:100px; border-radius:10px; }
+.dm-game-card-art .kiro-cover-initial { font-size:30px; }

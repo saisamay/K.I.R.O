@@ -11,7 +11,7 @@
 <nav id="tabs" aria-label="Kiro navigation">
  <button data-route="home" data-icon="home">Home</button><button data-route="scroll" data-icon="play">Game Scroll</button><button data-route="inbox" data-icon="chat">Chats</button><button data-route="discover" data-icon="search">Discover</button><button data-route="profile" data-icon="user">Profile</button>
 </nav></section>
-<dialog id="game-dialog" aria-modal="true" aria-labelledby="playing"><div class="playbody"><div class="playtop"><b id="playing"></b><button id="close-game" aria-label="Close game">×</button></div><div id="game-social-actions"></div><div id="game-action-notice" class="fine" role="status"></div><p id="game-state" role="status"></p><div id="stage"></div><div id="game-controls"><button id="run-game" class="brand-button">Start</button><button id="pause-game" disabled>Pause</button><button id="reset-game" disabled>Restart</button><span id="game-score"></span></div></div></dialog>
+<dialog id="game-dialog" aria-modal="true" aria-labelledby="playing"><div class="playbody"><div class="playtop"><button id="close-game" aria-label="Close game">×</button><b id="playing"></b><details id="game-social-menu"><summary>Actions</summary><div id="game-social-actions"></div></details></div><div id="game-action-notice" class="fine" role="status"></div><p id="game-state" role="status"></p><div id="stage"></div><div id="game-controls"><button id="run-game" class="brand-button">Start</button><button id="pause-game" disabled>Pause</button><button id="reset-game" disabled>Restart</button><span id="game-score"></span></div></div></dialog>
 <script src="boot.js" defer></script><script src="config.js" defer></script>
 <script src="shared/core.js" defer></script><script src="catalog-v2.js" defer></script>
 
