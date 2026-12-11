@@ -6,6 +6,7 @@ const hash=(...xs)=>crypto.createHash('sha256').update(JSON.stringify(xs)).diges
 const day=t=>Math.floor(t/86400000);
 const balance=u=>{const n=u?.coins??0;if(!Number.isSafeInteger(n)||n<0)deny('Wallet requires repair',409);return n};
 const active=u=>u?.onboardingComplete===true&&u.accountStatus==='active';
+const pairs=xs=>{const out=[];for(let i=0;i<xs.length;i+=2)out.push([xs[i],xs[i+1]]);return out};
 function createEconomy(db,clock=Date.now){
  const user=uid=>db.collection('users').doc(uid);
  const state=uid=>user(uid).collection('economy').doc('current');
@@ -63,8 +64,9 @@ function createEconomy(db,clock=Date.now){
    const [s,p,g]=await Promise.all([row(t,state(uid)),row(t,reward(uid)),row(t,db.collection('games').doc('multiplication-master'))]);
    if(g?.status!=='approved'||g.source!=='builtin')deny('Reward game unavailable',409);
    if(s?.rewardDay===day(time)&&(s.rewardToday||0)>=POLICY.gameDaily)deny('Daily game reward limit reached',429);
-   if(p&&!p.used&&p.expiresAt>time)return {sessionId:p.sessionId,questions:p.questions,expiresAt:p.expiresAt,mode:p.mode};
-   const next={sessionId,questions,mode,startedAt:time,expiresAt:time+180000,used:false,versionId:g.activeVersionId};t.set(reward(uid),next);return {sessionId,questions,expiresAt:next.expiresAt,mode};
+   if(p&&!p.used&&p.expiresAt>time)return {sessionId:p.sessionId,questions:pairs(p.questions),expiresAt:p.expiresAt,mode:p.mode};
+   // Firestore rejects nested arrays, so persist the ten operand pairs flattened.
+   const next={sessionId,questions:questions.flat(),mode,startedAt:time,expiresAt:time+180000,used:false,versionId:g.activeVersionId};t.set(reward(uid),next);return {sessionId,questions,expiresAt:next.expiresAt,mode};
   });
  }
  async function claimMath(uid,sessionId,answers){
@@ -75,7 +77,7 @@ function createEconomy(db,clock=Date.now){
    if(p.used)return {reward:p.awarded||0,correct:p.correct??0,alreadyClaimed:true,coins:balance(u)};
    if(p.expiresAt<time||time-p.startedAt<8000||g?.status!=='approved'||g.activeVersionId!==p.versionId)deny('Invalid or expired challenge',409);
    const rule=difficulty[p.mode];if(!rule||!Array.isArray(answers)||answers.length!==10||!answers.every(Number.isSafeInteger))deny('Invalid answers');
-   const correct=p.questions.reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0),earned=s?.rewardDay===today?s.rewardToday||0:0;
+   const correct=(Array.isArray(p.questions[0])?p.questions:pairs(p.questions)).reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0),earned=s?.rewardDay===today?s.rewardToday||0:0;
    const amount=correct===10?Math.min(rule.coins,Math.max(0,POLICY.gameDaily-earned)):0;
    let coins=balance(u);if(amount)coins=credit(t,uid,u,'math-'+hash(sessionId),amount,'Multiplication Master · '+p.mode,'game_reward',sessionId,time);
    t.set(reward(uid),{used:true,awarded:amount,correct},{merge:true});
