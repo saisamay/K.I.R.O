@@ -35,7 +35,8 @@ test('recognizes bounded bearer format without authenticating',()=>{
 test('startup hydration is opt-in and preserves legacy request shapes',()=>{
  for(const body of [{includeCatalog:true},{includeCatalog:false,compact:true}])
   assert.deepEqual(parseRequest(req(body),'session-bootstrap'),body);
- assert.deepEqual(parseRequest(req({withCatalog:true}),'home-data'),{withCatalog:true});
+ for(const body of [{withCatalog:true},{compact:true},{compact:true,withCatalog:true}])
+  assert.deepEqual(parseRequest(req(body),'home-data'),body);
  reject(()=>parseRequest(req({withCatalog:'yes'}),'home-data'),400);
  reject(()=>parseRequest(req({}),'session-bootstrap'),400);
 });

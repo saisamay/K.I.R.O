@@ -60,6 +60,15 @@ function solve(initial){
  const duplicate=await verifyAccount(await registerUnverified('duplicate'));
  const aliceProfile=(await call(alice,'onboarding-status')).profile;
  const home=await call(alice,'home-data');assert.equal(home.uid,alice.localId);assert.equal(home.profile.username,aliceProfile.username);assert.deepEqual(home.saved.items,[]);assert.ok(Array.isArray(home.published));
+ const legacy=await call(alice,'session-bootstrap',{includeCatalog:true});
+ assert.ok(legacy.catalog&&legacy.profile&&legacy.creator);
+ const session=await call(alice,'session-bootstrap',{includeCatalog:false,compact:true});
+ assert.equal(session.uid,alice.localId);
+ assert.equal(session.creator,undefined);assert.equal(session.catalog,undefined);
+ const display=await call(alice,'home-data',{compact:true,withCatalog:true});
+ assert.deepEqual(display.catalog,legacy.catalog);assert.equal(display.creator,legacy.creator);
+ assert.equal(display.profile,undefined);assert.equal(display.admin,undefined);
+ await call(duplicate,'home-data',{compact:true,withCatalog:true},403);
  await call(duplicate,'home-data',{},403);
  await call(duplicate,'onboarding-complete',{username:aliceProfile.username.toUpperCase(),firstName:'Other',lastName:'Player'},409);
  await call(duplicate,'onboarding-complete',{username:'u_'+randomUUID().replace(/-/g,'').slice(0,20),firstName:'Other',lastName:'Player',coins:900},400);

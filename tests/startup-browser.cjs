@@ -52,7 +52,7 @@ async function run() {
       if(key==='home-data'){
         assert.equal(await page.locator('#shell').isVisible(),true);
         assert.equal(withCatalog,true);
-        assert.equal(await page.getByText('Loading games…').isVisible(),true);
+        if(!page.url().endsWith('?stale'))assert.equal(await page.getByText('Loading games…').isVisible(),true);
       }
       await route.fulfill({json:result[key] || {}});
     });
@@ -93,6 +93,19 @@ async function run() {
     await page.evaluate(()=>window.dispatchEvent(new Event('kiro-session-lost')));
     await page.waitForSelector('#login:visible');
     assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('kiro:content:'))),false);
+    await page.goto(origin+'/scroll.html?cold');
+    await page.waitForFunction(()=>requests.some(r=>r.path==='wallet-summary'));
+    await page.evaluate(()=>{
+      const key=Object.keys(localStorage).find(k=>k.startsWith('kiro:content:'));
+      const record=JSON.parse(localStorage.getItem(key));
+      record.catalog.time-=65000;
+      record.home.time-=65000;
+      localStorage.setItem(key,JSON.stringify(record));
+    });
+    await page.goto(origin+'/scroll.html?stale');
+    await page.waitForFunction(()=>requests.some(r=>r.path==='call-current'));
+    assert.deepEqual(await page.evaluate(()=>requests.map(r=>r.path).sort()),
+      ['call-current','home-data','session-bootstrap']);
     for(const flow of ['cold','warm','password','onboard']){
       const group=rows.filter(r=>r.flow===flow);
       const stats=values=>{

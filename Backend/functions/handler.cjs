@@ -97,6 +97,10 @@ async function getConnections(docs,uid,withNames){
 return async(req,res)=>{
  const started=performance.now(),timings=[];let tick=started;
  const mark=(name)=>{const end=performance.now();timings.push(name+';dur='+Math.round(end-tick));tick=end};
+ async function phase(name,operation){
+  const start=performance.now();
+  try{return await operation()}finally{timings.push(name+';dur='+Math.round(performance.now()-start))}
+ }
  const timing=()=>res.set('Server-Timing',[...(req.setupTimings||[]),...timings,'total;dur='+Math.round(performance.now()-started)].join(', '));
  const json=res.json.bind(res);
  res.json=value=>{timing();return json(value)};
@@ -176,13 +180,14 @@ return async(req,res)=>{
   if(path==='mog-publication-source')return res.json(await mog.publicationSource(b.id));
   if(path==='home-data'){
    const [application,saved,published,avatar,catalog]=await Promise.all([
-    d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
+    phase('creator',()=>d(root('creatorApplications',uid))),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
     db.collection('publishedGames').orderBy('published','desc').limit(30).get(),
     profile.avatarUrl?profiles.avatarImage(uid).catch(()=>null):null,
-    b.withCatalog?officialCatalog.page({limit:20}):undefined
+    b.withCatalog?phase('catalog',()=>officialCatalog.page({limit:20})):undefined
    ]);
    mark('data');timing();
-   return res.json({uid,catalog,profile:workspace(profile,true),avatar,admin:auth.admin===true,creator:application?.status||'not_applied',
+   const account=b.compact?{}:{profile:workspace(profile,true),admin:auth.admin===true};
+   return res.json({uid,catalog,...account,avatar,creator:application?.status||'not_applied',
     saved:{items:saved.docs.map(x=>x.id),nextCursor:saved.nextCursor},
     published:published.docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))});
   }
@@ -199,8 +204,8 @@ return async(req,res)=>{
     section==='saved'?docs.map(x=>x.id):docs.map(x=>project(x,['coins','reason','time']));
    r={section,items,nextCursor};
   }else if(path==='me'){
-   const [profile,pending,groups,applications,saved,ledger]=await Promise.all([
-    d(mine),db.collection('friendships').where('members','array-contains',uid).limit(75).get(),
+   const [pending,groups,applications,saved,ledger]=await Promise.all([
+    db.collection('friendships').where('members','array-contains',uid).limit(75).get(),
     db.collection('groups').where('members','array-contains',uid).limit(40).get(),db.collection('creatorApplications').doc(uid).get(),
     mine.collection('saved').orderBy('time','desc').limit(200).get(),mine.collection('ledger').orderBy('time','desc').limit(25).get()
    ]);

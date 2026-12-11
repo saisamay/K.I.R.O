@@ -40,6 +40,7 @@ function measure(name,start){
 }
 const cache=window.KiroContentCache;
 const deferStartupContent=true;
+const compactHomeSync=true;
 let authState='initializing',sessionUid=null,interactiveFrom=0;
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
@@ -310,8 +311,11 @@ async function access(next){
  status();visibility();go('home');measure('verifiedToHomeMs',started);
  if(auth.hosted){
   const checkCatalog=cache.get('catalog');
-  if(checkCatalog&&checkCatalog.age>60000)refreshCatalog(model,epoch);
-  const sync=!home||home.age>60000||!model.catalog?loadHome():Promise.resolve();
+  const syncHome=!home||home.age>60000||!model.catalog;
+  const staleCatalog=checkCatalog&&checkCatalog.age>60000;
+  const combine=compactHomeSync&&syncHome&&staleCatalog;
+  if(staleCatalog&&!combine)refreshCatalog(model,epoch);
+  const sync=syncHome?loadHome(combine):Promise.resolve();
   sync.catch(()=>{}).finally(()=>{if(epoch===accessEpoch)dailyReward(model,epoch)});
   // Give content sync first use of the connection while bounding the delay for incoming calls.
   const beginPolling=()=>{if(epoch===accessEpoch)calls.startPolling(epoch)};
@@ -364,17 +368,20 @@ async function dailyReward(current,epoch){
   if(Number.isFinite(wallet.dayResetsAt))cache.put('daily',Math.floor(wallet.dayResetsAt/86400000)-1);
  }catch{}
 }
-function loadHome(){
+function loadHome(refreshPage=false){
  if(homePromise)return homePromise;
  const current=model,epoch=accessEpoch,started=performance.now();if(!current||!user)return Promise.resolve();
  current.loading.home=true;delete current.failed.home;
  const savedRevision=current.savedRevision||0,avatarRevision=current.avatarRevision||0;
- const withCatalog=deferStartupContent&&!current.catalog;
- const task=api('home-data',withCatalog?{withCatalog:true}:{}).then(result=>{
+ const withCatalog=refreshPage||(deferStartupContent&&!current.catalog);
+ const options=compactHomeSync?{compact:true}:{};
+ if(withCatalog)options.withCatalog=true;
+ const task=api('home-data',options).then(result=>{
   if(model!==current||epoch!==accessEpoch||result.uid!==user?.uid)return;
   if(withCatalog){
    if(!Array.isArray(result.catalog?.games))throw Error('Catalogue unavailable.');
    current.catalog=result.catalog;current.catalogCursor=result.catalog.nextCursor;
+   games=catalogGames(result.catalog.games);
    cache.put('catalog',result.catalog);
   }
   if(result.creator)current.creator=result.creator;
