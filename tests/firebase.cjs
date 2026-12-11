@@ -8,6 +8,10 @@ const app=apps.initializeApp({projectId:'demo-kiro'});
 const admin=adminAuth.getAuth(app);
 const db=functionsRequire('firebase-admin/firestore').getFirestore(app);
 const root=process.env.KIRO_FIREBASE_ROOT||'http://127.0.0.1:5000';
+if (!/^http:\/\/(?:127[.]0[.]0[.]1|localhost):5000$/.test(root) ||
+    !/^(?:127[.]0[.]0[.]1|localhost):8081$/.test(process.env.FIRESTORE_EMULATOR_HOST||'')) {
+ throw Error('Integration writes require local Firebase emulators');
+}
 const {neighbors}=require('../Backend/functions/verify.cjs');
 const pw='TestOnly-'+randomUUID();
 async function identity(method,email){const url='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:'+method+'?key=demo-key';
@@ -124,12 +128,23 @@ function solve(initial){
  await call(bob,'saved-set',{gameId:'not-a-real-game',saved:true},404);
  await call(bob,'saved-set',{gameId:'slide',saved:false});
  assert.deepEqual((await call(bob,'me')).saved,[]);
+ const wrong=await call(outsider,'math-start',{difficulty:'easy'});
  const math=await call(bob,'math-start',{difficulty:'hard'}),answers=math.questions.map(q=>q[0]*q[1]);
+ const restored=await call(bob,'math-start',{difficulty:'easy'});
+ assert.equal(restored.sessionId,math.sessionId);assert.equal(restored.mode,'hard');assert.deepEqual(restored.questions,math.questions);
+ const persisted=(await db.doc('users/'+bob.localId+'/economy/mathChallenge').get()).data();
+ assert.deepEqual(persisted.questions,math.questions.flat());
+ await call(outsider,'math-claim',{sessionId:math.sessionId,answers},409);
  await call(bob,'math-claim',{sessionId:math.sessionId,answers},409);
  await new Promise(resolve=>setTimeout(resolve,8100));
- assert.equal((await call(bob,'math-claim',{sessionId:math.sessionId,answers})).reward,5);
- assert.equal((await call(bob,'math-claim',{sessionId:math.sessionId,answers})).alreadyClaimed,true);
+ const claim=()=>call(bob,'math-claim',{sessionId:math.sessionId,answers});
+ const both=await Promise.all([claim(),claim()]);
+ assert.ok(both.every(x=>x.reward===5&&x.coins===5));
+ assert.equal(both.filter(x=>x.alreadyClaimed).length,1);
  const profile=await call(bob,'me');assert.equal(profile.profile.coins,5);assert.equal(profile.ledger.length,1);
+ assert.equal(profile.ledger[0].coins,5);
+ const incorrect=await call(outsider,'math-claim',{sessionId:wrong.sessionId,answers:Array(10).fill(0)});
+ assert.equal(incorrect.correct,0);assert.equal(incorrect.reward,0);assert.equal(incorrect.coins,0);
  const puzzle=await call(bob,'puzzle-start');await call(bob,'puzzle-claim',{session:puzzle.session,moves:[-1]},409);
  const moves=solve(puzzle.tiles);const retired=await call(bob,'puzzle-claim',{session:puzzle.session,moves});
  assert.equal(retired.reward,0);assert.equal(retired.retired,true);

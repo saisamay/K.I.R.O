@@ -341,7 +341,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   return;
  }
  if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(!userDialog.hidden)closeGame();}
+function gateReset(){mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false; if(!userDialog.hidden)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||!userDialog.hidden||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
@@ -1500,28 +1500,93 @@ function showAiStudio(root){
  };
  draw().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry AI Studio',()=>showMog()))});
 }
-function verifiedMath(stage,game,launchSeq){
- const state=$('#game-state'),area=el('div','','ke-math'),buttons=el('div','','row');stage.append(buttons,area);
- const valid=()=>!userDialog.hidden&&seq===launchSeq;
- for(const level of ['easy','medium','hard']){
-  const start=b(level[0].toUpperCase()+level.slice(1)+' · '+({easy:1,medium:3,hard:5}[level])+' coins',async()=>{
-   [...buttons.children].forEach(x=>x.disabled=true);state.textContent='Starting a verified challenge…';
-   try{
-    const r=await api('math-start',{difficulty:level});if(!valid())return;
-    let index=0;const answers=[];const started=Date.now();
-    const next=()=>{
-     if(!valid())return;const question=r.questions[index],input=control('input','Answer');input.type='number';input.inputMode='numeric';input.min=0;input.max=625;
-     const submit=b('Next',async()=>{
-      if(input.value.trim()===''||!Number.isInteger(Number(input.value))||Number(input.value)<0||Number(input.value)>625)throw Error('Enter a valid answer.');
-      answers.push(Number(input.value));index++;if(index<r.questions.length){next();return}
-      area.replaceChildren(el('p','Verifying answers…'));if(Date.now()-started<8500)await new Promise(resolve=>setTimeout(resolve,8500-(Date.now()-started)));if(!valid())return;
-      try{const result=await api('math-claim',{sessionId:r.sessionId,answers});if(!valid())return;model.profile.coins=result.coins;state.textContent='Verified · '+(result.correct??10)+'/10 correct · +'+result.reward+' coins';area.replaceChildren(b('Play another challenge',()=>{area.remove();buttons.remove();verifiedMath(stage,game,launchSeq)}))}catch(e){state.textContent=e.message;area.replaceChildren(b('Retry challenge',()=>{area.remove();buttons.remove();verifiedMath(stage,game,launchSeq)}))}
-     },'brand-button');area.replaceChildren(el('p','Question '+(index+1)+' of 10'),el('h2',question[0]+' × '+question[1]+' = ?'),input,submit);
-    };state.textContent='Answer all ten questions correctly within three minutes. Only verified results earn coins.';next();
-   }catch(e){state.textContent=e.message;[...buttons.children].forEach(x=>x.disabled=false)}
-  });buttons.append(start)
- }
- state.textContent='Choose a verified challenge. Daily reward limit: 15 coins.';
+let mathAttempt=null;
+function verifiedMath(stage,launchSeq){
+ const status=$('#game-state'),uid=user.uid,epoch=accessEpoch;
+ const valid=()=>!userDialog.hidden&&seq===launchSeq&&accessEpoch===epoch;
+ const current=attempt=>accessEpoch===epoch&&mathAttempt===attempt;
+ const costs={easy:1,medium:3,hard:5};
+ const choose=()=>{
+  status.textContent='Choose a verified challenge. Daily reward limit: 15 coins.';
+  const buttons=el('div','','row ke-math');stage.replaceChildren(buttons);
+  for(const [difficulty,coins] of Object.entries(costs)){
+   buttons.append(b(difficulty[0].toUpperCase()+difficulty.slice(1)+' · '+coins+' coins',async()=>{
+    [...buttons.children].forEach(button=>button.disabled=true);
+    status.textContent='Starting a verified challenge…';
+    try{
+     const r=await api('math-start',{difficulty});
+     if(accessEpoch!==epoch||user?.uid!==uid)return;
+     const now=performance.now();
+     if(mathAttempt?.sessionId!==r.sessionId)mathAttempt={...r,answers:[],readyAt:now+(r.waitMs??8500),deadline:now+(r.expiresInMs??180000)};
+     if(valid())show(mathAttempt);
+    }catch(error){
+     if(!valid())return;
+     status.textContent=error.message;
+     [...buttons.children].forEach(button=>button.disabled=false);
+    }
+   }));
+  }
+ };
+ const newer=()=>{mathAttempt=null;choose()};
+ const show=attempt=>{
+  if(!valid()||!current(attempt))return;
+  const area=el('div','','ke-math');stage.replaceChildren(area);
+  if(attempt.result){
+   const r=attempt.result;
+   status.textContent='Verified · '+r.correct+'/10 correct · +'+r.reward+' coins';
+   area.append(b('Play another challenge',newer));
+   return;
+  }
+  if(performance.now()>=attempt.deadline&&!attempt.submitted){
+   status.textContent='This challenge expired. Start a new one.';
+   area.append(b('Choose a challenge',newer));
+   return;
+  }
+  if(attempt.answers.length===attempt.questions.length){
+   const claim=async()=>{
+    status.textContent='Verifying answers…';
+    area.replaceChildren();
+    const wait=attempt.readyAt-performance.now();
+    if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+    if(!valid()||!current(attempt))return;
+    try{
+     attempt.submitted=true;
+     if(!attempt.pending)attempt.pending=api('math-claim',{sessionId:attempt.sessionId,answers:attempt.answers}).finally(()=>{attempt.pending=null});
+     attempt.result=await attempt.pending;
+     if(!current(attempt))return;
+     model.profile.coins=attempt.result.coins;
+     if(valid())show(attempt);
+    }catch(error){
+     if(!valid()||!current(attempt))return;
+     status.textContent=error.message;
+     if(error.status===400||error.status===409){
+      area.replaceChildren(b('Choose a challenge',newer));
+     }else{
+      area.replaceChildren(b('Retry verification',claim,'brand-button'));
+     }
+    }
+   };
+   status.textContent='Your answers are ready to verify.';
+   area.append(b('Verify answers',claim,'brand-button'));
+   return claim;
+  }
+  const index=attempt.answers.length,question=attempt.questions[index];
+  const input=control('input','Answer');input.type='number';input.inputMode='numeric';input.min=0;input.max=625;input.required=true;
+  const form=el('form');
+  form.append(el('p','Question '+(index+1)+' of '+attempt.questions.length),
+   el('h2',question[0]+' × '+question[1]+' = ?'),input,el('button','Next','brand-button'));
+  form.onsubmit=event=>{
+   event.preventDefault();
+   const value=input.valueAsNumber;
+   if(!valid()||!current(attempt)||attempt.answers.length!==index||!Number.isSafeInteger(value)||value<0||value>625)return;
+   attempt.answers.push(value);
+   const claim=show(attempt);
+   if(claim)claim();
+  };
+  status.textContent='Verified '+attempt.mode+' challenge · Answer all ten correctly within three minutes.';
+  area.append(form);
+ };
+ if(mathAttempt)show(mathAttempt);else choose();
 }
 
 function showMog(legacy=legacyStudio){
@@ -1712,7 +1777,7 @@ function closeGame(restoreFocus=true){
  closeSocialSheet();document.getElementById('kiro-game-chat')?.remove();
  clearTimeout(runnerTimeout);
  userDialog.hidden=true;calls.place();
- if(playData)sdk?.emit('session:exit',{gameId:playData.id,session:seq});
+ if(playData&&sdk?.session()?.session===String(seq))sdk.emit('session:exit',{gameId:playData.id,session:seq});
  v2Console?.destroy();v2Console=null;
  playActive?.destroy();playActive=null;playData=null;$('#stage').replaceChildren();$('#game-social-actions').replaceChildren();$('#game-action-notice').replaceChildren();
  notifyNative();
@@ -1735,7 +1800,7 @@ async function ensureEngine(game,trace){
  if(!window.KiroEngines.has(game.id))throw Error('Game engine unavailable');
  trace('engine-registration');
 }
-async function launch(g){
+async function launch(g,mode='practice'){
   if(g.mogPublication){if(calls.isBusy()){message('End the call before opening an isolated AI game in this pilot.',true);return}if(!auth.hosted||!nativeMogPreview){status('This game requires the updated Android isolated player.');return}const epoch=accessEpoch,view=liveView;status('Loading approved AI game…');api('mog-publication-source',{id:g.mogPublication}).then(p=>{if(epoch!==accessEpoch||view!==liveView||!user)return;status();window.gameHost.postMessage(JSON.stringify({type:'mog:preview',html:p.sourceHtml}))},e=>{if(epoch===accessEpoch&&view===liveView)status(e.message)});return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
   const trigger=!userDialog.hidden?returnFocus:document.activeElement;
@@ -1752,14 +1817,24 @@ async function launch(g){
   calls.place();
   notifyNative();$('#close-game').focus({preventScroll:true});
   trace(phase);
-  phase='sdk-init';
-  if(!sdk?.init({gameId:g.id,session:openingSeq,player:user.uid}))throw Error('Game SDK unavailable');
-  trace(phase);
   phase='player-controls';
+  const modeBar=$('#game-mode'),math=auth.hosted&&g.id==='multiplication-master';
+  modeBar.hidden=!math;modeBar.replaceChildren();
+  if(math){
+   const isVerified=mode==='verified';
+   const switchMode=b(isVerified?'Practice game':'Verified coin challenge',()=>launch(g,isVerified?'practice':'verified'),'brand-button');
+   modeBar.append(el('span',isVerified?'Verified challenge':'Practice · no online coins','fine'),switchMode);
+  }
+
   $('#game-social-menu').open=false;
   $('#stage').replaceChildren();$('#game-action-notice').replaceChildren();
   $('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
   if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
+  $('#game-controls').hidden=true;
+  if(math&&mode==='verified'){verifiedMath($('#stage'),openingSeq);return;}
+  phase='sdk-init';
+  if(!sdk?.init({gameId:g.id,session:openingSeq,player:user.uid}))throw Error('Game SDK unavailable');
+  trace(phase);
   $('#game-score').textContent='';$('#pause-game').disabled=true;$('#pause-game').textContent='Pause';$('#reset-game').disabled=true;
   $('#run-game').disabled=false;const verified=auth.hosted&&g.id==='slide';$('#game-controls').hidden=g.genre==='Runner'||verified;
   $('#game-state').textContent=g.description+(auth.hosted&&g.id!=='slide'&&g.id!=='multiplication-master'?' · No online coins for this game.':'');
@@ -1788,7 +1863,6 @@ async function launch(g){
       onStartPhase:report});
     v2Console.open();
     trace(phase);
-    if(auth.hosted&&g.id==='multiplication-master')$('#stage').prepend(b('Verified coin challenge',()=>{v2Console?.destroy();v2Console=null;$('#stage').replaceChildren();verifiedMath($('#stage'),g,seq)},'brand-button'));
   }else {await loadScript('games.js');if(userDialog.hidden||seq!==openingSeq)return;playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},
     time(value){$('#game-state').textContent='Time left: '+value+'s'},

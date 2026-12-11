@@ -57,16 +57,23 @@ function createEconomy(db,clock=Date.now){
   });
  }
  const difficulty={easy:{max:9,coins:1},medium:{max:15,coins:3},hard:{max:25,coins:5}};
+ const mathGame=g=>g?.status==='approved'&&g.source==='builtin'&&Boolean(g.activeVersionId);
+ const mathResponse=(p,time)=>({
+  sessionId:p.sessionId,questions:Array.isArray(p.questions[0])?p.questions:pairs(p.questions),
+  expiresAt:p.expiresAt,mode:p.mode,
+  waitMs:Math.max(0,p.startedAt+8000-time),expiresInMs:Math.max(0,p.expiresAt-time)
+ });
  async function startMath(uid,mode){
-  const rule=difficulty[mode];if(!rule)deny('Choose a difficulty');
+  if(!Object.hasOwn(difficulty,mode))deny('Choose a difficulty');
+  const rule=difficulty[mode];
   const time=clock(),questions=Array.from({length:10},()=>[crypto.randomInt(2,rule.max+1),crypto.randomInt(2,rule.max+1)]),sessionId=crypto.randomUUID();
   return db.runTransaction(async t=>{
    const [s,p,g]=await Promise.all([row(t,state(uid)),row(t,reward(uid)),row(t,db.collection('games').doc('multiplication-master'))]);
-   if(g?.status!=='approved'||g.source!=='builtin')deny('Reward game unavailable',409);
+   if(!mathGame(g))deny('Reward game unavailable',409);
    if(s?.rewardDay===day(time)&&(s.rewardToday||0)>=POLICY.gameDaily)deny('Daily game reward limit reached',429);
-   if(p&&!p.used&&p.expiresAt>time)return {sessionId:p.sessionId,questions:pairs(p.questions),expiresAt:p.expiresAt,mode:p.mode};
+   if(p&&!p.used&&p.expiresAt>time&&p.versionId===g.activeVersionId)return mathResponse(p,time);
    // Firestore rejects nested arrays, so persist the ten operand pairs flattened.
-   const next={sessionId,questions:questions.flat(),mode,startedAt:time,expiresAt:time+180000,used:false,versionId:g.activeVersionId};t.set(reward(uid),next);return {sessionId,questions,expiresAt:next.expiresAt,mode};
+   const next={sessionId,questions:questions.flat(),mode,startedAt:time,expiresAt:time+180000,used:false,versionId:g.activeVersionId};t.set(reward(uid),next);return mathResponse(next,time);
   });
  }
  async function claimMath(uid,sessionId,answers){
@@ -75,7 +82,7 @@ function createEconomy(db,clock=Date.now){
    const [p,u,s,g]=await Promise.all([row(t,reward(uid)),row(t,user(uid)),row(t,state(uid)),row(t,db.collection('games').doc('multiplication-master'))]);
    if(!p||p.sessionId!==sessionId||!active(u))deny('Invalid challenge',409);
    if(p.used)return {reward:p.awarded||0,correct:p.correct??0,alreadyClaimed:true,coins:balance(u)};
-   if(p.expiresAt<time||time-p.startedAt<8000||g?.status!=='approved'||g.activeVersionId!==p.versionId)deny('Invalid or expired challenge',409);
+   if(p.expiresAt<=time||time-p.startedAt<8000||!mathGame(g)||g.activeVersionId!==p.versionId)deny('Invalid or expired challenge',409);
    const rule=difficulty[p.mode];if(!rule||!Array.isArray(answers)||answers.length!==10||!answers.every(Number.isSafeInteger))deny('Invalid answers');
    const correct=(Array.isArray(p.questions[0])?p.questions:pairs(p.questions)).reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0),earned=s?.rewardDay===today?s.rewardToday||0:0;
    const amount=correct===10?Math.min(rule.coins,Math.max(0,POLICY.gameDaily-earned)):0;

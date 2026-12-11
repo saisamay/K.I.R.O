@@ -1,7 +1,7 @@
 'use strict';
 // Local emulator fixtures only. Refuses to run without an explicit emulator host.
 const host=process.env.FIRESTORE_EMULATOR_HOST;
-if(!host)throw Error('Refusing to seed without FIRESTORE_EMULATOR_HOST');
+if(!/^(?:127[.]0[.]0[.]1|localhost):8081$/.test(host||''))throw Error('Refusing to seed without the local Firestore emulator');
 const project=process.env.GCLOUD_PROJECT||'demo-kiro';
 if(project!=='demo-kiro')throw Error('Refusing to seed a non-demo project');
 const path=require('node:path');

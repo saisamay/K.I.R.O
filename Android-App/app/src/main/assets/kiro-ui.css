@@ -199,6 +199,8 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 #game-social-actions .kc-play-actions { margin:0; }
 #game-social-actions button { min-height:44px; }
 #game-action-notice:empty { display:none; }
+#game-dialog #game-mode { display:flex; flex:0 0 auto; align-items:center; gap:8px; }
+#game-dialog .ke-math button, #game-dialog #game-mode button { min-height:44px; }
 #game-dialog #game-state, #game-dialog #game-action-notice { flex:0 0 auto; margin:0; max-height:4.5em; overflow:auto; }
 #game-dialog #stage { flex:1 1 0; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; }
 #game-dialog #stage > iframe { flex:1 1 0; width:100%; height:100%; min-height:0; max-height:none; border-radius:0; }

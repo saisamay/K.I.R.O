@@ -52,7 +52,7 @@ async function request(user,path,body,read){
    if(read&&attempt===0&&[502,503,504].includes(response.status)){await new Promise(resolve=>setTimeout(resolve,250));continue}
    const result=await response.json();
    if(auth.currentUser!==user)throw Error('Session changed.');
-   if(!response.ok)throw Error(result.error||'Try again.');
+   if(!response.ok)throw Object.assign(Error(result.error||'Try again.'),{status:response.status});
    return result;
   }
  }

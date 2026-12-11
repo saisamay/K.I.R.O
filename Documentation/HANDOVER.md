@@ -54,3 +54,12 @@ The new input harness reproduced a distinct Match Three touch defect. Two quick 
 | Color Flow | Traced and verified a matching endpoint path |
 
 The harness also tests blocked console download and Retry. Browser startup recovery, redesign, and simulated Compose-shell navigation passed. The calling browser script initially needed the pinned RTC bundle. The Android offline build compiled and installed. Android System UI reported an ANR during automation, so device-side interaction remains pending. Record physical status as **FIX DELIVERED, UNVERIFIED ON DEVICE**.
+
+## E. Verified Multiplication Master
+
+The reward entry previously appeared only after practice assets and the console loaded. The trusted player now exposes separate practice and reward modes, and Wallet opens the reward mode directly. The reward flow retains answers while switching views within the signed-in session and submits the same challenge ID and answer list after a transient failure. Server timing governs proof validity. Authoritative wallet balance and reward ledger still come from the existing Firestore transaction.
+
+- **Firebase emulator (demo-kiro)** passed persisted flat operands, challenge restoration and difficulty, early rejection, another account’s rejection, wrong answers, concurrent duplicate claims, one wallet delta and one ledger entry. Unit tests also cover expiry and the daily cap.
+- **BROWSER (not WebView), mock API** passed reward entry after an intentionally failed practice script, restoration at question four after closing, and exact retry following a 503.
+- **Android WebView emulator**, API 36.1/WebView 134, offline APK, recovered from the System UI interruption and passed Sudoku start, board rendering, Pause, Resume, Android Back, the on-screen diagnostics action and the fixed `KiroPlayer` logcat path. This was the bundled runtime with an offline account.
+- The connected reward claim on the owner’s account remains unverified.
