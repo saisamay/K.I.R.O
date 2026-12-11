@@ -1,5 +1,11 @@
 'use strict';
 const {diagnostic}=require('./diagnostics.cjs');
+const {AsyncLocalStorage}=require('node:async_hooks');
+const observation=new AsyncLocalStorage();
+async function timed(name,operation){
+ const start=performance.now();
+ try{return await operation()}finally{observation.getStore()?.push(name+';dur='+Math.round(performance.now()-start))}
+}
 function settings(env){
  const {KIRO_FIREBASE_PROJECT:p,KIRO_GOOGLE_PROJECT_NUMBER:n,KIRO_WIF_POOL:pool,KIRO_WIF_PROVIDER:provider,
  KIRO_WIF_ACCOUNT:account,KIRO_VERCEL_OWNER_ID:owner,KIRO_VERCEL_STAGE_PROJECT:stage,KIRO_VERCEL_TEAM_SLUG:team}=env;
@@ -28,13 +34,14 @@ function construct(s,getIdentity){
    audience:'//iam.googleapis.com/projects/'+s.n+'/locations/global/workloadIdentityPools/'+s.pool+'/providers/'+s.provider,
    subject_token_type:'urn:ietf:params:oauth:token-type:jwt',token_url:'https://sts.googleapis.com/v1/token',
    service_account_impersonation_url:'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+s.account+'@'+s.p+'.iam.gserviceaccount.com:generateAccessToken',
-   subject_token_supplier:{getSubjectToken:async()=>{try{return checkedIdentity(await getIdentity(),s)}catch(error){diagnostic('oidc_identity',error);throw error}}},scopes:['https://www.googleapis.com/auth/cloud-platform']
+   subject_token_supplier:{getSubjectToken:async()=>{try{return checkedIdentity(await timed('oidc',getIdentity),s)}catch(error){diagnostic('oidc_identity',error);throw error}}},scopes:['https://www.googleapis.com/auth/cloud-platform']
  });
  const client=new GoogleAuth({projectId:s.p,authClient:google});
  const db=new Firestore({projectId:s.p,databaseId:'(default)',preferRest:true,auth:client});
  const credential={async getAccessToken(){
-   let token;try{({token}=await google.getAccessToken());if(!token)throw Error('Google access token unavailable')}catch(error){diagnostic('google_access_token',error);throw error}
-   return {access_token:token,expires_in:60};
+   let token;try{({token}=await timed('googleCredential',()=>google.getAccessToken()));if(!token)throw Error('Google access token unavailable')}catch(error){diagnostic('google_access_token',error);throw error}
+   const remaining=Math.floor((google.credentials.expiry_date-Date.now())/1000);
+   return {access_token:token,expires_in:Number.isFinite(remaining)?Math.max(1,Math.min(3600,remaining)):60};
  }};
  const name='kiro-vercel-staging';const app=getApps().find(app=>app.name===name)||initializeApp({projectId:s.p,credential},name);
  return createHandler({db,auth:getAuth(app)});
@@ -50,10 +57,15 @@ async function stagingHandler(req,res){
   if(!['GET','HEAD'].includes(req.method)){res.setHeader('Allow','GET, HEAD');return send(405,{error:'Method not allowed'});}
   return send(200,{ok:true,status:'live'});
  }
+ const cold=!run,started=performance.now();
  try{if(!run)run=construct(settings(process.env),async()=>(await import('@vercel/oidc')).getVercelOidcToken());}
  catch(error){diagnostic('staging_initialization',error);return send(503,{ok:false,error:'Staging not configured'});}
  const wrapped=Object.create(req,{path:{value:'/api/online/'+route},get:{value:(name)=>req.headers[name.toLowerCase()]}});
  if(typeof res.set!=='function')res.set=(name,value)=>{res.setHeader(name,value);return res};
- return run(wrapped,res);
+ const setup=cold?['init;dur='+Math.round(performance.now()-started)]:[];
+ return observation.run(setup,()=>{
+  wrapped.setupTimings=setup;
+  return run(wrapped,res);
+ });
 }
 module.exports={stagingHandler,settings,checkedIdentity};

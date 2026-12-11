@@ -71,7 +71,7 @@ async function fixture(page,uid){ const user=users[uid];
   try{
    let result;
    switch(method){
-    case 'onboarding-status':result={complete:true,profile:user};break;
+    case 'session-bootstrap':result={uid,complete:true,profile:user,catalog:{games,nextCursor:null}};break;
     case 'home-data':result={uid,profile:user,saved:{items:[],nextCursor:null},published:[]};break;
     case 'wallet-summary':result={coins:0};break;
     case 'catalog-page':result={games:body.ownerUid?[]:games,nextCursor:null};break;

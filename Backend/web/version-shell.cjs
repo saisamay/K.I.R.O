@@ -1,0 +1,19 @@
+// Place only public shell resources beneath the immutable path. HTML and APIs always revalidate.
+const {createHash}=require('node:crypto');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../public'),htmlFile=path.join(root,'scroll.html');
+const html=fs.readFileSync(htmlFile,'utf8');
+const assets=[...html.matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map(match=>match[1]);
+const covers=fs.readdirSync(path.join(root,'covers')).filter(file=>file.endsWith('.webp')).map(file=>'covers/'+file);
+const files=[...new Set([...assets,...covers])].sort();
+const digest=createHash('sha256');
+for(const file of files)digest.update(file).update(createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest());
+const prefix='shell/'+digest.digest('hex').slice(0,24)+'/';
+for(const file of files){
+ const target=path.join(root,prefix,file);
+ fs.mkdirSync(path.dirname(target),{recursive:true});
+ fs.copyFileSync(path.join(root,file),target);
+}
+const versioned=html.replace(/((?:src|href)=")([\w./-]+\.(?:js|css))"/g,(_,attr,file)=>attr+prefix+file+'"');
+fs.writeFileSync(htmlFile,versioned.replace('<head>','<head><meta name="kiro-static" content="'+prefix+'">'));

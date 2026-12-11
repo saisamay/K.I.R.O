@@ -20,7 +20,11 @@ if [[ "${KIRO_EMULATOR:-0}" = 1 ]]; then
 else
   node web/public-config.cjs
 fi
+# Start the hosted Firebase module alongside the shell assets.
+sed -i 's@</head>@<link rel="modulepreload" href="scroll-firebase.js"></head>@' public/scroll.html
 cd web
-"${ESBUILD_BIN:-./node_modules/.bin/esbuild}" club.mjs --bundle --format=esm --outfile=../public/club.js
+"${ESBUILD_BIN:-./node_modules/.bin/esbuild}" club.mjs --bundle --minify --format=esm --outfile=../public/club.js
 
-"${ESBUILD_BIN:-./node_modules/.bin/esbuild}" scroll-firebase.mjs --bundle --format=esm --outfile=../public/scroll-firebase.js
+"${ESBUILD_BIN:-./node_modules/.bin/esbuild}" scroll-firebase.mjs --bundle --minify --format=esm --outfile=../public/scroll-firebase.js
+
+node version-shell.cjs

@@ -27,3 +27,5 @@
 .dm-heading{flex-wrap:wrap}
 
 .dm-call-controls{display:flex;gap:8px;flex-wrap:wrap;width:100%}.dm-call-controls button{flex:1;min-height:44px;min-width:120px}.dm-call-availability{margin:0;color:#ffd3a1;font-size:12px}.dm-call-availability[hidden]{display:none}
+
+#startup{min-height:100dvh;display:grid;align-content:center;justify-items:center;background:#14131b}#startup p{margin:.3em}

@@ -450,28 +450,33 @@ window.createKiroCallController = function ({
  function toggleSpeaker() {bridge('call:audio-route',{speaker:!speaker});}
  function updateSpeaker(enabled) {if(session&&activeRoom){speaker=enabled===true;render();}}
  async function enableAudio(){try{await activeRoom?.startAudio();render();}catch{notice('Audio playback is still blocked. Check your device volume and retry.','audio-playback');}}
- function startPolling(epoch) {
+ let resumePoll=null;
+ function startPolling(epoch){
   clearTimeout(poll);
+  let pending=false;
   const tick=async()=>{
-   if(epoch!==getEpoch()||!getAccount())return;
-   if(!document.hidden&&!available()&&!busy){
-    const current=serial;
-    try{
-     const result=await api('call-current',{});
+   if(epoch!==getEpoch()||!getAccount()||pending||document.hidden)return;
+   pending=true;
+   try{
+    if(!available()&&!busy){
+     const current=serial,result=await api('call-current',{});
      if(epoch===getEpoch()&&isCurrent(current)&&!busy)update(result.call,result.terminal);
-    }catch{}
+    }
+   }catch{}finally{
+    pending=false;
+    if(epoch===getEpoch()&&!document.hidden)poll=setTimeout(tick,session&&!terminal.has(phase)?5500:6500);
    }
-   if(epoch===getEpoch())poll=setTimeout(tick,session&&!terminal.has(phase)?5500:6500);
   };
+  resumePoll=()=>{clearTimeout(poll);if(!pending)tick()};
   poll=setTimeout(tick,400);
  }
- function clear(){clearTimeout(poll);poll=null;close();lastDismissed=null;}
+ function clear(){resumePoll=null;clearTimeout(poll);poll=null;close();lastDismissed=null;}
  function background(){if(mediaActive()||mediaPromise||cameraBusy&&session)end();else stopRing();}
  function setNativeLifecycle(){nativeRingtone=true;androidForegroundSignal=true;}
  function nativeStopped(){background();}
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&!androidForegroundSignal)background();
-  else if(!document.hidden&&phase==='incoming')startRing();
+  if(document.hidden){clearTimeout(poll);if(!androidForegroundSignal)background()}
+  else {resumePoll?.();if(phase==='incoming')startRing()}
  });
  window.addEventListener('pagehide',clear);
  return {start,back,place,clear,startPolling,updateSpeaker,setNativeLifecycle,nativeStopped,isBusy:()=>!!session&&!terminal.has(phase)};

@@ -22,6 +22,15 @@ const {createCalls}=require('./calls.cjs');
 const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
+ // Share concurrent verification only. Every subsequent request still checks revocation.
+ const verifying=new Map();
+ function verifySession(token){
+  const key=crypto.createHash('sha256').update(token).digest('hex');
+  if(!verifying.has(key)){
+   verifying.set(key,authProvider.verifyIdToken(token,true).finally(()=>verifying.delete(key)));
+  }
+  return verifying.get(key);
+ }
  const follows=createFollowRepository(db,clock);
  const directory=createDirectory(db);
  const creators=createCreatorApplications(db,clock);
@@ -88,7 +97,9 @@ async function getConnections(docs,uid,withNames){
 return async(req,res)=>{
  const started=performance.now(),timings=[];let tick=started;
  const mark=(name)=>{const end=performance.now();timings.push(name+';dur='+Math.round(end-tick));tick=end};
- const timing=()=>res.set('Server-Timing',[...timings,'total;dur='+Math.round(performance.now()-started)].join(', '));
+ const timing=()=>res.set('Server-Timing',[...(req.setupTimings||[]),...timings,'total;dur='+Math.round(performance.now()-started)].join(', '));
+ const json=res.json.bind(res);
+ res.json=value=>{timing();return json(value)};
  res.set('Cache-Control','no-store');res.set('X-Content-Type-Options','nosniff');
  try{
   const path=parsePath(req.path);
@@ -109,7 +120,13 @@ return async(req,res)=>{
   const token=readToken(req.get('authorization'));
   if(!token){res.set('WWW-Authenticate','Bearer');deny('Sign in first',401);}
   const b=avatarGet?{userId:id(new URL(req.url,'http://localhost').searchParams.get('uid'))}:parseRequest(req,path), adminOnly=requiresAdmin(path);
-  let auth;try{auth=await authProvider.verifyIdToken(token,adminOnly)}catch{res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401)}
+  let auth;
+  try{auth=await verifySession(token)}
+  catch(error){
+   if(['auth/internal-error','auth/insufficient-permission','app/network-error','app/invalid-credential'].includes(error.code))deny('Authentication service unavailable',503);
+   if(error.code==='auth/id-token-expired')res.set('X-Kiro-Auth','expired');
+   res.set('WWW-Authenticate','Bearer');deny('Invalid sign-in',401);
+  }
   mark('token');
   if(auth.email_verified!==true)deny('Verify your email before using Kiro.',403);
   if(adminOnly&&auth.admin!==true)deny('Admin only',403);
@@ -119,6 +136,12 @@ return async(req,res)=>{
   if(path==='onboarding-status'){const result=await users.status(auth);mark('account');timing();return res.json(result)}
   if(path==='onboarding-complete')return res.json({profile:await users.onboard(auth,b)});
   const profile=await users.load(auth);mark('account');
+  if(path==='session-bootstrap'){
+   if(!profile?.onboardingComplete){timing();return res.json({complete:false})}
+   const [catalog,application]=await Promise.all([b.includeCatalog?officialCatalog.page({limit:20}):undefined,d(root('creatorApplications',uid))]);
+   mark('catalog');timing();
+   return res.json({complete:true,uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied',catalog});
+  }
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
   if(path==='call-current')return res.json(await calls.current(uid));

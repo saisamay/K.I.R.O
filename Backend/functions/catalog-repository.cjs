@@ -16,7 +16,7 @@ function project(doc,version,owner,allowMog=false){
  return {id:doc.id,ownerUid:g.ownerUid,creatorUsername:owner.username,creatorName:owner.name,title:g.title,description:g.description,categoryId:g.categoryId,genre:g.genre,icon:g.icon,color:g.color,thumbnailUrl:null,source:g.source,publishedAt:g.publishedAt,playCount:Number.isSafeInteger(g.playCount)&&g.playCount>=0?g.playCount:0,activeVersionId:g.activeVersionId,runtimeEntry:v.runtimeEntry};
 }
 function createCatalog(db,directory,idField,clock=Date.now,allowMog=false){
- const col=db.collection('games'), cache=new Map();
+ const col=db.collection('games'), cache=new Map(),pending=new Map();
  async function hydrate(docs){
   const owners=new Map(), refs=[],valid=docs.filter(doc=>{const g=doc.data();return g?.status==='approved'&&validId(g.ownerUid)&&validId(g.activeVersionId)});
   for(const doc of valid){const g=doc.data();refs.push(col.doc(doc.id).collection('versions').doc(g.activeVersionId));if(!owners.has(g.ownerUid))owners.set(g.ownerUid,directory.byId(g.ownerUid));}
@@ -28,14 +28,19 @@ function createCatalog(db,directory,idField,clock=Date.now,allowMog=false){
   const key=token?readCursor(ownerUid,token):null;
   const cacheKey=JSON.stringify([ownerUid||null,limit,token||null]),prior=cache.get(cacheKey);
   if(prior&&prior.until>clock())return prior.result;
-  let query=col.where('status','==','approved');if(ownerUid)query=query.where('ownerUid','==',ownerUid);
-  query=query.orderBy('publishedAt','desc').orderBy(idField,'desc');if(key)query=query.startAfter(key.time,key.id);
-  const docs=(await query.limit(limit+1).get()).docs,selected=docs.slice(0,limit),last=selected.at(-1);
-  const result={games:await hydrate(selected),nextCursor:docs.length>limit?cursor(ownerUid,last.id,last.data().publishedAt):null};
-  if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(cacheKey,{until:clock()+30000,result});return result;
+  if(pending.has(cacheKey))return pending.get(cacheKey);
+  const task=(async()=>{
+   let query=col.where('status','==','approved');if(ownerUid)query=query.where('ownerUid','==',ownerUid);
+   query=query.orderBy('publishedAt','desc').orderBy(idField,'desc');if(key)query=query.startAfter(key.time,key.id);
+   const docs=(await query.limit(limit+1).get()).docs,selected=docs.slice(0,limit),last=selected.at(-1);
+   const result={games:await hydrate(selected),nextCursor:docs.length>limit?cursor(ownerUid,last.id,last.data().publishedAt):null};
+   if(pending.get(cacheKey)!==task)return result;
+   if(cache.size>=64)cache.delete(cache.keys().next().value);cache.set(cacheKey,{until:clock()+30000,result});return result;
+  })().finally(()=>{if(pending.get(cacheKey)===task)pending.delete(cacheKey)});
+  pending.set(cacheKey,task);return task;
  }
  async function detail(id){if(!validId(id))deny('Invalid game');const doc=await col.doc(id).get();if(!doc.exists)return null;return (await hydrate([doc]))[0]||null}
  async function byIds(ids){if(!Array.isArray(ids)||ids.length<1||ids.length>25||!ids.every(validId))deny('Invalid game IDs');const docs=await db.getAll(...[...new Set(ids)].map(id=>col.doc(id)));return hydrate(docs.filter(doc=>doc.exists));}
- return {page,detail,byIds,invalidate:()=>cache.clear()};
+ return {page,detail,byIds,invalidate:()=>{cache.clear();pending.clear()}};
 }
 module.exports={createCatalog,project,cursor,readCursor};

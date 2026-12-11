@@ -11,7 +11,7 @@ async function derive(password,salt){
 let bridge=null;
 const hosted=Boolean(window.KiroHosted);
 async function init(){ if(hosted){return cloud().then(x=>x.ready())} const accounts=read();return Object.values(accounts).find(x=>x.uid===localStorage.getItem(active))||null; }
-async function cloud(){if(!bridge)bridge=(await import('./scroll-firebase.js')).cloudAuth;return bridge}
+async function cloud(){if(!bridge)bridge=import('./scroll-firebase.js').then(x=>x.cloudAuth).catch(error=>{bridge=null;throw error});return bridge}
 async function open(mode,email,password,name){
  email=email.trim().toLowerCase();name=name?.trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<8)throw Error('Enter a valid email and at least 8 characters.');
@@ -30,5 +30,5 @@ async function open(mode,email,password,name){
  localStorage.setItem(active,row.uid);return {uid:row.uid,name:row.name,email:row.email};
 }
 async function close(){if(hosted)return (await cloud()).close();localStorage.removeItem(active);}
-return {init,open,close,hosted,resolveTotp:async(...args)=>(await cloud()).resolveTotp(...args),beginTotp:async(...args)=>(await cloud()).beginTotp(...args),finishTotp:async(...args)=>(await cloud()).finishTotp(...args),cancelTotp:async()=>(await cloud()).cancelTotp(),checkVerification:async()=>(await cloud()).checkVerification(),resendVerification:async()=>(await cloud()).resendVerification(),reset:async email=>(await cloud()).reset(email),api:async(path,body)=>(await cloud()).api(path,body)};
+return {init,open,close,hosted,cancelReads:()=>bridge?.then(x=>x.cancelReads?.()),resolveTotp:async(...args)=>(await cloud()).resolveTotp(...args),beginTotp:async(...args)=>(await cloud()).beginTotp(...args),finishTotp:async(...args)=>(await cloud()).finishTotp(...args),cancelTotp:async()=>(await cloud()).cancelTotp(),checkVerification:async()=>(await cloud()).checkVerification(),resendVerification:async()=>(await cloud()).resendVerification(),reset:async email=>(await cloud()).reset(email),api:async(path,body)=>(await cloud()).api(path,body)};
 })();

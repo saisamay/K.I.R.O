@@ -36,7 +36,7 @@ async function fixture(page){
   const key=route.request().url().split('/').at(-1),body=JSON.parse(route.request().postData()||'{}');
   received.push({key,body});
   const result={
-   'onboarding-status':{complete:true,profile},
+   'session-bootstrap':{uid:'pilot',complete:true,profile,catalog:{games,nextCursor:null}},
    'home-data':{uid:'pilot',profile,saved:{items:[],nextCursor:null},published:[],creator:'not_applied'},
    'catalog-page':{games:body.ownerUid?[]:games,nextCursor:null},
    'catalog-detail':{game:games.find(x=>x.id===body.gameId)},

@@ -1,6 +1,10 @@
 'use strict';
 (() => {
-  function show() {
+  function show(event) {
+    if(event?.target?.tagName==='SCRIPT'&&!document.getElementById('startup')?.hidden){
+      const retry=document.getElementById('startup-retry');
+      if(retry){retry.hidden=false;retry.onclick=()=>location.reload()}
+    }
     const shell = document.querySelector('#shell');
     const screen = document.querySelector('#screen');
     const visible = shell && !shell.hidden;
