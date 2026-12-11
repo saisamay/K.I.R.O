@@ -138,6 +138,7 @@ return async(req,res)=>{
   const profile=await users.load(auth);mark('account');
   if(path==='session-bootstrap'){
    if(!profile?.onboardingComplete){timing();return res.json({complete:false})}
+   if(b.compact)return res.json({complete:true,uid,profile:workspace(profile,true),admin:auth.admin===true});
    const [catalog,application]=await Promise.all([b.includeCatalog?officialCatalog.page({limit:20}):undefined,d(root('creatorApplications',uid))]);
    mark('catalog');timing();
    return res.json({complete:true,uid,profile:workspace(profile,true),admin:auth.admin===true,creator:application?.status||'not_applied',catalog});
@@ -174,13 +175,14 @@ return async(req,res)=>{
   if(path==='mog-publications')return res.json(await mog.publications());
   if(path==='mog-publication-source')return res.json(await mog.publicationSource(b.id));
   if(path==='home-data'){
-   const [application,saved,published,avatar]=await Promise.all([
+   const [application,saved,published,avatar,catalog]=await Promise.all([
     d(root('creatorApplications',uid)),readPage(mine.collection('saved'),{section:'saved',limit:20},FieldPath.documentId()),
     db.collection('publishedGames').orderBy('published','desc').limit(30).get(),
-    profile.avatarUrl?profiles.avatarImage(uid).catch(()=>null):null
+    profile.avatarUrl?profiles.avatarImage(uid).catch(()=>null):null,
+    b.withCatalog?officialCatalog.page({limit:20}):undefined
    ]);
    mark('data');timing();
-   return res.json({uid,profile:workspace(profile,true),avatar,admin:auth.admin===true,creator:application?.status||'not_applied',
+   return res.json({uid,catalog,profile:workspace(profile,true),avatar,admin:auth.admin===true,creator:application?.status||'not_applied',
     saved:{items:saved.docs.map(x=>x.id),nextCursor:saved.nextCursor},
     published:published.docs.map(x=>({id:x.id,config:patchConfig(null,x.data().config),creatorName:x.data().creatorName}))});
   }

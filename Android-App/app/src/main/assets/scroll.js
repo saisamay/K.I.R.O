@@ -39,6 +39,7 @@ function measure(name,start){
  }catch{}
 }
 const cache=window.KiroContentCache;
+const deferStartupContent=true;
 let authState='initializing',sessionUid=null,interactiveFrom=0;
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
@@ -287,7 +288,7 @@ async function access(next){
   const cached=cache.get('catalog');
   const checkStarted=performance.now();
   let state;
-  try{state=await api('session-bootstrap',{includeCatalog:!cached})}
+  try{state=await api('session-bootstrap',deferStartupContent?{includeCatalog:false,compact:true}:{includeCatalog:!cached})}
   catch{if(epoch===accessEpoch)connectionGate(next);return}
   if(epoch!==accessEpoch)return;
   measure('accountCheckMs',checkStarted);
@@ -310,7 +311,7 @@ async function access(next){
  if(auth.hosted){
   const checkCatalog=cache.get('catalog');
   if(checkCatalog&&checkCatalog.age>60000)refreshCatalog(model,epoch);
-  const sync=!home||home.age>60000?loadHome():Promise.resolve();
+  const sync=!home||home.age>60000||!model.catalog?loadHome():Promise.resolve();
   sync.catch(()=>{}).finally(()=>{if(epoch===accessEpoch)dailyReward(model,epoch)});
   // Give content sync first use of the connection while bounding the delay for incoming calls.
   const beginPolling=()=>{if(epoch===accessEpoch)calls.startPolling(epoch)};
@@ -368,8 +369,15 @@ function loadHome(){
  const current=model,epoch=accessEpoch,started=performance.now();if(!current||!user)return Promise.resolve();
  current.loading.home=true;delete current.failed.home;
  const savedRevision=current.savedRevision||0,avatarRevision=current.avatarRevision||0;
- const task=api('home-data',{}).then(result=>{
+ const withCatalog=deferStartupContent&&!current.catalog;
+ const task=api('home-data',withCatalog?{withCatalog:true}:{}).then(result=>{
   if(model!==current||epoch!==accessEpoch||result.uid!==user?.uid)return;
+  if(withCatalog){
+   if(!Array.isArray(result.catalog?.games))throw Error('Catalogue unavailable.');
+   current.catalog=result.catalog;current.catalogCursor=result.catalog.nextCursor;
+   cache.put('catalog',result.catalog);
+  }
+  if(result.creator)current.creator=result.creator;
   const saved=(current.savedRevision||0)===savedRevision?result.saved:{items:current.saved,nextCursor:current.cursors.saved};
   const display={saved,published:result.published,avatar:(current.avatarRevision||0)===avatarRevision?result.avatar:profileState?.avatar};
   cache.put('home',display);applyHome(current,display);measure('homeSyncMs',started);
@@ -535,7 +543,10 @@ function showHome(){
  if(played.length)root.append(el('h2','Play again'),grid(played.slice(0,3)));
  const community=games.filter(game=>game.mogPublication).slice(0,3);
  if(community.length)root.append(el('h2','Community games'),grid(community));
- if(!featured)root.append(el('p','No published games are available yet.'),b('Retry',()=>loadHome()));
+ if(!featured){
+  if(auth.hosted&&!model.catalog&&!model.failed.home)root.append(el('p','Loading games…'));
+  else root.append(el('p',model?.failed.home?'Could not load games.':'No published games are available yet.'),b('Retry',()=>loadHome()));
+ }
 }
 function showFeed(){
  const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;screen.replaceChildren(root);
@@ -1140,7 +1151,19 @@ function showProfile(){
  }else if(profilePanel==='saved'){
   const saved=d.saved.map(lookup).filter(Boolean);if(auth.hosted)resolveSaved().catch(e=>message(e.message,true));section.append(saved.length?grid(saved):el('p',d.saved.length?'Loading or unavailable saved games.':'No games saved yet.'));if(auth.hosted&&d.saved.some(id=>model?.missingSaved?.has(id)))section.append(b('Manage unavailable saves',()=>go('saved')));const more=accountMore('saved','Load more saved games',showProfile);if(more)section.append(more);
  }else if(profilePanel==='activity'){
-  section.append(el('h2','Activity & progress'),el('p','Games played on this device: '+Object.keys(d.played).length),el('p','Creator status: '+(model?.creator||d.creator).replaceAll('_',' ')));
+  const creator=el('p');
+  section.append(el('h2','Activity & progress'),el('p','Games played on this device: '+Object.keys(d.played).length),creator);
+  const showStatus=value=>{creator.textContent='Creator status: '+value.replaceAll('_',' ')};
+  if(!auth.hosted||model.creator)showStatus(model?.creator||d.creator);
+  else{
+   creator.textContent='Checking creator status…';
+   const current=model;
+   Promise.resolve(homePromise).catch(()=>{}).then(async()=>{
+    if(!valid()||model!==current)return;
+    const status=current.creator||(await api('creator-status')).application?.status||'not_applied';
+    if(valid()&&model===current){current.creator=status;showStatus(status)}
+   }).catch(()=>{if(valid())creator.textContent='Creator status unavailable.'});
+  }
   for(const g of [...new Map([...games,...legacy].map(g=>[g.id,g])).values()].filter(g=>d.played[g.id]))section.append(el('p',g.title+' · local best '+(d.best[g.id]||0)));
   section.append(el('h2','Coin history'));const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
   if(!entries.length)section.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.','fine'));

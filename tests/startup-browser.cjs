@@ -40,14 +40,20 @@ async function run() {
     let complete;
     await page.route('**/fixture/*', async route => {
       const key = route.request().url().split('/').pop();
-      const {includeCatalog} = JSON.parse(route.request().postData() || '{}');
+      const {includeCatalog,compact,withCatalog} = JSON.parse(route.request().postData() || '{}');
       const result = {
         'session-bootstrap':complete ? {complete,uid:'fixture',profile:{name:'Test'},
-          catalog:includeCatalog ? {games:[],nextCursor:null} : undefined} : {complete},
-        'home-data':{uid:'fixture',saved:{items:[],nextCursor:null},published:[]},
+          catalog:includeCatalog && !compact ? {games:[],nextCursor:null} : undefined} : {complete},
+        'home-data':{uid:'fixture',catalog:withCatalog?{games:[],nextCursor:null}:undefined,saved:{items:[],nextCursor:null},published:[]},
         'wallet-summary':{coins:0,dayResetsAt:Date.now()+86400000},
         'call-current':{enabled:false}
       };
+      if(key==='session-bootstrap')assert.equal(await page.locator('#shell').isVisible(),false);
+      if(key==='home-data'){
+        assert.equal(await page.locator('#shell').isVisible(),true);
+        assert.equal(withCatalog,true);
+        assert.equal(await page.getByText('Loading games…').isVisible(),true);
+      }
       await route.fulfill({json:result[key] || {}});
     });
     const rows=[];

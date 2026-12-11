@@ -32,6 +32,13 @@ test('recognizes bounded bearer format without authenticating',()=>{
  assert.equal(readToken('Token abc.def.ghi'),undefined);
  assert.equal(readToken('Bearer '+ 'a'.repeat(8201)+'.def.ghi'),undefined);
 });
+test('startup hydration is opt-in and preserves legacy request shapes',()=>{
+ for(const body of [{includeCatalog:true},{includeCatalog:false,compact:true}])
+  assert.deepEqual(parseRequest(req(body),'session-bootstrap'),body);
+ assert.deepEqual(parseRequest(req({withCatalog:true}),'home-data'),{withCatalog:true});
+ reject(()=>parseRequest(req({withCatalog:'yes'}),'home-data'),400);
+ reject(()=>parseRequest(req({}),'session-bootstrap'),400);
+});
 test('distinguishes internal errors and cost buckets',()=>{
  const upstream=new Error('Private details from upstream');upstream.status=404;
  assert.deepEqual(errorResponse(upstream),{status:500,message:'Server error'});
