@@ -188,6 +188,7 @@ async function run(){
   const puzzle=page.locator('.kc-stage > :not(.kc-loading):not(.kc-intro)').first();
   await puzzle.waitFor();
   const puzzleNode=await puzzle.elementHandle();
+  await page.getByRole('dialog').getByText('Actions',{exact:true}).click();
   await button('Chat').click();
   await page.getByRole('region',{name:'Chat while playing'}).waitFor();
   await capture('game-chat');
