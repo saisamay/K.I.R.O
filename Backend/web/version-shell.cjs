@@ -22,3 +22,6 @@ for(const file of files){
 }
 const versioned=html.replace(/((?:src|href)=")([\w./-]+\.(?:js|css))"/g,(_,attr,file)=>attr+prefix+file+'"');
 fs.writeFileSync(htmlFile,versioned.replace('<head>','<head><meta name="kiro-static" content="'+prefix+'">'));
+
+const revision=process.env.VERCEL_GIT_COMMIT_SHA||'';
+fs.writeFileSync(path.join(root,'kiro-build.json'),JSON.stringify({commit:/^[a-f0-9]{40}$/.test(revision)?revision:null,shell:prefix})+'\n');

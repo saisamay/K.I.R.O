@@ -231,6 +231,9 @@ async function run() {
     await page.getByRole('heading', { name: 'Play something' }).waitFor();
     const prefix = await page.locator('meta[name="kiro-static"]').getAttribute('content');
     assert.match(prefix, /^shell\/[a-f0-9]{24}\/$/);
+    const build = await page.request.get(origin + '/kiro-build.json');
+    assert.equal(build.status(),200);
+    assert.deepEqual(await build.json(), {commit:process.env.VERCEL_GIT_COMMIT_SHA||null,shell:prefix});
     await page.route('**/console/console.js', route => route.abort(), { times: 1 });
     await page.getByRole('button', { name: /^Play / }).first().tap();
     const player = page.locator('#game-dialog');

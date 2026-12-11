@@ -16,6 +16,10 @@
   },
   "headers": [
     {
+      "source": "/kiro-build.json",
+      "headers": [{"key": "Cache-Control", "value": "no-store"}]
+    },
+    {
       "source": "/shell/:hash/:asset*",
       "headers": [
         {
