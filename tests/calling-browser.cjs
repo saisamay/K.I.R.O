@@ -97,7 +97,8 @@ const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const callPanel=page=>page.locator('.kiro-call');
 const phase=(page,name,timeout=16000)=>page.locator('.kiro-call[data-phase="'+name+'"]').waitFor({timeout});
 async function openChat(page,name){
- await page.locator('#tabs [data-route="inbox"]').click();
+ await page.locator('#tabs [data-route="home"]').click();
+ await page.locator('#inbox').click();
  if(!await button(page,'Back to chats').isVisible())await page.locator('.dm-rows .dm-row').filter({hasText:name}).click();
 }
 async function accept(page){await callPanel(page).getByRole('button',{name:'Accept',exact:true}).filter({visible:true}).click();}

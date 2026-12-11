@@ -1,4 +1,12 @@
 :root {
+  /* Samsung A34, Instagram 459, dark mode. See Documentation/ui-reconstruction. */
+  --chrome-header:#0c1014;
+  --chrome-bar:#191c1f;
+  --chrome-ink:#f5f5f5;
+  --chrome-text:#f8f9f9;
+  --chrome-header-height:56px;
+  --chrome-icon:24px;
+  --chrome-avatar:30px;
   --canvas:#14131b;
   --surface:#201e29;
   --raised:#2d2939;
@@ -21,20 +29,22 @@ button.brand-button { background:var(--blue); color:var(--accent-ink); }
 button.subtle, button.kiro-icon-button { background:transparent; }
 button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--touch); min-width:var(--touch); padding:0; border:0; border-radius:14px; }
 .kiro-icon { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; vertical-align:middle; }
-.top { height:60px; flex-basis:60px; padding-inline:var(--gutter); border-color:var(--line); }
+.top { background:var(--chrome-header); color:var(--chrome-text); height:var(--chrome-header-height); flex-basis:var(--chrome-header-height); padding-inline:var(--gutter); border-color:var(--line); }
 .top button { width:var(--touch); }
 .wordmark { font:850 30px/1 system-ui,sans-serif; letter-spacing:-.09em; }
 .wordmark span { color:var(--blue); }
 .wrap { padding:var(--gutter); }
 .wrap h1 { letter-spacing:-.045em; line-height:1.14; }
 .wrap h2 { letter-spacing:-.025em; }
-#tabs { flex:0 0 auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; width:calc(100% - 24px); max-width:510px; margin:8px auto max(10px,env(safe-area-inset-bottom)); padding:5px; border:1px solid var(--line); border-radius:26px; background:var(--surface); }
-#tabs button { display:grid; justify-items:center; align-content:center; gap:5px; min-height:52px; border-radius:20px; }
-/* Suppress WebView touch flash; keep keyboard focus-visible and the selected pill. */
-#tabs button { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
-#tabs span, #tabs [aria-current=page] span { font-size:clamp(9px,2.7vw,11px); line-height:1; margin:0; color:inherit; }
-#tabs [aria-current=page] { background:#392d53; color:#f0e5ff; }
-#tabs .avatar { width:23px; height:23px; border-width:1px; font-size:11px; }
+#tabs { flex:0 0 auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; padding:0 clamp(0px,5.8vw,24px) env(safe-area-inset-bottom); border:0; border-radius:0; background:var(--chrome-bar); }
+#tabs[hidden] { display:none; }
+#tabs button { display:grid; place-items:center; min-height:var(--touch); min-width:0; border:0; background:transparent; color:var(--chrome-ink); -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+#tabs .kiro-icon, .top .kiro-icon { width:var(--chrome-icon); height:var(--chrome-icon); }
+#tabs [aria-current=page] .kiro-icon { stroke-width:2.5; }
+#tabs [aria-current=page][data-route=home] .kiro-icon { fill:currentColor; }
+#tabs .avatar { display:grid; place-items:center; margin:0; width:var(--chrome-avatar); height:var(--chrome-avatar); font-size:12px; }
+#tabs [aria-current=page] .avatar { outline:2px solid var(--chrome-ink); outline-offset:1px; }
+.top #inbox { background:transparent; border:0; color:var(--chrome-text); }
 .kiro-page-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:54px; }
 .kiro-page-heading h1 { margin:0; flex:1; overflow-wrap:anywhere; }
 .kiro-heading-spacer { width:0; }
@@ -155,9 +165,9 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-sheet-fallback { z-index:160; background:#080710bb; }
 .kp-heading h1 { flex:1; text-align:center; }
 .kiro-field textarea { min-height:90px; resize:vertical; }
-.dm-unread, #tabs [data-unread]::after { width:8px; height:8px; border-radius:50%; background:#d9adff; }
-#tabs [data-unread] { position:relative; }
-#tabs [data-unread]::after { content:""; position:absolute; top:7px; right:12px; }
+.dm-unread, #inbox[data-unread]::after { width:8px; height:8px; border-radius:50%; background:#d9adff; }
+#inbox[data-unread] { position:relative; }
+#inbox[data-unread]::after { content:""; position:absolute; top:7px; right:12px; }
 .dm-rows [aria-pressed=true] { border-color:var(--blue); background:var(--raised); }
 .kiro-share-preview { display:flex; align-items:center; gap:10px; margin-block:0 10px; }
 .kiro-share-preview img { width:53px; height:63px; object-fit:cover; border-radius:8px; }

@@ -29,3 +29,11 @@ Private working library: `~/.local/share/kiro-reference/2026-12-12/{A,B}`. The A
 | Direct → Chats | Inbox header bounds recorded locally. No thread opened, no content saved, no messages, calls or reactions sent. |
 
 No authenticated screen is fully accepted. Sheets, account variations, edit flows, threads/calls with consenting fixtures, type calibration, gradients, gestures and timing still need evidence. Every signed-out auth state is unverified until B is ready. Keep that variant separate. Reuse the previous regression report for untouched code. Do not ship a candidate until matched-view comparisons, responsive and functional checks are complete.
+
+## Measured shell components
+
+The WebView chrome now uses measured color and size tokens in `kiro-ui.css`. Home, Discover, MOG, Game Scroll and Profile use five icon-only buttons with accessible names. The central Plus opens the existing Studio, the gamepad opens Game Scroll, and the Home header exposes the existing inbox with its real unread indicator. No native or account logic changed. The full-width bar and destination order are owner-directed adaptations.
+
+A Chromium content viewport of 411 × 844 CSS px at 2.625× models the reference area between y=75 and y=2291. It rounds to 1079 physical pixels across. This comparison excludes system bars and does not simulate Android text scaling. Reference and render both have a 56 dp header and 24 dp nav icon box. The Home icon center is within 1 dp horizontally and vertically. Solid header and bar colors match the sampled regions. Glyph drawing, text proportions, motion, remaining surfaces and physical acceptance are open. The scoped tokens are not a complete cross-platform design system.
+
+The previous and updated browser fixture captures are under `kiro-before` and `kiro-after` in the private library. The A34 geometry report and screenshot use the basename `home-a34-content`. Passed after changing navigation: the nine-width redesign browser regression, direct Plus entry and Back, all 15 deployed-shaped game input/lifecycle checks, Discover/Saved/shared entry, simulated Android navigation, and two real Chromium clients exchanging local LiveKit audio and video. Firebase, game code, isolated runtime and the accepted APK were untouched. No physical Kiro acceptance or new connected build.

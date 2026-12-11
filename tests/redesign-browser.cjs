@@ -41,6 +41,8 @@ async function fixture(page){
    'catalog-page':{games:body.ownerUid?[]:games,nextCursor:null},
    'catalog-detail':{game:games.find(x=>x.id===body.gameId)},
    'my-games':{games:[]},'wallet-summary':{coins:75},
+   'mog-recover':{operation:null},'mog-status':{providers:{},prices:{}},
+   'mog-list':{projects:[]},'mog-submissions':{submissions:[]},
    'profile-overview':{profile,avatar,followers:4,following:8},
    'profile-edit':{profile:{...profile,...body}},
    'search-username':{profile:friend},
@@ -96,10 +98,32 @@ async function run(){
   const switchTab=name=>page.locator('#tabs').getByRole('button',{name,exact:true}).click();
   await page.goto(origin);
   await page.getByRole('heading',{name:'Play something'}).waitFor();
-  assert.equal(await page.locator('#tabs button').count(),5);
+  assert.deepEqual(await page.locator('#tabs button').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))),['Home','Discover','Make your own game','Game Scroll','Profile']);
+  await switchTab('Make your own game');
+  await page.getByLabel('AI game prompt').waitFor();
+  await page.locator('#screen').getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('heading',{name:'Play something'}).waitFor();
   assert.equal(await page.locator('.reel').count(),0);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/engines/'))),false);
   await capture('home');
+  // Content viewport below Samsung's status inset and above its gesture strip.
+  const sample=await browser.newPage({viewport:{width:411,height:844},deviceScaleFactor:2.625,isMobile:true,hasTouch:true});
+  try {
+   await fixture(sample);await sample.goto(origin);
+   await sample.getByRole('heading',{name:'Play something'}).waitFor();
+   const metrics=await sample.evaluate(()=>{
+    const box=q=>{const e=document.querySelector(q),r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,bg:getComputedStyle(e).backgroundColor};};
+    return {header:box('.top'),bar:box('#tabs'),icon:box('#tabs .kiro-icon'),button:box('#tabs button')};
+   });
+   assert.equal(metrics.header.h,56);assert.equal(metrics.header.bg,'rgb(12, 16, 20)');
+   assert.equal(metrics.bar.bg,'rgb(25, 28, 31)');assert.equal(metrics.icon.h,24);assert.equal(metrics.icon.w,24);
+   assert.ok(metrics.button.h>=48);assert.ok(Math.abs(metrics.icon.x+12-60)<=2);
+   if(screenshotDir){
+    await sample.screenshot({path:path.join(screenshotDir,'home-a34-content.png')});
+    fs.writeFileSync(path.join(screenshotDir,'home-a34-content.json'),JSON.stringify(metrics,null,2));
+   }
+  } finally {await sample.close();}
+
   await switchTab('Game Scroll');
   await page.locator('.reel').first().waitFor();
   assert.equal(await page.locator('.reel').count(),15);
@@ -112,7 +136,7 @@ async function run(){
   assert.equal(await page.locator('.kiro-discover .tile').count(),15);
   assert.equal(await page.locator('.kc-discover-grid').evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length),3);
   await capture('discover');
-  for(const width of [320,360,390,412,480,768]){
+  for(const width of [320,360,375,390,412,430,480,600,768]){
    await page.setViewportSize({width,height:844});
    assert.ok(await page.locator('#screen').evaluate(screen=>screen.scrollWidth<=screen.clientWidth+1),width+'px Discover overflow');
    const tabs=await page.locator('#tabs').boundingBox();
@@ -172,7 +196,8 @@ async function run(){
   await page.getByText('Wallet and referrals',{exact:true}).waitFor();
   assert.equal(await page.getByText('Sign out',{exact:true}).count(),0);
   await button('Back').click();
-  await switchTab('Chats');
+  await switchTab('Home');
+  await page.locator('#inbox').click();
   await page.getByText('Try Sudoku!',{exact:true}).waitFor();
   await capture('chats');
   await page.getByRole('button',{name:/Try Sudoku/}).click();
@@ -222,7 +247,7 @@ async function run(){
   await button('Requests').click();
   await page.getByText('@echo',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS: 15 lazy engine launches, six widths, crop upload, profile/settings, call signaling UI, in-game chat, message retry, multi-friend sharing.');
+  console.log('PASS: 15 lazy engine launches, nine widths, crop upload, profile/settings, call signaling UI, in-game chat, message retry, multi-friend sharing.');
  }finally{await browser.close();server.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

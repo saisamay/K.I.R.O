@@ -453,7 +453,7 @@ function go(next){
  showPage(next,pagePositions.get(next)||0);
 }
 document.querySelectorAll('[data-route]').forEach(x=>{
- const label=x.textContent;x.replaceChildren(icon(x.dataset.icon),el('span',label));
+ x.setAttribute('aria-label',x.textContent);x.replaceChildren(icon(x.dataset.icon));
  x.onclick=()=>go(x.dataset.route);
 });
 $('#inbox').append(icon('chat'));
@@ -636,8 +636,8 @@ function relativeTime(ms){
  return mins<1?'Now':mins<60?mins+'m':mins<1440?Math.floor(mins/60)+'h':Math.floor(mins/1440)+'d';
 }
 function refreshUnread(){
- const tab=$('#tabs [data-route="inbox"]');tab.toggleAttribute('data-unread',dmUnread.size>0);
- tab.setAttribute('aria-label',dmUnread.size?'Chats, unread messages':'Chats');
+ const inbox=$('#inbox');inbox.toggleAttribute('data-unread',dmUnread.size>0);
+ inbox.setAttribute('aria-label',dmUnread.size?'Open inbox and friends, unread messages':'Open inbox and friends');
 }
 function closeSocialSheet(){
  if(!socialSheet)return;
