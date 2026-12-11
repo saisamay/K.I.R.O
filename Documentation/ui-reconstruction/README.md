@@ -7,3 +7,25 @@ The authorized checkout is `/home/samay/KIRO-Games`, branch `feat/connected-game
 The owner reports physical acceptance of all 15 games and authentication on the baseline. See [functional evidence](../HANDOVER.md) for test environments and limitations. [Earlier UI mappings](../UI_REFERENCE_MAPPING.md) identify fixture screens and existing feature owners. [Previous tokens](../DESIGN_SYSTEM.md) describe the outgoing violet presentation. Neither document establishes current Instagram measurements.
 
 Keep private reference files outside this checkout. Capture only approved Instagram UI, mask identifying content, and never retain passwords, codes, enrollment secrets or private message content. Use separate A and B inventories and never pool conflicting app variants.
+
+## Checkpoint 1, partial live inventory (12 December 2026)
+
+Private working library: `~/.local/share/kiro-reference/2026-12-12/{A,B}`. The A captures are same-size PNGs with identifying pixels excluded in memory. Gray masks are excluded from measurement. The JSON next to each PNG records the source rectangle, modal RGB and coverage. No raw account screenshots belong in Git.
+
+| Environment | Verified state |
+|---|---|
+| A, physical Samsung SM-A346E | ADB RZCW31FRB4W, Android 16, Instagram 459.0.0.1.68. Authenticated Home, dark mode, gesture mode 2, 1080 × 2340 px at 420 effective dpi, 411.43 × 891.43 dp, font scale 1.15. Top content begins at y=75 px. Bottom content varies by destination. |
+| B, Google Play Pixel_9a | ADB emulator-5560, Android 16, 1080 × 2424 px, 420 dpi, font scale 1.0, day mode, gesture mode 2. Store requires owner sign-in to install the official app. Instagram auth measurements pending. |
+
+| A path → Kiro surface | Observed evidence |
+|---|---|
+| Home → Home | Header y=75..222 (56 dp). Left create and right activity actions each about 48 dp wide. Story tray y=222..572. Creator row y=572..709. Header fill #0C1014. |
+| Home tabs → global navigation | Ordered Home, Reels, Direct, Search, avatar. Slot bounds x=63..253..444..635..826..1017 at y=2165..2291. Standard icon box 63 px (24 dp), avatar box 79 px (30.1 dp). Home glyph #F5F5F5, selected background #25292E and bar interior #191C1F. Kiro explicitly requests a full-width bar, different order and Home inbox. |
+| Search → Discover | Field x=32..954, y=88..203, fill #25292E. Three columns with regular 356 × 476 px tiles and 6 px gaps (2.29 dp). Dynamic artwork excluded. |
+| Search → focus field | Field x=147..1027, y=93..209. System reports IME shown. No recent searches or keyboard contents saved. |
+| Profile → Profile | Avatar widget x=60..281, y=256..499 (includes surrounding content). Metrics y=332..485. Action row y=873..964. Action fill #2B3036. Account content excluded. |
+| Profile → Options → Settings and activity | Title x=189..701, y=118..180 at the observed font scale, text #F8F9F9 on #0C1014. Saved, Your activity and Notifications rows 130 px (49.52 dp). Search label surround #2B3036. |
+| Reels → Game Scroll | Content y=75..2154. Right rail x=943..1080. Like, comment, share and save have 116 px square targets. Scrim container y=1697..2154. Source colors and opacity cannot be inferred from its bounds. |
+| Direct → Chats | Inbox header bounds recorded locally. No thread opened, no content saved, no messages, calls or reactions sent. |
+
+No authenticated screen is fully accepted. Sheets, account variations, edit flows, threads/calls with consenting fixtures, type calibration, gradients, gestures and timing still need evidence. Every signed-out auth state is unverified until B is ready. Keep that variant separate. Reuse the previous regression report for untouched code. Do not ship a candidate until matched-view comparisons, responsive and functional checks are complete.
