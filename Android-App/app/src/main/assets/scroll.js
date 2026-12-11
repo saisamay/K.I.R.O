@@ -1386,14 +1386,18 @@ function renderWallet(host,valid){
  const load=async()=>{
   const w=await api('wallet-summary',{});if(!valid())return;
   model.profile.coins=w.coins;
-  const balance=el('div','','ke-balance');balance.append(el('small','AVAILABLE BALANCE'),el('h1',String(w.coins)+' coins'),el('p','Earn by playing and referring friends. Use coins in AI Studio.','fine'));
+  const balance=el('div','','ke-balance'),amount=el('h1',String(w.coins)+' coins');
+  amount.id='wallet-available-coins';
+  balance.append(el('small','AVAILABLE BALANCE'),amount,el('p','Earn by playing and referring friends. Use coins in AI Studio.','fine'));
   const code=control('input','Your referral code');code.readOnly=true;code.value=w.referralCode;
   const friend=control('input','Friend referral code');friend.maxLength=128;friend.placeholder='Enter a friend’s code';
-  const actions=el('div','','row');actions.append(b('Copy my code',async()=>{try{await navigator.clipboard.writeText(code.value);message('Referral code copied.')}catch{code.focus();code.select();message('Select and copy your code.')}}),b('Play & earn',()=>{const g=lookup('multiplication-master');if(g)launch(g);else throw Error('Reward game unavailable.')}),b('Create with AI',()=>go('mog')));
+  const actions=el('div','','row');actions.append(b('Copy my code',async()=>{try{await navigator.clipboard.writeText(code.value);message('Referral code copied.')}catch{code.focus();code.select();message('Select and copy your code.')}}),b('Play & earn',()=>{const g=lookup('multiplication-master');if(g)launch(g,'verified');else throw Error('Reward game unavailable.')}),b('Create with AI',()=>go('mog')));
   host.replaceChildren(balance,actions,el('h3','Refer & earn'),el('p','Earn 50 coins when a new verified friend completes a qualifying challenge and has had their account for at least 24 hours. Your friend gets 20.'),code,el('p','Referral status: '+(w.referralStatus||'Not registered'),'fine'));
   if(!w.referralStatus)host.append(friend,b('Register referral',async()=>{await api('referral-register',{code:friend.value.trim()});await load()}));
   if(w.referralStatus==='pending')host.append(b('Check referral qualification',async()=>{const r=await api('referral-qualify',{});if(valid()){await load();message(r.status==='credited'?'Referral reward credited.':'Referral still pending.')}}));
-  host.append(el('h3','Earn coins'),el('p','Daily login: +2 · Verified challenge: +1 / +3 / +5'),el('p','Today’s verified game rewards: '+w.gameEarned+' / '+w.policy.gameDaily),el('p','Daily rewards reset at '+new Date(w.dayResetsAt).toLocaleString()),el('p','Qualified referrals: '+(w.referralsTotal??0)+' / '+w.policy.referralsLifetime+' lifetime · '+(w.referralsToday??0)+' / '+w.policy.referralsDaily+' today'),...(w.pendingMog?[el('p','An AI generation reservation is pending. Check AI Studio for its status.','fine')]:[]),el('h3','Buy coins'),el('p','Purchases are not enabled in this test build. No real payments are collected.','fine'),b('Coin history',()=>profileTab('activity')));
+  const earned=el('span',String(w.gameEarned));earned.id='wallet-game-earned';
+  const today=el('p','Today’s verified game rewards: ');today.append(earned,' / '+w.policy.gameDaily);
+  host.append(el('h3','Earn coins'),el('p','Daily login: +2 · Verified challenge: +1 / +3 / +5'),today,el('p','Daily rewards reset at '+new Date(w.dayResetsAt).toLocaleString()),el('p','Qualified referrals: '+(w.referralsTotal??0)+' / '+w.policy.referralsLifetime+' lifetime · '+(w.referralsToday??0)+' / '+w.policy.referralsDaily+' today'),...(w.pendingMog?[el('p','An AI generation reservation is pending. Check AI Studio for its status.','fine')]:[]),el('h3','Buy coins'),el('p','Purchases are not enabled in this test build. No real payments are collected.','fine'),b('Coin history',()=>profileTab('activity')));
  };
  load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
 }
@@ -1575,6 +1579,9 @@ function verifiedMath(stage,launchSeq){
      attempt.result=await attempt.pending;
      if(!current(attempt))return;
      model.profile.coins=attempt.result.coins;
+     const balance=$('#wallet-available-coins'),earned=$('#wallet-game-earned');
+     if(balance)balance.textContent=attempt.result.coins+' coins';
+     if(earned&&Number.isSafeInteger(attempt.result.gameEarned))earned.textContent=String(attempt.result.gameEarned);
      if(valid())show(attempt);
     }catch(error){
      if(!valid()||!current(attempt))return;

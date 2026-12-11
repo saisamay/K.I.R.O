@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
 async function verifyFromTestInbox(email){
  const emulator='http://127.0.0.1:9099';
  for(let attempt=0;attempt<25;attempt++){
@@ -17,4 +18,28 @@ async function verifyFromTestInbox(email){
  }
  throw Error('Verification code did not reach emulator mailbox');
 }
-module.exports={verifyFromTestInbox};
+async function signUpThroughScroll(page,label){
+ const id=randomUUID().replace(/-/g,'').slice(0,16), email=label+'-'+id+'@example.test';
+ const password='TestOnly-'+randomUUID();
+ const button=name=>page.getByRole('button',{name,exact:true});
+ await page.goto('http://127.0.0.1:5000/scroll.html');
+ await button('Create account').click();
+ await page.getByLabel('Email',{exact:true}).fill(email);
+ await page.getByLabel('Password',{exact:true}).fill(password);
+ await button('Sign up').click();
+ await page.getByRole('heading',{name:'Verify your email'}).waitFor();
+ assert.equal(await button('Profile').isVisible(),false);
+ await button('I verified my email').click();
+ await page.getByText(/not verified yet/i).waitFor();
+ await verifyFromTestInbox(email);
+ await button('I verified my email').click();
+ await button('Skip for now').click();
+ const username=label+'_'+id;
+ await page.getByLabel('Username',{exact:true}).fill(username);
+ await page.getByLabel('First name',{exact:true}).fill('Kiro');
+ await page.getByLabel('Last name',{exact:true}).fill('Tester');
+ await button('Create profile').click();
+ await page.getByRole('heading',{name:'Play something'}).waitFor();
+ return {email,password,username};
+}
+module.exports={verifyFromTestInbox,signUpThroughScroll};

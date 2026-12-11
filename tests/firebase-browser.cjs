@@ -1,47 +1,65 @@
 'use strict';
-const assert=require('node:assert/strict');
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const {randomUUID}=require('node:crypto');
-const {verifyFromTestInbox}=require('./firebase-email-browser-helper.cjs');
-(async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
- try{
-  const p=await browser.newPage({viewport:{width:400,height:850}});
-  const err=[];p.on('pageerror',e=>err.push(e.message));
-  await p.goto('http://127.0.0.1:5000/scroll.html');
-  await p.getByRole('button',{name:'Create account',exact:true}).click();
-  await p.getByLabel('Display name',{exact:true}).fill('Firebase Pilot');
-  const email='browser-'+randomUUID()+'@example.test';
-  await p.getByLabel('Email',{exact:true}).fill(email);
-  await p.getByLabel('Password',{exact:true}).fill('TestingOnly123!');
-  await p.getByRole('button',{name:'Sign up',exact:true}).click();
-  await p.getByRole('heading',{name:'Verify your email'}).waitFor();
-  assert.equal(await p.getByRole('button',{name:'Profile',exact:true}).isVisible(),false);
-  await p.getByRole('button',{name:'I verified my email',exact:true}).click();
-  await p.getByText(/not verified yet/i).waitFor();
-  await verifyFromTestInbox(email);
-  await p.getByRole('button',{name:'I verified my email',exact:true}).click();
-  await p.getByRole('button',{name:'Profile',exact:true}).click();
-  await p.getByRole('heading',{name:'Create your first game'}).waitFor();
-  await p.getByRole('button',{name:'Log out',exact:true}).click();
-  await p.getByRole('button',{name:'Log in',exact:true}).waitFor();
-  await p.goto('http://127.0.0.1:5000/club.html');
-  const clubEmail='club-'+randomUUID()+'@example.test';
-  await p.getByLabel('Email',{exact:true}).fill(clubEmail);
-  await p.getByLabel('Password',{exact:true}).fill('TestingOnly123!');
-  await p.getByRole('button',{name:'Register',exact:true}).click();
-  await p.getByRole('heading',{name:'Verify your email'}).waitFor();
-  await verifyFromTestInbox(clubEmail);
-  await p.getByRole('button',{name:'I verified my email',exact:true}).click();
-  await p.getByLabel('Display name',{exact:true}).fill('Browser Tester');
-  await p.getByRole('button',{name:'Save name',exact:true}).click();
-  await p.waitForFunction(()=>document.querySelector('#feedback').textContent.includes('Connected to Firebase emulators'));
-  assert.equal(await p.getByLabel('Display name',{exact:true}).inputValue(),'Browser Tester');
-  await p.getByRole('button',{name:'Play verified Prism challenge',exact:true}).click();
-  await p.locator(".cells button").first().waitFor();
-  assert.equal(await p.locator('.cells button').count(),9);
-  await p.getByRole('button',{name:'Sign out',exact:true}).click();
-  await p.getByRole('button',{name:'Register',exact:true}).waitFor();assert.deepEqual(err,[]);
-  console.log('PASS: Hosted Club browser registration, profile save, verified puzzle launch and sign-out.');
- }finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1});
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { signUpThroughScroll } = require('./firebase-email-browser-helper.cjs');
+
+async function run() {
+  const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH, args:['--no-sandbox','--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport:{width:400,height:850}, hasTouch:true });
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const button = name => page.getByRole('button', {name,exact:true});
+    const click = name => button(name).click();
+    const {email,password,username} = await signUpThroughScroll(page,'webqa');
+    await page.reload();
+    await page.getByRole('heading',{name:'Play something'}).waitFor();
+    const wallet = async () => {
+      await click('Profile');
+      await click('Settings');
+      await page.getByRole('button',{name:/^Wallet and referrals/}).click();
+      const balance = page.locator('.ke-balance h1');
+      await balance.waitFor();
+      return Number.parseInt(await balance.textContent(),10);
+    };
+    const before = await wallet();
+    await click('Play & earn');
+    await click('Easy · 1 coins');
+    for (let index=0; index<10; index++) {
+      await page.getByText('Question '+(index+1)+' of 10',{exact:true}).waitFor();
+      const heading = await page.locator('.ke-math h2').textContent();
+      const operands = heading.match(/[0-9]+/g).map(Number);
+      await page.getByLabel('Answer').fill(String(operands[0]*operands[1]));
+      await click('Next');
+    }
+    await page.getByText('Verified · 10/10 correct · +1 coins',{exact:true}).waitFor({timeout:20000});
+    await click('Close game');
+    assert.equal(Number.parseInt(await page.locator('.ke-balance h1').textContent(),10),before+1);
+    await click('Coin history');
+    await page.getByText('Multiplication Master · easy',{exact:false}).waitFor();
+
+    await page.goto('http://127.0.0.1:5000/club.html');
+    await page.getByText('Your username: @'+username,{exact:true}).waitFor();
+    await page.getByLabel('First name',{exact:true}).fill('Updated');
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/online/profile-edit') && response.ok());
+    await click('Save profile');
+    await saved;
+    await page.reload();
+    await page.getByText('Your username: @'+username,{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('First name',{exact:true}).inputValue(),'Updated');
+
+    await click('Sign out');
+    await button('Log in').waitFor();
+    await page.getByLabel('Email',{exact:true}).fill(email);
+    await page.getByLabel('Password',{exact:true}).fill(password);
+    await click('Log in');
+    await page.getByRole('heading',{name:'Play something'}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('BROWSER (not WebView), Firebase demo-kiro: signup, email verification, profile, restore, verified math claim, wallet, ledger, sign-out and login.');
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch(error => {console.error(error);process.exitCode=1});

@@ -81,15 +81,16 @@ function createEconomy(db,clock=Date.now){
   return db.runTransaction(async t=>{
    const [p,u,s,g]=await Promise.all([row(t,reward(uid)),row(t,user(uid)),row(t,state(uid)),row(t,db.collection('games').doc('multiplication-master'))]);
    if(!p||p.sessionId!==sessionId||!active(u))deny('Invalid challenge',409);
-   if(p.used)return {reward:p.awarded||0,correct:p.correct??0,alreadyClaimed:true,coins:balance(u)};
+   const earned=s?.rewardDay===today?s.rewardToday||0:0;
+   if(p.used)return {reward:p.awarded||0,correct:p.correct??0,alreadyClaimed:true,coins:balance(u),gameEarned:earned};
    if(p.expiresAt<=time||time-p.startedAt<8000||!mathGame(g)||g.activeVersionId!==p.versionId)deny('Invalid or expired challenge',409);
    const rule=difficulty[p.mode];if(!rule||!Array.isArray(answers)||answers.length!==10||!answers.every(Number.isSafeInteger))deny('Invalid answers');
-   const correct=(Array.isArray(p.questions[0])?p.questions:pairs(p.questions)).reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0),earned=s?.rewardDay===today?s.rewardToday||0:0;
+   const correct=(Array.isArray(p.questions[0])?p.questions:pairs(p.questions)).reduce((n,q,i)=>n+Number(q[0]*q[1]===answers[i]),0);
    const amount=correct===10?Math.min(rule.coins,Math.max(0,POLICY.gameDaily-earned)):0;
    let coins=balance(u);if(amount)coins=credit(t,uid,u,'math-'+hash(sessionId),amount,'Multiplication Master · '+p.mode,'game_reward',sessionId,time);
    t.set(reward(uid),{used:true,awarded:amount,correct},{merge:true});
    if(correct===10)t.set(state(uid),{rewardDay:today,rewardToday:earned+amount,firstVerifiedAt:s?.firstVerifiedAt||time},{merge:true});
-   return {reward:amount,correct,coins};
+   return {reward:amount,correct,coins,gameEarned:earned+amount};
   });
  }
  return {summary,refer,qualify,startMath,claimMath,user,state,ledger,row,credit};

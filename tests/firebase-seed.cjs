@@ -22,5 +22,12 @@ async function ensure(path,row){
  const published=Date.now();
  for(const [index,game] of seed.games.entries())await ensure('publishedGames/'+game.id,{owner:'local-test',creatorName:'Local fixture',published:published-index,config:game.config});
  for(const [id,meta] of Object.entries(rewardGames))await ensure('games/'+id,{ownerUid:'local-test-owner',...meta,description:'Local fixture',thumbnailUrl:null,isMultiplayer:false,maxPlayers:1,allowRemix:true,status:'approved',playCount:0,activeVersionId:'1',createdAt:published,publishedAt:published,source:'builtin'});
+ await ensure('users/local-test-owner',{
+  uid:'local-test-owner',username:'kiro_fixture',name:'Kiro Fixture',onboardingComplete:true,accountStatus:'active'
+ });
+ await ensure('games/multiplication-master/versions/1',{
+  gameId:'multiplication-master',versionNumber:1,authorUid:'local-test-owner',
+  runtimeEntry:'bundled-v2:multiplication-master',config:{engine:'v2',gameId:'multiplication-master'}
+ });
  console.log('Seeded local Firebase emulator fixtures');
 })().catch(error=>{console.error(error);process.exitCode=1});

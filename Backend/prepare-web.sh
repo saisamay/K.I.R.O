@@ -16,7 +16,7 @@ printf "%s\n" "window.KiroHosted = true;" > public/backend-mode.js
 cp ../AI-Game-Builder/assets/config.js functions/config.cjs
 sed "s|./assets/config.js|./config.cjs|" ../AI-Game-Builder/studio.cjs > functions/studio.cjs
 if [[ "${KIRO_EMULATOR:-0}" = 1 ]]; then
-  sed -i 's@https://www.googleapis.com;@https://www.googleapis.com http://127.0.0.1:9099;@' public/scroll.html
+  sed -i 's@https://www.googleapis.com;@https://www.googleapis.com http://127.0.0.1:9099;@' public/scroll.html public/club.html
   printf '%s\n' 'export const clientConfig={apiKey:"demo-key",projectId:"demo-kiro",authDomain:"demo-kiro.firebaseapp.com",appId:"1:000000000000:web:000000000000"};export const emulator=true;' > web/web-config.js
 else
   node web/public-config.cjs

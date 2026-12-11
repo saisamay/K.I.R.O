@@ -120,7 +120,7 @@ async function render(previous){
   social.append(heading,rows,load);
  }
  const ledger=panel('Verified rewards');ledger.append(elem('p',(me.profile?.coins||0)+' server-verified coins. Offline demo coins are separate.'));
- ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play verified Prism challenge',()=>playPuzzle(ledger)));
+ ledger.append(...me.ledger.map(e=>elem('p','+'+e.coins+' · '+e.reason)),button('Play archived Prism challenge',()=>playPuzzle(ledger)));
  more('ledger','Load more rewards',ledger);
  const connections=panel('Friends & group chat'), code=field('Username or friend code','text',128), groupName=field('New group name');
  const target=elem('div');
@@ -204,7 +204,7 @@ async function playPuzzle(parent){
    const valid=Math.abs((i%3)-(blank%3))+Math.abs(Math.floor(i/3)-Math.floor(blank/3))===1;
    if(!valid)return;
    [tiles[i],tiles[blank]]=[tiles[blank],tiles[i]];blank=i;moves.push(i);draw();
-   if(tiles.every((t,x)=>t===(x+1)%9)){const r=await api('puzzle-claim',{session:p.session,moves});await render();display(r.reward?'Verified! You earned 5 coins.':'Already rewarded for this milestone.')}
+   if(tiles.every((t,x)=>t===(x+1)%9)){const r=await api('puzzle-claim',{session:p.session,moves});await render();display(r.retired?'Puzzle solved. Legacy Prism rewards are closed; no coins were awarded.':r.reward?'Verified! You earned 5 coins.':'Already rewarded for this milestone.')}
   });if(!n)b.disabled=true;return b;
  }))};draw();
 }
