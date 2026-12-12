@@ -9,9 +9,13 @@ const {createColorFlowRewardVerifier}=require('./verified-color-flow.cjs');
 const {createConnectFourSessionVerifier}=require('./verified-connect-four-session.cjs');
 const {createTicTacToeVerifier}=require('./verified-tic-tac-toe.cjs');
 const {createMultiplicationVerifier}=require('./verified-multiplication.cjs');
+const {createBlockPuzzleRewardVerifier}=require('./verified-block-puzzle.cjs');
+const {createTowerStackVerifier}=require('./verified-tower-stack.cjs');
 const {createWordConnectVerifier}=require('./verified-word-connect.cjs');
 
 const manifest=Object.freeze({
+ 'block-puzzle':{file:'rules.js',verifierId:'block-puzzle-v1',sourceHash:'25b4b26ca88101b66aed389ac5b35a6722d7072b78850edffc5ca4d804ace13c'},
+ 'tower-stack':{file:'engine.js',verifierId:'tower-stack-v1',sourceHash:'554538841054d20342c82b57912ec9a5ea0e097edede8a0dcd9fda862b0c7ede'},
  'multiplication-master':{file:'rules.js',verifierId:'multiplication-master-v1',sourceHash:'801d03514489b82a7b20fe7147e67963281d1a9789cf9466580e2214c48accc1'},
  'tic-tac-toe':{file:'rules.js',verifierId:'tic-tac-toe-v1',sourceHash:'e7fc1616db20441ff2be7c06cdc21d38256bede8c46692e86e223d293dd00a5f'},
  'connect-four':{file:'rules.js',verifierId:'connect-four-seeded-v1',sourceHash:'ec0aa751885bd465fb282e1163a42aa82b8c8be8e9a2879c007f3fbead2d31fa'},
@@ -37,9 +41,10 @@ function createVerifiedBuiltins(db,{clock=Date.now,root=resolve(__dirname,'../..
    adapter={issue:uid=>impl.issue(uid),verify:(uid,s,actions)=>impl.verify(uid,s,{columns:actions})};
   }else{
    const make={'color-flow':createColorFlowRewardVerifier,'match-three':createMatchThreeRewardVerifier,
-    'word-connect':createWordConnectVerifier,'tic-tac-toe':createTicTacToeVerifier,'multiplication-master':createMultiplicationVerifier}[id];
+    'word-connect':createWordConnectVerifier,'tic-tac-toe':createTicTacToeVerifier,'multiplication-master':createMultiplicationVerifier,'block-puzzle':createBlockPuzzleRewardVerifier,'tower-stack':createTowerStackVerifier}[id];
    adapter=make(db,require(file),{clock});
   }
+  if(id==='tower-stack'){const issue=adapter.issue;adapter={...adapter,issue:async uid=>({level:1,...await issue(uid)})};}
   entries[id]={adapter,sourceHash:m.sourceHash,verifierId:m.verifierId};
  }
  return entries;
