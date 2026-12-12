@@ -304,11 +304,6 @@ async function run() {
         assert.ok(frame.horizontalOverflow<=2, 'game overflows sideways: '+JSON.stringify(frame));
         assert.ok(frame.stageHeight>=100 && frame.controlsBottom<=frame.viewport[1]+2, 'game controls clipped: '+JSON.stringify(frame));
         assert.ok(frame.minControlHeight>=44, 'game controls below touch target: '+JSON.stringify(frame));
-        if(process.env.KIRO_COVER_CAPTURE_DIR){
-          const folder=path.resolve(process.env.KIRO_COVER_CAPTURE_DIR);
-          fs.mkdirSync(folder,{recursive:true});
-          await board.screenshot({path:path.join(folder,id+'.png'),animations:'disabled'});
-        }
         progress.launches = 'PASS';
         await tap(player, 'Resume');
         await row.setup?.(board);
@@ -318,6 +313,11 @@ async function run() {
         const after = await state(page);
         assert.ok(row.expect(after, before, details), 'unexpected state after input');
         progress.state = 'PASS';
+        if(process.env.KIRO_COVER_CAPTURE_DIR){
+          const folder=path.resolve(process.env.KIRO_COVER_CAPTURE_DIR);
+          fs.mkdirSync(folder,{recursive:true});
+          await board.screenshot({path:path.join(folder,id+'.png'),animations:'disabled'});
+        }
         if (id === 'water-sort') {
           // Persist an in-progress level, fully reload the WebView's page,
           // and continue it. Reopening without pressing Continue is not proof.
