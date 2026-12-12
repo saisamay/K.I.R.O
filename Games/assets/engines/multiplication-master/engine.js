@@ -190,6 +190,7 @@
             options.forEach((value) => {
               const btn = K.button(String(value), 'mm-opt');
               btn.dataset.value = String(value);
+              btn.setAttribute('aria-label', 'Answer ' + value);
               btn.addEventListener('click', () => answer(value, btn));
               optionsEl.append(btn);
             });

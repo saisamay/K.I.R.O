@@ -307,4 +307,20 @@ function finishSuite() {
   }, 120);
 }
 
+function testRestoredMathAnswerNames() {
+  const root = new Node('div');
+  const values = [10, 12, 14, 16];
+  const engine = sandbox.KiroEngines.get('multiplication-master').create({
+    root, difficulty: 'practice',
+    saved: { current: { text: '3 × 4', answer: 12 }, options: values },
+    setScore() {}, setLevel() {}, setTimer() {}, setStatus() {}
+  });
+  try {
+    engine.start();
+    assert.deepEqual(root.querySelectorAll('.mm-opt').map(node => node.getAttribute('aria-label')),
+      values.map(value => 'Answer ' + value), 'restored answer labels must match new games');
+  } finally { engine.destroy(); }
+}
+
+testRestoredMathAnswerNames();
 nextGame(0);
