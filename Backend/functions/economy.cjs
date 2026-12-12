@@ -27,7 +27,7 @@ function createEconomy(db,clock=Date.now){
    let coins=balance(u);const patch={};if(!s?.welcomeClaimed){coins=credit(t,uid,{coins},'economy-welcome-v1',POLICY.welcome,'Welcome bonus','signup_bonus','welcome',time);patch.welcomeClaimed=true}
    if(s?.dailyDay!==today){coins=credit(t,uid,{coins},'economy-daily-'+today,POLICY.daily,'Daily login bonus','daily_bonus',String(today),time);patch.dailyDay=today}
    if(Object.keys(patch).length)t.set(state(uid),patch,{merge:true});
-   return {coins,policy:POLICY,referralCode:uid,referralStatus:r?.status||null,gameEarned:s?.rewardDay===today?s.rewardToday||0:0,referralsToday:s?.referralDay===today?s.referralToday||0:0,referralsTotal:s?.referralTotal||0,pendingMog:s?.pendingMog||null,dayResetsAt:(today+1)*86400000,purchasesEnabled:false};
+   return {coins,policy:POLICY,referralCode:uid,referralStatus:r?.status||null,gameEarned:s?.rewardDay===today?s.rewardToday||0:0,verifiedPointsPending:readBank(s).pending,referralsToday:s?.referralDay===today?s.referralToday||0:0,referralsTotal:s?.referralTotal||0,pendingMog:s?.pendingMog||null,dayResetsAt:(today+1)*86400000,purchasesEnabled:false};
   });
  }
  async function refer(uid,code){

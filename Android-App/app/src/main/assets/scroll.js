@@ -1920,7 +1920,10 @@ function renderWallet(host,valid){
   if(w.referralStatus==='pending')host.append(b('Check referral qualification',async()=>{const r=await api('referral-qualify',{});if(valid()){await load();message(r.status==='credited'?'Referral reward credited.':'Referral still pending.')}}));
   const earned=el('span',String(w.gameEarned));earned.id='wallet-game-earned';
   const today=el('p','Today’s verified game rewards: ');today.append(earned,' / '+w.policy.gameDaily);
-  host.append(el('h3','Earn coins'),el('p','Daily login: +2 · Verified challenge: +1 / +3 / +5'),today,el('p','Daily rewards reset at '+new Date(w.dayResetsAt).toLocaleString()),el('p','Qualified referrals: '+(w.referralsTotal??0)+' / '+w.policy.referralsLifetime+' lifetime · '+(w.referralsToday??0)+' / '+w.policy.referralsDaily+' today'),...(w.pendingMog?[el('p','An AI generation reservation is pending. Check AI Studio for its status.','fine')]:[]),el('h3','Buy coins'),el('p','Purchases are not enabled in this test build. No real payments are collected.','fine'),b('Coin history',()=>profileTab('activity')));
+  const carry=Number.isSafeInteger(w.verifiedPointsPending)&&w.verifiedPointsPending>=0?
+   el('p',w.verifiedPointsPending+' verified points carried toward your next coin.','fine'):null;
+  if(carry)carry.id='wallet-verified-carry';
+  host.append(el('h3','Earn coins'),el('p','Daily login: +2 coins. Verified rounds use 500 points per coin; unused points carry over.'),...(carry?[carry]:[]),today,el('p','Daily rewards reset at '+new Date(w.dayResetsAt).toLocaleString()),el('p','Qualified referrals: '+(w.referralsTotal??0)+' / '+w.policy.referralsLifetime+' lifetime · '+(w.referralsToday??0)+' / '+w.policy.referralsDaily+' today'),...(w.pendingMog?[el('p','An AI generation reservation is pending. Check AI Studio for its status.','fine')]:[]),el('h3','Buy coins'),el('p','Purchases are not enabled in this test build. No real payments are collected.','fine'),b('Game activity',()=>profileTab('activity')));
  };
  load().catch(e=>{if(valid())host.replaceChildren(el('p',e.message,'error'),b('Retry wallet',()=>renderWallet(host,valid)))});
 }
