@@ -256,7 +256,7 @@ async function run() {
     await page.locator('#tabs').getByRole('button', { name: 'Game Scroll' }).tap();
 
     assert.deepEqual(Object.keys(scenarios).sort(), games.map(game => game.id).sort());
-    const failure = [];
+    const failure = [], preReloadLines = [];
     for (const {id} of games) {
       if (process.env.KIRO_GAME && id !== process.env.KIRO_GAME) continue;
       const row = scenarios[id];
@@ -284,6 +284,26 @@ async function run() {
         const after = await state(page);
         assert.ok(row.expect(after, before, details), 'unexpected state after input');
         progress.state = 'PASS';
+        if (id === 'water-sort') {
+          // Persist an in-progress level, fully reload the WebView's page,
+          // and continue it. Reopening without pressing Continue is not proof.
+          await page.evaluate(() => window.KiroBack());
+          await player.waitFor({ state: 'hidden' });
+          preReloadLines.push(...await page.evaluate(() => window.diagnosticPackets));
+          await page.reload();
+          await page.waitForFunction(() => document.querySelector('#shell')?.hidden === false);
+          await tap(page.locator('#tabs'), 'Game Scroll');
+          await trigger.scrollIntoViewIfNeeded();
+          await trigger.tap();
+          await tap(player.locator('.kc-controls'), 'Continue');
+          await pause.waitFor();
+          await pause.tap();
+          const resumed = await state(page);
+          assert.equal(resumed.level, after.level, 'wrong saved level');
+          assert.equal(resumed.moves, after.moves, 'lost saved move count');
+          assert.deepEqual(resumed.tubes, after.tubes, 'lost saved board');
+          console.log('BROWSER Water Sort level, move and board survive a page reload');
+        }
         await tap(player, 'Resume');
         if (row.finish) {
           await row.finish(board);
@@ -308,7 +328,7 @@ async function run() {
       }
       console.log('BROWSER (not WebView) ' + id + ' ' + JSON.stringify(progress));
     }
-    const lines = await page.evaluate(() => window.diagnosticPackets);
+    const lines = [...preReloadLines, ...await page.evaluate(() => window.diagnosticPackets)];
     if (!process.env.KIRO_GAME) {
       await tap(page.locator('#tabs'), 'Home');
       await tap(page.locator('#screen'), 'Saved games');
