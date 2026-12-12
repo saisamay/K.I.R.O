@@ -45,3 +45,20 @@ test('pending friends cannot read call history',async()=>{
  await assert.rejects(fixture.calls.history('alice','bob'),{status:403});
  assert.equal(fixture.queryCount(),0);
 });
+
+test('terminal slot fast path reads once, preserves authorized status response and falls back for old or mismatched slots',async()=>{
+ const key=pairKey('alice','bob'),slot='users/alice/callState/current',call='conversations/'+key+'/calls/call';
+ const s={id:'call',initiatedByUid:'bob',recipientUid:'alice',initiatorName:'Bob',recipientName:'Alice',
+  type:'audio',status:'ended',expiresAt:120,createdAt:100,endedAt:119,endReason:'end',rtcRoomId:'private'};
+ const data=new Map([[slot,{id:'call',peerUid:'bob',status:'ended'}],[call,s]]);let reads=0;
+ const db={collection(prefix){return {doc(id){
+  const path=prefix+'/'+id;
+  return {collection:name=>db.collection(path+'/'+name),get:async()=>{reads++;return {data:()=>data.get(path)};}};
+ }};}};
+ const calls=createCalls(db,{clock:()=>121,env:{}});
+ const old=await calls.current('alice');assert.equal(reads,2);
+ reads=0;data.set(slot,{...data.get(slot),terminal:{...old.terminal,rtcRoomId:'private',debug:'do not expose'}});
+ const current=await calls.current('alice');assert.equal(reads,1);assert.deepEqual(current,old);
+ reads=0;data.set(slot,{...data.get(slot),terminal:{...old.terminal,peerUid:'other'}});
+ assert.deepEqual(await calls.current('alice'),old);assert.equal(reads,2);
+});

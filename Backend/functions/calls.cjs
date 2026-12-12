@@ -21,6 +21,17 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
  const row=async(t,r)=>(await t.get(r)).data(),get=async r=>(await r.get()).data();
  const relationship=(u,v,e,a,b)=>active(u,a)&&active(v,b)&&e?.status==='accepted'&&Array.isArray(e.members)&&e.members.length===2&&e.members.includes(a)&&e.members.includes(b);
  const expose=(s,uid)=>({id:s.id,peerUid:s.initiatedByUid===uid?s.recipientUid:s.initiatedByUid,peerName:s.initiatedByUid===uid?s.recipientName:s.initiatorName,type:s.type,status:s.status,ringingAt:s.ringingAt??null,connectedAt:s.connectedAt??null,endReason:s.endReason??null,incoming:s.recipientUid===uid,expiresAt:s.expiresAt,createdAt:s.createdAt,startedAt:s.startedAt??null,endedAt:s.endedAt??null});
+ // Slot terminal snapshots are written atomically with the terminal call.
+ // Old slots and invalid projections use the authoritative call read.
+ const slotTerminal=a=>{
+  const p=a.terminal;
+  if(!p||!['ended','missed'].includes(a.status)||p.status!==a.status||p.id!==a.id||p.peerUid!==a.peerUid||
+     typeof p.peerName!=='string'||!['audio','video'].includes(p.type)||typeof p.incoming!=='boolean')return null;
+  const ts=x=>Number.isSafeInteger(x)?x:null;
+  return {id:p.id,peerUid:p.peerUid,peerName:p.peerName,type:p.type,status:p.status,ringingAt:ts(p.ringingAt),
+   connectedAt:ts(p.connectedAt),endReason:typeof p.endReason==='string'?p.endReason:null,incoming:p.incoming,
+   expiresAt:ts(p.expiresAt),createdAt:ts(p.createdAt),startedAt:ts(p.startedAt),endedAt:ts(p.endedAt)};
+ };
  function callEvent(t,c,conversation,s,phase,actor,eventAt){
   const id='call-'+s.id+'-'+phase;
   const time=Math.max(eventAt,(conversation?.lastMessageAt??0)+1);
@@ -55,8 +66,8 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
    const data={id,initiatedByUid:uid,recipientUid:peer,initiatorName:u.name||u.username||'Kiro player',recipientName:v.name||v.username||'Kiro player',type:b.type,status:'ringing',rtcRoomId:'kiro-'+crypto.randomUUID(),createdAt:time,expiresAt:time+RING,startedAt:null,endedAt:null};
    t.create(ref,data);
    callEvent(t,c,cv,data,'started',uid,time);
-   t.set(slot(uid),{id,peerUid:peer,status:'ringing',expiresAt:data.expiresAt,day,attempts:count+1},{merge:true});
-   t.set(slot(peer),{id,peerUid:uid,status:'ringing',expiresAt:data.expiresAt},{merge:true});
+   t.set(slot(uid),{id,peerUid:peer,status:'ringing',expiresAt:data.expiresAt,terminal:null,day,attempts:count+1},{merge:true});
+   t.set(slot(peer),{id,peerUid:uid,status:'ringing',expiresAt:data.expiresAt,terminal:null},{merge:true});
    return {call:expose(data,uid)};
   });
   const first=await create();
@@ -89,8 +100,8 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
    const status=s.status==='ringing'&&(expired||declined)?'missed':'ended';
    const patch={status,endedAt:expired?s.expiresAt:time,endReason};
    t.set(ref,patch,{merge:true});
-   if(a?.id===s.id)t.set(slot(uid),{status,expiresAt:time},{merge:true});
-   if(z?.id===s.id)t.set(slot(peer),{status,expiresAt:time},{merge:true});
+   if(a?.id===s.id)t.set(slot(uid),{status,expiresAt:time,terminal:expose({...s,...patch},uid)},{merge:true});
+   if(z?.id===s.id)t.set(slot(peer),{status,expiresAt:time,terminal:expose({...s,...patch},peer)},{merge:true});
    if(s.status==='active')for(const who of [uid,peer])t.set(part(ref,who),{uid:who,leftAt:time},{merge:true});
    const actor=status==='missed'&&!declined?s.initiatedByUid:uid;
    if(cv?.type==='direct')callEvent(t,c,cv,{...s,...patch},'terminal',actor,patch.endedAt);
@@ -101,6 +112,8 @@ function createCalls(db,{clock=Date.now,env=process.env,fetcher=fetch}={}){
  async function current(uid){
   const enabled=!!config(env),a=await get(slot(uid));
   if(!a||!valid(a.peerUid)||!valid(a.id))return {enabled,call:null};
+  const projected=slotTerminal(a);
+  if(projected)return {enabled,call:null,terminal:projected};
   const peer=a.peerUid,ref=call(uid,peer,a.id),s=await get(ref);
   if(!s||![s.initiatedByUid,s.recipientUid].includes(uid))return {enabled,call:null};
   if(!live(s))return {enabled,call:null,terminal:expose(s,uid)};
