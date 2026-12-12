@@ -16,6 +16,21 @@ const {server} = require('../server.cjs');
     const email = page.getByLabel('Email address', {exact:true});
     const password = page.getByLabel('Password', {exact:true});
     await email.waitFor();
+    // Visibility alone does not mean geometry is settled: the Figma entrance
+    // animation translates .auth-main by 14px during its first 220ms.
+    // Wait for the actual animation state, not an arbitrary sleep or screenshot.
+    const waitForAuthLayout = async mode => {
+      await page.waitForFunction(expected => {
+        const form = document.querySelector('#auth-form');
+        const main = form?.querySelector('.auth-main');
+        if (!main || form.hidden || form.dataset.mode !== expected) return false;
+        const style = getComputedStyle(main);
+        return style.transform === 'none' && style.opacity === '1'
+          && main.getAnimations().every(animation =>
+            animation.playState === 'finished' || animation.playState === 'idle');
+      }, mode);
+    };
+    await waitForAuthLayout('login');
     const capture = async name => {
       if (process.env.KIRO_SCREENSHOTS) await page.screenshot({path:path.join(process.env.KIRO_SCREENSHOTS,name+'.png')});
     };
@@ -23,7 +38,7 @@ const {server} = require('../server.cjs');
     const bounds = async selector => await page.locator(selector).boundingBox();
     for (const [selector,height] of [['#email',60],['#password',60],['#auth-submit',44]]) {
       const box=await bounds(selector);
-      assert.ok(Math.abs(box.x-26)<=1,selector+' Figma gutter');
+      assert.ok(Math.abs(box.x-26)<=1,selector+' Figma gutter: '+box.x);
       assert.ok(Math.abs(box.width-338)<=1,selector+' Figma width');
       assert.ok(Math.abs(box.height-height)<=1,selector+' Figma height');
     }
@@ -36,6 +51,7 @@ const {server} = require('../server.cjs');
     await page.locator('#auth-toggle').click();
     await page.getByRole('heading',{name:'Create your account'}).waitFor();
     await page.locator('#auth-tagline').waitFor();
+    await waitForAuthLayout('signup');
     assert.equal(await page.locator('#auth-tagline').textContent(),'Create games. Play together.');
     assert.equal(await page.locator('#auth-reset').isVisible(),false);
     assert.equal(await page.locator('#auth-toggle').textContent(),'Log in');
