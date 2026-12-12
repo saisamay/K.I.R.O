@@ -14,7 +14,10 @@ export const cloudAuth={
   if(type==='home-data')return {...shared,saved:{items:[],nextCursor:null},published:[]};
   if(type==='catalog-page')return {games:[],nextCursor:null};
   if(type==='call-current')return {enabled:false,call:null};
-  if(type==='verified-game-status')return {games:Object.keys(stamps).map(gameId=>({gameId})),pointsPerCoin:500,carryAcrossRounds:true};
+  if(type==='verified-game-status'){
+   if(window.qaHoldVerified===true)await new Promise(resolve=>{window.qaReleaseVerified=resolve;});
+   return {games:Object.keys(stamps).map(gameId=>({gameId})),pointsPerCoin:500,carryAcrossRounds:true};
+  }
   function ticket(gameId){return {sessionId:'test-round',gameId,sourceHash:stamps[gameId].sourceHash,verifierId:stamps[gameId].verifierId,versionId:'v1',expiresAt:expiry,
    seed:17,tickRate:60,maxTicks:5400,playerPosition:0,computerPosition:0,nextIndex:0,nextRollAt:0,finished:false,winner:null,points:0};}
   if(type==='verified-play-start')return {challenge:ticket(b.gameId)};
@@ -45,6 +48,7 @@ const serve=http.createServer((req,res)=>{
   await page.goto('http://127.0.0.1:'+serve.address().port+'/scroll.html');
   await page.locator('.home-feed').waitFor();
   await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
+  await page.evaluate(()=>{window.qaHoldVerified=true;});
   for(const [title,id] of [['Snakes & Ladders: Canopy Climb','canopy-climb'],['Dino Run: Neon District','dino-run-starter']]){
    await page.locator('#tabs').getByRole('button',{name:'Discover',exact:true}).tap();
    await page.getByLabel('Search games or players').fill(id==='canopy-climb'?'snake and ladder':'dino');
@@ -57,7 +61,12 @@ const serve=http.createServer((req,res)=>{
    assert.ok(await thumbnail.evaluate(img=>img.naturalWidth>=300));
    await edition.tap();
    const dialog=page.locator('#game-dialog');
-   await dialog.getByRole('heading',{name:'How to play',exact:true}).waitFor();
+   await dialog.getByRole('heading',{name:'How to play',exact:true}).waitFor({timeout:3000});
+   if(id==='canopy-climb'){
+    await page.getByText('Checking which play modes are available…',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>typeof window.qaReleaseVerified==='function'));
+    await page.evaluate(()=>{window.qaHoldVerified=false;window.qaReleaseVerified();});
+   }
    const instructionCover=dialog.locator('.kiro-game-entry-art img');
    await instructionCover.evaluate(img=>img.decode());
    assert.ok((await instructionCover.getAttribute('src')).endsWith('/covers/'+coverName));
