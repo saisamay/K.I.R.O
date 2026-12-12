@@ -1,3 +1,11 @@
+/* Inter 4.1, unmodified variable upright font; SIL OFL 1.1. See ui/Inter-LICENSE.txt. */
+@font-face {
+ font-family:Inter;
+ src:url("ui/InterVariable.woff2") format("woff2");
+ font-style:normal;
+ font-weight:100 900;
+ font-display:swap;
+}
 :root {
   /* Samsung A34, Instagram 459, dark mode. See Documentation/ui-reconstruction. */
   --auth-canvas:#152127;

@@ -20,6 +20,11 @@ if (!process.env.KIRO_DEPLOYED_ROOT) {
 }
 
 require('../Games/assets/catalog-v2.js');
+const shellHtml = fs.readFileSync(path.join(root,'scroll.html'),'utf8');
+const fontHref = shellHtml.match(/href="(shell\/[a-f0-9]{24}\/ui\/InterVariable\.woff2)"/)?.[1];
+assert.ok(fontHref,'Inter must be fingerprinted');
+const fontPath = path.join(root,fontHref);
+assert.equal(fs.readFileSync(fontPath).subarray(0,4).toString(),'wOF2','Versioned Inter must be an actual WOFF2 font');
 const games = globalThis.ARC_GAMES_V2.map(game => ({
   ...game,
   source: 'builtin',
@@ -38,7 +43,7 @@ const catalog = [...games, community];
 const isolatedSource = '<!doctype html><button id="counter">0</button><script>counter.onclick=()=>counter.textContent=1</script>';
 const profile = { name: 'Deployed Pilot', username: 'deployed_pilot', coins: 0 };
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const name = url.pathname === '/' ? 'scroll.html' : decodeURIComponent(url.pathname.slice(1));

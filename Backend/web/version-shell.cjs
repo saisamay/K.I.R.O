@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'../public'),htmlFile=path.join(root,'scroll.html');
 const html=fs.readFileSync(htmlFile,'utf8');
-const assets=[...html.matchAll(/(?:src|href)="([\w./-]+\.(?:js|css|svg))"/g)].map(match=>match[1]);
+const assets=[...html.matchAll(/(?:src|href)="([\w./-]+\.(?:js|css|svg|woff2))"/g)].map(match=>match[1]);
 const covers=fs.readdirSync(path.join(root,'covers')).filter(file=>file.endsWith('.webp')).map(file=>'covers/'+file);
 const engines=fs.readdirSync(path.join(root,'engines'),{withFileTypes:true})
  .filter(entry=>entry.isDirectory())
@@ -20,7 +20,7 @@ for(const file of files){
  fs.mkdirSync(path.dirname(target),{recursive:true});
  fs.copyFileSync(path.join(root,file),target);
 }
-const versioned=html.replace(/((?:src|href)=")([\w./-]+\.(?:js|css|svg))"/g,(_,attr,file)=>attr+prefix+file+'"');
+const versioned=html.replace(/((?:src|href)=")([\w./-]+\.(?:js|css|svg|woff2))"/g,(_,attr,file)=>attr+prefix+file+'"');
 fs.writeFileSync(htmlFile,versioned.replace('<head>','<head><meta name="kiro-static" content="'+prefix+'">'));
 
 const revision=process.env.VERCEL_GIT_COMMIT_SHA||'';

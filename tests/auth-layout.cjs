@@ -16,6 +16,16 @@ const {server} = require('../server.cjs');
     const email = page.getByLabel('Email address', {exact:true});
     const password = page.getByLabel('Password', {exact:true});
     await email.waitFor();
+    // Test the packaged font, not merely a CSS family declaration or system fallback.
+    const loadedFont = await page.evaluate(async () => {
+      for (const size of ['400 14px Inter', '600 14px Inter', '700 42px Inter']) {
+        const faces = await document.fonts.load(size, 'Kiro');
+        if (!faces.some(face => face.family === 'Inter' && face.status === 'loaded')) return false;
+      }
+      await document.fonts.ready;
+      return getComputedStyle(document.querySelector('#auth-form .wordmark')).fontFamily.includes('Inter');
+    });
+    assert.equal(loadedFont,true,'Packaged Inter must actually load before Figma comparison');
     // Static Figma comparison uses the application's supported reduced-motion
     // mode, so screenshot capture and layout assertions never sample a moving frame.
     // The production entrance animations remain enabled for normal-motion users.
@@ -44,7 +54,7 @@ const {server} = require('../server.cjs');
       assert.ok(Math.abs(box.width-338)<=1,selector+' Figma width');
       assert.ok(Math.abs(box.height-height)<=1,selector+' Figma height');
     }
-    // Reference y values are relative to content; allow text-metric variation until Inter is bundled.
+    // Reference y values are relative to content; platform text rasterization may differ.
     const e=await bounds('#email'), p=await bounds('#password'), a=await bounds('#auth-submit');
     assert.ok(Math.abs(e.y-295)<=12,'login vertical position: '+e.y);
     assert.ok(Math.abs(p.y-e.y-72)<=1,'field gap');
