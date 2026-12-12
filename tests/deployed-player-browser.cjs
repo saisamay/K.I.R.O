@@ -456,7 +456,10 @@ async function run() {
         const packet=await page.evaluate(()=>window.previewPackets.at(-1));
         assert.equal(packet.title,title);
         const asset=fs.readFileSync(path.join(root,prefix,'templates',id+'.html'),'utf8');
-        assert.equal(packet.html,asset,'the native player receives the exact reviewed starter');
+        assert.match(packet.html,new RegExp('data-kiro-starter-visual="'+(id==='dino-run'?'dino':'canopy')+'"'));
+        const scripts=html=>[...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(x=>x[0]);
+        assert.ok(scripts(asset).length>0,'reviewed original needs its game script');
+        assert.deepEqual(scripts(packet.html),scripts(asset),'visual layer must not change native game logic');
         await page.evaluate(id=>{
           window.KiroMogPreviewReturned(id,'opened');
           window.KiroMogPreviewReturned(id,'closed');
