@@ -1,11 +1,12 @@
 /* Hidden Objects: three procedurally illustrated scenes with canvas hit detection,
  * pan/zoom, hints, timer and saved progress. Original vector artwork. */
-(function () {
+(function hiddenObjects(R) {
   'use strict';
+  if (typeof module === 'object' && module.exports) { module.exports = R; return; }
   const K = globalThis.KiroShared;
   if (!K || !globalThis.KiroEngines) return;
 
-  const W = 640, H = 800;
+  const {W, H, SCENES, LIMIT, HINTS} = R;
 
   K.styles('hidden-objects', `
   .ho{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;width:100%;max-width:520px;padding:7px;border:1px solid #3474a2;border-radius:17px;background:linear-gradient(160deg,#115586,#122f50 55%,#12243c);color:#fff}
@@ -226,39 +227,6 @@
     }
   };
 
-  const SCENES = [
-    {
-      id: 'forest', name: 'Enchanted Forest', tint: '#4f7a4a',
-      palette: { sky: '#16302a', haze: '#4b7659', leaf: '#2f5c3d', leaf2: '#3f7a4b', trunk: '#3b2c22', ground: '#26331f', accent: '#d8c16a' },
-      objects: [
-        ['mushroom', 'Red mushroom'], ['key', 'Brass key'], ['lantern', 'Glow lantern'], ['feather', 'Teal feather'],
-        ['acorn', 'Acorn'], ['gem', 'Blue gem'], ['snail', 'Snail'], ['butterfly', 'Butterfly'], ['ring', 'Gold ring']
-      ],
-      zones: [[110, 300], [300, 260], [520, 350], [180, 520], [420, 560], [560, 640], [250, 690], [470, 740], [80, 640], [350, 410], [600, 440], [150, 760]]
-    },
-    {
-      id: 'study', name: 'Midnight Study', tint: '#6a5a86',
-      palette: { sky: '#1b1830', haze: '#4a3f6d', leaf: '#2a2340', leaf2: '#3a3058', trunk: '#5a3a2a', ground: '#241d35', accent: '#d8b447' },
-      objects: [
-        ['watch', 'Pocket watch'], ['ink', 'Ink bottle'], ['quill', 'Quill pen'], ['candle', 'Candle'], ['spectacles', 'Spectacles'],
-        ['key', 'Brass key'], ['letter', 'Sealed letter'], ['mouse', 'Mouse'], ['coin', 'Gold coin']
-      ],
-      zones: [[100, 330], [300, 280], [520, 310], [190, 520], [430, 540], [560, 630], [130, 690], [330, 700], [490, 730], [300, 430], [80, 460], [600, 450]]
-    },
-    {
-      id: 'reef', name: 'Coral Reef', tint: '#3f7a86',
-      palette: { sky: '#0b3550', haze: '#2a7a92', leaf: '#2f7d6a', leaf2: '#c96a7a', trunk: '#6b5a46', ground: '#c2b48e', accent: '#ffe08a' },
-      objects: [
-        ['seahorse', 'Seahorse'], ['starfish', 'Starfish'], ['shell', 'Fan shell'], ['pearl', 'Pearl'], ['anchor', 'Anchor'],
-        ['bottle', 'Message bottle'], ['crab', 'Crab'], ['fishhook', 'Fish hook'], ['crown', 'Crown']
-      ],
-      zones: [[120, 290], [310, 250], [530, 320], [170, 500], [420, 520], [580, 610], [240, 680], [450, 720], [100, 620], [340, 400], [600, 420], [160, 740]]
-    }
-  ];
-
-  const LIMIT = { easy: 165, normal: 115, hard: 85 };
-  const HINTS = { easy: 4, normal: 3, hard: 2 };
-
   function drawSceneBackground(g, scene, time) {
     const p = scene.palette;
     const grad = g.createLinearGradient(0, 0, 0, H);
@@ -383,8 +351,10 @@
       { id: 'hard', label: 'Hard · 1:25' }
     ],
     create(ctx) {
-      let level = 1;
-      let sceneIndex = 0;
+      const verified = ctx.verified;
+      let evidence = [];
+      let level = verified?.level || 1;
+      let sceneIndex = verified?.sceneIndex ?? 0;
       let seed = 0;
       let found = new Set();
       let placements = [];
@@ -425,20 +395,7 @@
       function scene() { return SCENES[sceneIndex]; }
 
       function buildPlacements() {
-        const current = scene();
-        const rnd = K.rng(seed);
-        const zones = K.shuffle(current.zones, rnd).slice(0, current.objects.length);
-        placements = current.objects.map(([id, label], index) => {
-          const zone = zones[index % zones.length];
-          return {
-            id, label,
-            x: zone[0] + (rnd() * 34 - 17),
-            y: zone[1] + (rnd() * 30 - 15),
-            scale: .92 + rnd() * .22,
-            rotation: (rnd() * .7 - .35),
-            radius: 30
-          };
-        });
+        placements = R.buildPlacements(sceneIndex, seed);
         found = new Set();
         chips.clear();
         targets.replaceChildren();
@@ -505,15 +462,34 @@
         g.strokeStyle = '#00000055'; g.lineWidth = 10; g.strokeRect(0, 0, W, H);
       }
 
+      function record(action) {
+        if (evidence.length <= verified.maxActions) evidence.push(action);
+      }
+
+      function verifiedTime() {
+        return R.timeLeft(ctx.difficulty, Math.max(0, Date.now() - verified.issuedAt), wrong,
+          (HINTS[ctx.difficulty] || 3) - hints) / 1000;
+      }
+
+      function syncVerifiedTime() {
+        const left = verifiedTime();
+        if (countdown) {
+          countdown.pause();
+          countdown.start(left);
+        }
+        return left > 0 && !done;
+      }
+
       function tapLogical(x, y) {
         if (!active || done) return;
-        let closest = null, best = 1e9;
-        for (const item of placements) {
-          if (found.has(item.id)) continue;
-          const distance = Math.hypot(item.x - x, item.y - y);
-          const limit = 34 + (ctx.difficulty === 'hard' ? -4 : 0);
-          if (distance < limit && distance < best) { best = distance; closest = item; }
+        if (verified) {
+          if (!syncVerifiedTime()) return;
+          const qx = Math.round(K.clamp(x, 0, W) * R.UNITS);
+          const qy = Math.round(K.clamp(y, 0, H) * R.UNITS);
+          record(['tap', qx, qy]);
+          x = qx / R.UNITS; y = qy / R.UNITS;
         }
+        const closest = R.hit(placements, found, x, y, ctx.difficulty);
         if (closest) {
           found.add(closest.id);
           sparkles.push({ x: closest.x, y: closest.y, at: performance.now() });
@@ -527,7 +503,8 @@
         } else {
           wrong++;
           remaining = Math.max(0, remaining - 3);
-          if (countdown) countdown.add(-3);
+          if (verified) syncVerifiedTime();
+          else if (countdown) countdown.add(-3);
           ripples.push({ x, y, at: performance.now() });
           viewport.classList.remove('flash');
           void viewport.offsetWidth;
@@ -541,11 +518,10 @@
         if (done) return;
         done = true; active = false;
         if (countdown) countdown.pause();
-        const bonus = Math.max(0, Math.round(remaining * 2));
-        const score = found.size * 30 + bonus - wrong * 4;
-        const final = Math.max(30, score);
+        const {bonus,points:final} = R.scoreForWin(found.size, (verified ? verifiedTime() : remaining) * 1000, wrong);
         ctx.finish({
           win: true, score: final, level,
+          ...(verified && evidence.length <= verified.maxActions ? {proof:{actions:evidence.slice()}} : {}),
           detail: 'Found all ' + placements.length + ' objects in ' + scene().name + ' with ' + wrong + ' wrong tap' + (wrong === 1 ? '' : 's') + '. Time bonus ' + bonus + '.'
         });
         draw(performance.now());
@@ -565,11 +541,12 @@
       function startNewScene(nextScene, nextLevel) {
         sceneIndex = nextScene % SCENES.length;
         level = nextLevel;
-        seed = K.hash32('hidden:' + level + ':' + sceneIndex + ':' + ctx.difficulty);
+        seed = verified ? verified.seed : K.hash32('hidden:' + level + ':' + sceneIndex + ':' + ctx.difficulty);
         buildPlacements();
         found = new Set();
         wrong = 0;
         hints = HINTS[ctx.difficulty] || 3;
+        evidence = [];
         zoom = 1; panX = 0; panY = 0; applyTransform();
         hintUntil = 0; sparkles = []; ripples = []; done = false;
         sceneLabel.textContent = scene().name;
@@ -593,16 +570,18 @@
 
       function begin() {
         active = true;
-        countdown.start(remaining);
+        countdown.start(verified ? verifiedTime() : remaining);
         loop.start();
       }
 
       hintBtn.addEventListener('click', () => {
-        if (!active || done || hints <= 0) return;
+        if (!active || done || hints <= 0 || (verified && !syncVerifiedTime())) return;
+        if (verified) record('hint');
         hints--;
         hintUntil = performance.now() + 2600;
         remaining = Math.max(0, remaining - 4);
-        if (countdown) countdown.add(-4);
+        if (verified) syncVerifiedTime();
+        else if (countdown) countdown.add(-4);
         renderTargets();
         note.textContent = 'Hint active · next object ringed for 2.5 seconds';
       });
@@ -610,7 +589,7 @@
 
       /* Pointer interaction: tap to find, drag to pan while zoomed. */
       viewport.addEventListener('pointerdown', (event) => {
-        if (!event.isPrimary || event.button !== 0) return;
+        if (!active || done || !event.isPrimary || event.button !== 0) return;
         viewport.setPointerCapture(event.pointerId);
         pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, panX, panY };
       });
@@ -644,7 +623,8 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          if (verified && Date.now() >= verified.expiresAt) throw new Error("Verified scene expired.");
+          const saved = verified ? null : ctx.saved;
           if (saved && Number.isInteger(saved.sceneIndex)) {
             level = Math.max(1, Number(saved.level) || 1);
             sceneIndex = saved.sceneIndex % SCENES.length;
@@ -672,9 +652,10 @@
           else { active = false; draw(performance.now()); }
         },
         pause() { active = false; if (countdown) countdown.pause(); if (loop) loop.pause(); ctx.save(); },
-        resume() { active = true; if (countdown) countdown.resume(); if (loop) loop.resume(); },
-        reset() { zoom = 1; applyTransform(); startNewScene(sceneIndex, level); begin(); },
+        resume() { active = true; if (verified) syncVerifiedTime(); else if (countdown) countdown.resume(); if (loop) loop.resume(); },
+        reset() { if (verified) return; zoom = 1; applyTransform(); startNewScene(sceneIndex, level); begin(); },
         nextLevel() {
+          if (verified) return false;
           startNewScene(sceneIndex + 1, level + 1);
           begin();
           return true;
@@ -695,4 +676,84 @@
       return engine;
     }
   });
-})();
+})(function hiddenRules() {
+  'use strict';
+  const W = 640, H = 800, UNITS = 16;
+  const SCENES = [
+    {
+      id: 'forest', name: 'Enchanted Forest', tint: '#4f7a4a',
+      palette: { sky: '#16302a', haze: '#4b7659', leaf: '#2f5c3d', leaf2: '#3f7a4b', trunk: '#3b2c22', ground: '#26331f', accent: '#d8c16a' },
+      objects: [
+        ['mushroom', 'Red mushroom'], ['key', 'Brass key'], ['lantern', 'Glow lantern'], ['feather', 'Teal feather'],
+        ['acorn', 'Acorn'], ['gem', 'Blue gem'], ['snail', 'Snail'], ['butterfly', 'Butterfly'], ['ring', 'Gold ring']
+      ],
+      zones: [[110, 300], [300, 260], [520, 350], [180, 520], [420, 560], [560, 640], [250, 690], [470, 740], [80, 640], [350, 410], [600, 440], [150, 760]]
+    },
+    {
+      id: 'study', name: 'Midnight Study', tint: '#6a5a86',
+      palette: { sky: '#1b1830', haze: '#4a3f6d', leaf: '#2a2340', leaf2: '#3a3058', trunk: '#5a3a2a', ground: '#241d35', accent: '#d8b447' },
+      objects: [
+        ['watch', 'Pocket watch'], ['ink', 'Ink bottle'], ['quill', 'Quill pen'], ['candle', 'Candle'], ['spectacles', 'Spectacles'],
+        ['key', 'Brass key'], ['letter', 'Sealed letter'], ['mouse', 'Mouse'], ['coin', 'Gold coin']
+      ],
+      zones: [[100, 330], [300, 280], [520, 310], [190, 520], [430, 540], [560, 630], [130, 690], [330, 700], [490, 730], [300, 430], [80, 460], [600, 450]]
+    },
+    {
+      id: 'reef', name: 'Coral Reef', tint: '#3f7a86',
+      palette: { sky: '#0b3550', haze: '#2a7a92', leaf: '#2f7d6a', leaf2: '#c96a7a', trunk: '#6b5a46', ground: '#c2b48e', accent: '#ffe08a' },
+      objects: [
+        ['seahorse', 'Seahorse'], ['starfish', 'Starfish'], ['shell', 'Fan shell'], ['pearl', 'Pearl'], ['anchor', 'Anchor'],
+        ['bottle', 'Message bottle'], ['crab', 'Crab'], ['fishhook', 'Fish hook'], ['crown', 'Crown']
+      ],
+      zones: [[120, 290], [310, 250], [530, 320], [170, 500], [420, 520], [580, 610], [240, 680], [450, 720], [100, 620], [340, 400], [600, 420], [160, 740]]
+    }
+  ];
+
+  const LIMIT = { easy: 165, normal: 115, hard: 85 };
+  const HINTS = { easy: 4, normal: 3, hard: 2 };
+
+  function seeded(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), a | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function buildPlacements(sceneIndex, seed) {
+    const {zones: raw, objects} = SCENES[sceneIndex];
+    const rnd = seeded(seed), zones = raw.slice();
+    for (let i = zones.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [zones[i], zones[j]] = [zones[j], zones[i]];
+    }
+    return objects.map(([id, label], index) => {
+      const [x, y] = zones[index];
+      return {id, label, x: x + (rnd() * 34 - 17), y: y + (rnd() * 30 - 15),
+        scale: .92 + rnd() * .22, rotation: rnd() * .7 - .35, radius: 30};
+    });
+  }
+
+  function hit(placements, found, x, y, difficulty) {
+    let closest = null, best = Infinity;
+    const limit = difficulty === 'hard' ? 30 : 34;
+    for (const item of placements) {
+      if (found.has(item.id)) continue;
+      const distance = Math.hypot(item.x - x, item.y - y);
+      if (distance < limit && distance < best) { best = distance; closest = item; }
+    }
+    return closest;
+  }
+
+  function timeLeft(difficulty, elapsedMs, wrong, hints) {
+    return Math.max(0, (LIMIT[difficulty] || 115) * 1000 - elapsedMs - 3000 * wrong - 4000 * hints);
+  }
+  function scoreForWin(foundCount, remainingMs, wrong) {
+    const bonus = Math.max(0, Math.round(remainingMs / 500));
+    return {bonus, points: Math.max(30, foundCount * 30 + bonus - wrong * 4)};
+  }
+
+  return {W, H, UNITS, SCENES, HINTS, LIMIT, buildPlacements, hit, timeLeft, scoreForWin};
+}());
