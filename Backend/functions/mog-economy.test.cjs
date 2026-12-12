@@ -201,12 +201,14 @@ test('verified points settle to whole coins at 499/500/999/1000; no client score
  const totals=[];
  for(const [points,expected] of [[499,0],[500,1],[999,1],[1000,2]]){
   const id='test-'+points;
-  verifiedPointRun(x,id,points);
-  const preview=await x.economy.settleVerifiedPoints('alice',id);
+  x.add(id);
+  verifiedPointRun(x,id,points,id);
+  const preview=await x.economy.settleVerifiedPoints(id,id);
   assert.equal(preview.points,points);assert.equal(preview.reward,expected);
+  assert.equal(preview.pendingPoints,points % 500);
   totals.push(preview.coins);
  }
- assert.deepEqual(totals,[0,1,2,4]);
+ assert.deepEqual(totals,[0,1,1,2]);
  assert.throws(()=>parseRequest({body:{sessionId:'test-500',points:999999},get:()=> 'application/json'},'verified-points-claim'),{status:404});
  assert.throws(()=>parseRequest({body:{sessionId:'test-500',answers:Array(10).fill(0),points:1000},get:()=> 'application/json'},'math-claim'),{status:400});
 });
@@ -255,4 +257,40 @@ test('only timely, server-versioned proof pays; points use existing daily cap an
  await assert.rejects(x.economy.settleVerifiedPoints('alice','expired-claim'),{status:409});
  assert.equal((await x.economy.settleVerifiedPoints('alice','cap')).reward,0);
  assert.equal(x.rows.get('users/alice').coins,15);
+});
+
+test('verified points combine across game titles without crediting a duplicate receipt or another account',async()=>{
+ const x=setup();
+ const a=verifiedPointRun(x,'runner-score',350);
+ const b=verifiedPointRun(x,'snake-score',200);
+ b.run.gameId=b.run.verification.gameId='snake';
+ x.rows.set(b.key,b.run);
+ const [first]=await Promise.all([
+  x.economy.settleVerifiedPoints('alice','runner-score'),
+  x.economy.settleVerifiedPoints('alice','runner-score')
+ ]);
+ assert.equal(first.pendingPoints,350); assert.equal(first.reward,0);
+ await assert.rejects(x.economy.settleVerifiedPoints('bob','runner-score'),{status:404});
+ const paid=await x.economy.settleVerifiedPoints('alice','snake-score');
+ assert.equal(paid.pendingPoints,50);assert.equal(paid.reward,1);
+ assert.equal((await x.economy.settleVerifiedPoints('alice','snake-score')).pendingPoints,50);
+ assert.equal((await x.economy.claimBankedVerifiedPoints('bob')).pendingPoints,0);
+ assert.equal((await x.economy.claimBankedVerifiedPoints('alice')).reward,0);
+ assert.equal(x.rows.get('users/alice').coins,1);
+});
+
+test('cap defers banked points without discarding them; later bank claims only pay the carry once',async()=>{
+ const x=setup();
+ verifiedPointRun(x,'capped-run',8100);
+ const first=await x.economy.settleVerifiedPoints('alice','capped-run');
+ assert.equal(first.reward,15); assert.equal(first.pendingPoints,600);
+ assert.equal((await x.economy.claimBankedVerifiedPoints('alice')).pendingPoints,600);
+ x.advance(86400000);
+ const claims=await Promise.all([x.economy.claimBankedVerifiedPoints('alice'),x.economy.claimBankedVerifiedPoints('alice')]);
+ assert.deepEqual(claims.map(r=>r.reward).sort(),[0,1]);
+ assert.ok(claims.every(r=>r.pendingPoints===100&&r.coins===16));
+ assert.equal([...x.rows.keys()].filter(k=>k.startsWith('users/alice/ledger/points-')).length,2);
+ const old=await x.economy.settleVerifiedPoints('alice','capped-run');
+ assert.equal(old.pendingPoints,100);assert.equal(old.alreadyClaimed,true);assert.equal(old.coins,16);
+ assert.throws(()=>parseRequest({body:{points:500000}},'claim-banked-verified-points'),{status:404});
 });

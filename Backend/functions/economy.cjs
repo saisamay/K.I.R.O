@@ -56,10 +56,33 @@ function createEconomy(db,clock=Date.now){
    t.set(ref(uid),{status:'credited',creditedAt:time},{merge:true});return {status:'credited'};
   });
  }
- // Foundation only: no HTTP route, session issuer, evidence submission, or verifier
- // is registered here. A trusted server adapter must issue the session and write its
- // verified receipt after deriving the score from game-specific evidence, never from
- // a claimed score, game JavaScript, or a game SDK event.
+ const readBank=s=>{
+  const pending=s?.verifiedPointsPending??0,sequence=s?.verifiedPointPayoutSeq??0;
+  if(!Number.isSafeInteger(pending)||pending<0||!Number.isSafeInteger(sequence)||sequence<0)deny('Verified points require repair',409);
+  return {pending,sequence};
+ };
+ function payVerifiedBank(t,uid,u,s,add,time,reference){
+  const today=day(time),earned=s?.rewardDay===today?s.rewardToday||0:0;
+  if(!Number.isSafeInteger(earned)||earned<0)deny("Verified points require repair",409);
+  const bank=readBank(s),total=bank.pending+add;
+  if(!Number.isSafeInteger(total))deny('Verified points bank is full',409);
+  const amount=Math.min(Math.floor(total/500),Math.max(0,POLICY.gameDaily-earned));
+  const pending=total-amount*500;
+  let coins=balance(u);
+  const patch={verifiedPointsPending:pending};
+  if(amount>0){
+   const next=bank.sequence+1;
+   if(!Number.isSafeInteger(next))deny('Verified points require repair',409);
+   const ledgerKey='points-'+hash('verified-points-v1',next);
+   coins=credit(t,uid,u,ledgerKey,amount,'Verified game points','game_reward',reference||ledgerKey,time);
+   Object.assign(patch,{verifiedPointPayoutSeq:next,rewardDay:today,rewardToday:earned+amount,firstVerifiedAt:s?.firstVerifiedAt||time});
+  }
+  if(pending!==bank.pending||amount>0)t.set(state(uid),patch,{merge:true});
+  return {reward:amount,coins,gameEarned:earned+amount,pendingPoints:pending};
+ }
+
+ // Server-only: a trusted adapter verifies pinned game evidence and records the
+ // result on the issued receipt. This entry point accepts no raw score.
  async function settleVerifiedPoints(uid,sessionId){
   const validId=x=>typeof x==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(x);
   if(!validId(uid)||!validId(sessionId))deny('Verified run unavailable',404);
@@ -68,10 +91,9 @@ function createEconomy(db,clock=Date.now){
   return db.runTransaction(async t=>{
    const [p,u,s]=await Promise.all([row(t,run),row(t,user(uid)),row(t,state(uid))]);
    if(!p||!active(u)||p.uid!==uid||p.sessionId!==sessionId)deny('Verified run unavailable',404);
-   const earned=s?.rewardDay===today?s.rewardToday||0:0;
-   // The existing settled result is a receipt, not a request to pay again.
    if(p.settlement?.policy==='verified-points-v1')return {
-    points:p.settlement.points,reward:p.settlement.reward,alreadyClaimed:true,coins:balance(u),gameEarned:earned
+    points:p.settlement.points,reward:p.settlement.reward,alreadyClaimed:true,coins:balance(u),
+    gameEarned:s?.rewardDay===today?s.rewardToday||0:0,pendingPoints:readBank(s).pending
    };
    const v=p.verification;
    if(p.policy!=='verified-points-v1'||!validId(p.gameId)||!validId(p.versionId)||
@@ -80,14 +102,21 @@ function createEconomy(db,clock=Date.now){
       v.verifierId!==p.verifierId||v.sessionId!==sessionId||!Number.isSafeInteger(v.at)||
       v.at<p.issuedAt||v.at>=p.expiresAt||v.at>time||time-v.at>=86400000||
       !Number.isSafeInteger(v.points)||v.points<0||v.points>1000000)deny('Run has no valid verified points',409);
-   const amount=Math.min(Math.floor(v.points/500),Math.max(0,POLICY.gameDaily-earned));
-   let coins=balance(u);
-   if(amount>0){
-    coins=credit(t,uid,u,'points-'+hash(sessionId),amount,'Verified game points','game_reward',sessionId,time);
-    t.set(state(uid),{rewardDay:today,rewardToday:earned+amount,firstVerifiedAt:s?.firstVerifiedAt||time},{merge:true});
-   }
-   t.set(run,{settlement:{policy:'verified-points-v1',points:v.points,reward:amount,at:time}},{merge:true});
-   return {points:v.points,reward:amount,alreadyClaimed:false,coins,gameEarned:earned+amount};
+   const payment=payVerifiedBank(t,uid,u,s,v.points,time,sessionId);
+   t.set(run,{settlement:{policy:'verified-points-v1',points:v.points,reward:payment.reward,at:time}},{merge:true});
+   return {points:v.points,alreadyClaimed:false,...payment};
+  });
+ }
+
+ // Server-only: pay a carried balance after the daily allowance resets without
+ // requiring another run. No receipt is replayed and no points are supplied.
+ async function claimBankedVerifiedPoints(uid){
+  if(typeof uid!=='string'||!(/^[0-9A-Za-z_-]{1,128}$/).test(uid))deny('Account unavailable',404);
+  const time=clock();
+  return db.runTransaction(async t=>{
+   const [u,s]=await Promise.all([row(t,user(uid)),row(t,state(uid))]);
+   if(!active(u))deny('Account unavailable',404);
+   return payVerifiedBank(t,uid,u,s,0,time);
   });
  }
  const difficulty={easy:{max:9,coins:1},medium:{max:15,coins:3},hard:{max:25,coins:5}};
@@ -127,6 +156,6 @@ function createEconomy(db,clock=Date.now){
    return {reward:amount,correct,coins,gameEarned:earned+amount};
   });
  }
- return {summary,refer,qualify,startMath,claimMath,settleVerifiedPoints,user,state,ledger,row,credit};
+ return {summary,refer,qualify,startMath,claimMath,settleVerifiedPoints,claimBankedVerifiedPoints,user,state,ledger,row,credit};
 }
 module.exports={createEconomy,POLICY,balance,active,hash,day};

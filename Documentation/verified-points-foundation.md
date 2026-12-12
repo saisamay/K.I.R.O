@@ -20,15 +20,19 @@ is not exposed by a request route; do not relax Firestore rules or add a direct
 client writer. The result must match the bound session/game/version/verifier,
 come from the issuance window, and be settled within 24 hours of verification.
 
-The foundation computes `floor(points / 500)` per verified run without carrying
-fractional points between runs. Settlement and one uniquely keyed ledger credit
-are committed in the same transaction. The existing shared 15 gameplay coins/day
-cap stays in effect; a run closed with zero earned or a cap-limited award is
-not payable again on later days. The carry-over, cap and rollout policy should
-be reviewed before enabling any adapter.
+The foundation deposits verified points into one account-wide point bank,
+regardless of game. Each complete 500 points pays one coin, and unused points
+carry across runs and days. Each receipt is deposited once in the same
+transaction that claims any available coins and records one unique ledger
+credit. The existing shared 15 gameplay coins/day cap stays in effect; it
+defers, not deletes, the underlying points. Server-only
+`claimBankedVerifiedPoints(uid)` can settle an eligible remainder after the daily
+allowance resets without playing another game; it accepts no points and has
+no public endpoint.
 
 No session issuer, proof API, deterministic scorer, game adapter, built-in
-migration, public leaderboard, or MOG verifier is included here. In particular,
+migration, public leaderboard, or MOG verifier is included in this foundation.
+See the separately staged 2048 adapter for the first private verifier; it is not live. In particular,
 the isolated Dino and Snakes & Ladders sources have no trusted evidence path.
 Support for creator games requires trusted rules/templates, not accepting an
 arbitrary creator script's report.
