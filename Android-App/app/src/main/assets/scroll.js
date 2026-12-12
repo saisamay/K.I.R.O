@@ -8,7 +8,17 @@ const built=window.ARC_GAMES_V2||legacy;
 const staticPrefix=document.querySelector('meta[name="kiro-static"]')?.content||'';
 const savedCatalog=new Map(), withdrawnGames=new Set();
 const lookup=id=>withdrawnGames.has(id)?null:games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
-function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,mogVerified:row.verifiedCreator===true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
+function reviewedStarterGame(row){
+ const marker=row?.reviewedStarter;
+ if(row?.source!=='creator'||!/^mog-[a-f0-9]{64}$/.test(row.id||'')||!marker||
+    row.runtimeEntry!=='reviewed-starter:'+marker.edition||!/^([a-f0-9]{64})$/.test(marker.sourceHash||''))return null;
+ const proto=kiroStarters.find(g=>g.verifiedId===marker.edition&&g.id===marker.coverId);
+ if(!proto)return null;
+ return {...proto,id:row.id,title:row.title,description:row.description,genre:row.genre,categoryId:row.categoryId,icon:row.icon,color:row.color,
+  creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,
+  reviewedStarter:marker,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,starter:true,custom:true};
+}
+function catalogGame(row){const reviewed=reviewedStarterGame(row);if(reviewed)return reviewed;if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,mogVerified:row.verifiedCreator===true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
 const catalogGames=rows=>(rows||[]).filter(row=>!withdrawnGames.has(row?.id)).map(catalogGame).filter(Boolean);
 const mergeGames=(...lists)=>[...new Map(lists.flat().filter(g=>!withdrawnGames.has(g.id)).map(g=>[g.id,g])).values()];
 const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'));
@@ -769,8 +779,9 @@ function gameArt(game,{lazy=true}={}){
   art.style.setProperty('--cover-tone',colors[hash%colors.length]);
   const initials=title.split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
   art.append(el('span',initials,'kiro-cover-initial'),el('span',String(game.genre||game.categoryId||'Community').slice(0,24),'kiro-cover-category'));
-  const officialStarter=game.starter===true&&firstPartyStarterCovers.has(game.id);
-  const url=officialStarter?staticPrefix+'covers/'+game.id+'.webp':game.mogPublication&&safeCoverUrl(game.thumbnailUrl);
+  const cover=game.reviewedStarter?.coverId||game.id,officialStarter=game.starter===true&&firstPartyStarterCovers.has(cover);
+  const url=(game.mogPublication||game.reviewedStarter)&&safeCoverUrl(game.thumbnailUrl)||
+   (officialStarter?staticPrefix+'covers/'+cover+'.webp':null);
   if(!url)return art;
   const image=el('img');image.alt='';image.decoding='async';if(lazy)image.loading='lazy';
   image.addEventListener('error',()=>image.replaceWith(art),{once:true});image.src=url;
@@ -1373,7 +1384,7 @@ function showDiscover(){
   const starterTerms=text=>text.toLowerCase().replaceAll('&','and').replace(/[^a-z0-9 ]/g,' ').trim().split(/\s+/)
    .filter(Boolean).map(word=>word==='snakes'?'snake':word==='ladders'?'ladder':word);
   const terms=starterTerms(query);
-  const starters=auth.hosted?kiroStarters.filter(game=>(!cats.value||game.genre===cats.value||game.genre==='Board game'&&cats.value==='Board')&&
+  const starters=auth.hosted?visibleStandaloneStarters().filter(game=>(!cats.value||game.genre===cats.value||game.genre==='Board game'&&cats.value==='Board')&&
    terms.every(term=>starterTerms([game.title,game.genre,game.description].join(' ')).some(word=>word.startsWith(term)))):[];
   body.replaceChildren();
   if(!query&&list.length)body.append(grid(list,true));
@@ -2068,6 +2079,7 @@ const kiroStarters=Object.freeze([
  {id:'dino-run-starter',verifiedId:'dino-run-starter',file:'dino-run.html',title:'Dino Run: Neon District',genre:'Runner',description:'Race along a neon skyline and jump over barriers.',instructions:'Tap Jump or press Space to clear obstacles. Catch floating energy orbs for bonus points.'},
  {id:'snakes-ladders-starter',verifiedId:'canopy-climb',file:'snakes-ladders.html',title:'Snakes & Ladders: Canopy Climb',genre:'Board game',description:'Roll through the treetops in a race to square 100.',instructions:'Roll the dice. Go up ladders and down snakes. Land on 100 exactly to win.'}
 ]);
+function visibleStandaloneStarters(){return kiroStarters.filter(proto=>!games.some(game=>game.reviewedStarter?.edition===proto.verifiedId));}
 function starterEditionRow(game,detail,play){
  const row=actionRow('game',game.title,detail,play,'kiro-starter-row');
  const cover=el('span','','kiro-starter-thumb');
@@ -2120,7 +2132,7 @@ function showKiroStarters(){
   const ready=new Set(games.map(x=>x.gameId));
   note.textContent=ready.size?'Verified games check your result on the server. 500 verified points earn 1 coin; points carry across rounds.':'Practice editions. Existing games on profiles stay unchanged. Practice scores do not earn coins.';
   rows.replaceChildren();
-  for(const proto of kiroStarters){
+  for(const proto of visibleStandaloneStarters()){
    const eligible=ready.has(proto.verifiedId);
    rows.append(starterEditionRow(proto,eligible?'Verified play':'Practice preview',()=>{
     closeSocialSheet();
@@ -2939,6 +2951,9 @@ function reviewedRulesStamp(gameId){
  return task;
 }
 async function launch(g,mode='practice',loadSource=null){
+  const suppliedSource=loadSource;
+  const sourceFor=game=>game.reviewedStarter?()=>starterSource(game).then(raw=>decorateReviewedStarter(game,raw)):suppliedSource;
+  loadSource=sourceFor(g);
   let isolated=Boolean(g.mogPublication||loadSource);
   if(isolated&&calls.isBusy()){message('End the call before opening an isolated game.',true);return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
@@ -2994,6 +3009,7 @@ async function launch(g,mode='practice',loadSource=null){
     forgetGame(g.id);playerError(g,'This game is no longer available.',()=>launchGameById(g.id,g.title));return;
    }
    g=fresh;playData=fresh;$('#playing').textContent=g.title;
+   loadSource=sourceFor(g);
    isolated=Boolean(g.mogPublication||loadSource);
    userDialog.dataset.runtime=isolated?'isolated':mode==='verified'?'verified':g.genre==='Runner'?'runner':'official';
    userDialog.dataset.capabilities=playerCapabilities[userDialog.dataset.runtime];

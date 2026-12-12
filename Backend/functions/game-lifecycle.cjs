@@ -1,6 +1,7 @@
 'use strict';
 const {deny}=require('./request.cjs');
 const {hash}=require('./economy.cjs');
+const {reviewedReplacement}=require('./reviewed-creator-replacement.cjs');
 
 async function ownerDrafts(db, uid) {
  const limit=20;
@@ -28,7 +29,19 @@ async function changeGameStatus(db, uid, id, action, clock=Date.now, publishingE
   if(!version||version.authorUid!==uid||version.gameId!==id||String(version.versionNumber)!==g.activeVersionId)deny('Game version unavailable',409);
   const now=clock();
   let projectId=null;
-  if(g.source==='creator'){
+  const reviewed=reviewedReplacement({...g,status:'approved'},id,version);
+  if(reviewed){
+   const audit=(await tx.get(game.collection('reviewedReplacements').doc(g.activeVersionId))).data();
+   projectId=audit?.projectId;
+   if(typeof projectId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(projectId)||id!=='mog-'+hash(uid,projectId)||
+      audit.ownerUid!==uid||audit.gameId!==id||audit.versionId!==g.activeVersionId||audit.sourceHash!==reviewed.sourceHash)
+    deny('Game version unavailable',409);
+   const project=projectRef(projectId),saved=(await tx.get(project)).data();
+   if(!saved||saved.status==='deleted')deny('Project unavailable',409);
+   if(action==='republish'&&!publishingEnabled)deny('Publishing unavailable',403);
+   if(action==='delete')tx.set(project,{status:'deleted',version:saved.version,deletedAt:now});
+   else tx.update(project,{status:action==='republish'?'published':target,updatedAt:now});
+  }else if(g.source==='creator'){
    const pubId=version.config?.publicationId;
    if(!/^[a-f0-9]{64}$/.test(pubId||'')||version.config.engine!=='mog-html-v1'||version.runtimeEntry!=='isolated-mog:'+pubId)deny('Game version unavailable',409);
    const pub=db.collection('mogPublications').doc(pubId),sub=db.collection('mogSubmissions').doc(pubId);

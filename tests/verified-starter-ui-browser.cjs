@@ -4,15 +4,26 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {approved}=require('../Backend/functions/verified-starter-bootstrap.cjs');
 const bundle=path.resolve(process.env.KIRO_DEPLOYED_ROOT||path.join(__dirname,'../Backend/public'));
 const me={uid:'qa-verified',name:'Verified QA',username:'verified_qa',verified:true};
-const endpoints='const profile='+JSON.stringify(me)+', stamps='+JSON.stringify(approved)+', expiry='+JSON.stringify(Date.now()+300000)+';'+String.raw`
+const aliasMode=process.env.KIRO_REVIEWED_CREATOR_ALIASES==='1';
+const aliases=aliasMode?[
+ ['Snake and ladder','canopy-climb','snakes-ladders-starter','samay'],
+ ['Dino game','dino-run-starter','dino-run-starter','chumma']
+].map(([title,edition,coverId,creatorUsername],i)=>({
+ id:'mog-'+String(i+1).repeat(64),source:'creator',title,description:'Reviewed replacement',genre:'Arcade',
+ categoryId:'arcade',icon:'✦',color:'#584f92',creatorUsername,ownerUid:'qa-owner-'+i,publishedAt:100,
+ activeVersionId:'2',runtimeEntry:'reviewed-starter:'+edition,
+ reviewedStarter:{edition,coverId,sourceHash:approved[edition].sourceHash,verifierId:approved[edition].verifierId}
+})):[];
+const endpoints='const aliases='+JSON.stringify(aliases)+', profile='+JSON.stringify(me)+', stamps='+JSON.stringify(approved)+', expiry='+JSON.stringify(Date.now()+300000)+';'+String.raw`
 export const cloudAuth={
  ready:async()=>profile,open:async()=>profile,close:async()=>{},cancelReads(){},
  api:async(type,b)=>{
   window.qaCalls??=[];window.qaCalls.push([type,b]);
   const shared={uid:'qa-verified',complete:true,profile:{name:'Verified QA',username:'verified_qa',coins:0}};
-  if(type==='session-bootstrap')return {...shared,catalog:{games:[],nextCursor:null}};
+  if(type==='session-bootstrap')return {...shared,catalog:{games:aliases,nextCursor:null}};
   if(type==='home-data')return {...shared,saved:{items:[],nextCursor:null},published:[]};
-  if(type==='catalog-page')return {games:[],nextCursor:null};
+  if(type==='catalog-page')return {games:aliases,nextCursor:null};
+  if(type==='catalog-detail')return {game:aliases.find(row=>row.id===b.gameId)};
   if(type==='call-current')return {enabled:false,call:null};
   if(type==='verified-game-status'){
    if(window.qaHoldVerified===true)await new Promise(resolve=>{window.qaReleaseVerified=resolve;});
@@ -52,7 +63,10 @@ const serve=http.createServer((req,res)=>{
   for(const [title,id] of [['Snakes & Ladders: Canopy Climb','canopy-climb'],['Dino Run: Neon District','dino-run-starter']]){
    await page.locator('#tabs').getByRole('button',{name:'Discover',exact:true}).tap();
    await page.getByLabel('Search games or players').fill(id==='canopy-climb'?'snake and ladder':'dino');
-   const edition=page.locator('.kiro-reviewed-discover').getByRole('button',{name:new RegExp(title+' Reviewed Kiro game')});
+   const expected=aliases.find(row=>row.reviewedStarter.edition===id);
+   const edition=expected?page.locator('.kc-discover-grid').getByRole('button',{name:expected.title,exact:true}):
+    page.locator('.kiro-reviewed-discover').getByRole('button',{name:new RegExp(title+' Reviewed Kiro game')});
+   if(expected)assert.equal(await page.locator('.kiro-reviewed-discover').count(),0);
    const coverName=(id==='canopy-climb'?'snakes-ladders-starter':id)+'.webp';
    const thumbnail=edition.locator('img');
    await thumbnail.waitFor();
@@ -93,7 +107,7 @@ const serve=http.createServer((req,res)=>{
    await dialog.getByRole('button',{name:'New verified round',exact:true}).waitFor();
    await dialog.getByRole('button',{name:'Close game',exact:true}).tap();
    await dialog.waitFor({state:'hidden'});
-   console.log('PASS: '+title+' routes a sandboxed action through the common verified wallet path');
+   console.log('PASS: '+(expected?.title||title)+' routes a sandboxed action through the common verified wallet path');
   }
   assert.deepEqual(errors,[]);
  }finally{await browser.close();serve.close();}
