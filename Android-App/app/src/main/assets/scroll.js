@@ -770,6 +770,13 @@ function homeStories(){
  };
  load();
 }
+function openCreatorProfile(ownerUid){
+ if(!auth.hosted||!ownerUid)return;
+ go('profile');
+ profilePeer=ownerUid===user.uid?null:ownerUid;
+ profilePanel='published';
+ showProfile();
+}
 function showHome(){
  const root=wrap(),feed=ranked();
  root.classList.add('home-feed');
@@ -782,7 +789,11 @@ function showHome(){
   const card=el('article','','home-game');
   const creator=game.creator||'kiro';
   const author=el('header','','home-creator');
-  author.append(avatarNode(creator),el('strong','@'+creator));
+  const attribution=[avatarNode(creator),el('strong','@'+creator)];
+  if(auth.hosted&&game.ownerUid){
+   const owner=b('',()=>openCreatorProfile(game.ownerUid),'kiro-home-owner');
+   owner.setAttribute('aria-label','@'+creator);owner.append(...attribution);author.append(owner);
+  }else author.append(...attribution);
   const cover=b('',()=>launch(game),'home-cover');
   cover.setAttribute('aria-label','Play '+game.title);
   cover.append(gameArt(game,{lazy:index!==0}));
@@ -811,7 +822,7 @@ function showFeed(){
   const row=el('article','','reel');row.style.setProperty('--tone',g.color);row.dataset.game=g.id;
   const play=b('Play game',()=>launch(g),'brand-button');
   const art=el('div','','reel-art');art.setAttribute('aria-hidden','true');art.append(gameArt(g));row.append(art);
-  const label=el('div','','reel-meta');const creator=g.ownerUid&&auth.hosted?b('@'+g.creator,()=>{go('profile');profilePeer=g.ownerUid===user.uid?null:g.ownerUid;profilePanel='published';showProfile()},'kc-owner-link'):el('small','@'+(g.creator||'kiro'));label.append(creator,el('small',' · '+g.genre),el('h2',g.title),el('p',g.description),play);
+  const label=el('div','','reel-meta');const creator=g.ownerUid&&auth.hosted?b('@'+g.creator,()=>openCreatorProfile(g.ownerUid),'kc-owner-link'):el('small','@'+(g.creator||'kiro'));label.append(creator,el('small',' · '+g.genre),el('h2',g.title),el('p',g.description),play);
   row.append(label,gameActions(g,'reel-actions'));root.append(row);
  }
  const more=catalogueMore();if(more){const tail=el('article','','kc-feed-more');tail.append(more);root.append(tail)}if(!games.length){const empty=el('div','','wrap');empty.append(el('p','No published games are available yet.'),b('Refresh',()=>loadHome()));root.append(empty)}
@@ -2191,7 +2202,7 @@ async function ensureEngine(game,trace){
 }
 async function openIsolated(game,loadSource,requestId,current,report){
  const stage=$('#stage'),status=$('#game-state');
- const retry=()=>launch(game,'practice',loadSource);
+ const retry=()=>launch(game,'practice',loadSource,true);
  const fail=text=>{
   status.textContent=text;
   stage.replaceChildren(b('Retry game',retry,'brand-button'));
@@ -2231,7 +2242,7 @@ async function openIsolated(game,loadSource,requestId,current,report){
   report(phase,'failed',error);fail('Could not load the isolated game. Try again.');
  }
 }
-async function launch(g,mode='practice',loadSource=null){
+async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false){
   const isolated=Boolean(g.mogPublication||loadSource);
   if(isolated&&calls.isBusy()){message('End the call before opening an isolated game.',true);return;}
   if(auth.hosted&&!g.canonical&&!g.custom){status('This game is not in the published catalogue.');return}
@@ -2266,7 +2277,22 @@ async function launch(g,mode='practice',loadSource=null){
   $('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
   if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
   $('#game-controls').hidden=true;
-  if(isolated){await openIsolated(g,loadSource,openingSeq,current,report);return;}
+  if(isolated){
+   if(loadSource||skipIsolatedIntro||!nativeMogPreview){await openIsolated(g,loadSource,openingSeq,current,report);return;}
+   const panel=el('section','','kc kiro-isolated-intro'),board=el('div','','kiro-isolated-cover');
+   board.append(gameArt(g,{lazy:false}));panel.append(board);
+   const how=el('p',g.description||'Tap Start to play.','kiro-isolated-how');
+   const controls=el('div','','kc-controls');
+   const start=b('Start',async()=>{
+    if(!current()||start.disabled)return;
+    if(calls.isBusy()){message('End the call before opening this game.',true);return;}
+    start.disabled=true;
+    await openIsolated(g,null,openingSeq,current,report);
+   },'kc-btn kc-primary brand-button');
+   controls.append(start);panel.append(how,controls);$('#stage').append(panel);
+   $('#game-state').textContent='No online coins for this game.';
+   return;
+  }
   if(math&&mode==='verified'){verifiedMath($('#stage'),openingSeq);return;}
   phase='sdk-init';
   if(!sdk?.init({gameId:g.id,session:openingSeq,player:user.uid}))throw Error('Game SDK unavailable');

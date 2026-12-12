@@ -234,6 +234,9 @@ async function run() {
 
     await page.goto(origin + '/scroll.html');
     await page.getByRole('heading', { name: 'Play something' }).waitFor();
+    await page.getByRole('button',{name:'@kiro',exact:true}).first().waitFor();
+    assert.equal(await page.getByRole('button',{name:'@kiro',exact:true}).count(),15);
+    assert.equal(await page.getByRole('button',{name:'@fixture',exact:true}).count(),1);
     const prefix = await page.locator('meta[name="kiro-static"]').getAttribute('content');
     assert.match(prefix, /^shell\/[a-f0-9]{24}\/$/);
     const build = await page.request.get(origin + '/kiro-build.json');
@@ -354,8 +357,16 @@ async function run() {
         await tap(player, 'Close game');
       }
       console.log('BROWSER (not WebView) 15/15 opened from Discover, Saved games and shared links.');
+      await tap(page.locator('#screen'), 'Play '+community.title);
+      await player.getByText('Open this game in the Kiro Android app.').waitFor();
+      assert.equal(await page.evaluate(()=>window.previewPackets.length),0);
+      await tap(player, 'Close game');
       await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
       await tap(page.locator('#screen'), 'Play '+community.title);
+      await player.getByRole('button',{name:'Start',exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.previewPackets.length),0,'untrusted game dispatched before Start');
+      assert.equal(await player.locator('.kiro-isolated-cover').isVisible(),true);
+      await tap(player,'Start');
       await page.waitForFunction(()=>window.previewPackets.length===1);
       assert.equal(await player.getAttribute('data-runtime'),'isolated');
       assert.equal(await player.getAttribute('data-capabilities'),'close restart');
@@ -376,7 +387,7 @@ async function run() {
       });
       await player.waitFor({state:'hidden'});
       assert.equal(await page.locator('#shell').evaluate(node=>node.inert),false);
-      console.log('BROWSER (not WebView), mock native bridge: community open, retry, and return.');
+      console.log('BROWSER (not WebView), mock native bridge: community Play to Start, isolated open, retry, and return.');
     }
     assert.ok(requests.includes('/' + prefix + 'console/console.js'));
     assert.ok(lines.some(line => /first-frame ok/.test(line)), 'first-frame diagnostic missing');
