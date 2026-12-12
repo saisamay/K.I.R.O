@@ -67,3 +67,58 @@ test('expired, future, tampered and impossibly fast submissions are rejected',()
  invalid(()=>check(good,{record:{expiresAt:NOW+MAX_SESSION_MS+1}}));
  assert.equal(check(good,{now:NOW+5967}).score,266);
 });
+
+test('embedded browser replay rules exactly match the trusted Node module',()=>{
+ const fs=require('node:fs'), path=require('node:path');
+ const text=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
+ const extract=source=>source.split('// BEGIN FIXED DINO RUNTIME\n')[1].split('// END FIXED DINO RUNTIME')[0];
+ assert.equal(extract(text('dino-fixed-runtime.cjs')),extract(text('../../AI-Game-Builder/assets/templates/dino-run.html')));
+});
+test('transactional issue and verify produce one wallet-compatible receipt after cooldown checks',async()=>{
+ const {createDinoRewardVerifier,COOLDOWN_MS}=require('./dino-proof.cjs');
+ const {createEconomy}=require('./economy.cjs');
+ const rows=new Map([['users/a',{uid:'a',accountStatus:'active',onboardingComplete:true,coins:0}],
+  ['users/b',{uid:'b',accountStatus:'active',onboardingComplete:true,coins:0}]]);
+ const collection=prefix=>({doc:id=>({key:prefix+'/'+id,collection:name=>collection(prefix+'/'+id+'/'+name)})});
+ let tail=Promise.resolve();
+ const db={collection,runTransaction(action){
+  const task=tail.then(async()=>{
+   const pending=new Map();
+   const result=await action({
+    async get(ref){assert.equal(pending.size,0,'read-before-write ordering');return {data:()=>structuredClone(rows.get(ref.key))};},
+    create(ref,value){assert.ok(!rows.has(ref.key));pending.set(ref.key,structuredClone(value));},
+    set(ref,value,{merge}={}){pending.set(ref.key,structuredClone(merge?{...rows.get(ref.key),...value}:value));}
+   });
+   for(const [key,value] of pending)rows.set(key,value);
+   return result;
+  });
+  tail=task.catch(()=>{});
+  return task;
+ }};
+ let now=NOW,count=0;
+ const clock=()=>now;
+ const trust={...registration,gameId:'dino-run-starter',versionId:'v1',trustedFirstParty:true};
+ const adapter=createDinoRewardVerifier(db,trust,{clock,newSeed:()=>0,newId:()=> 'round-'+ ++count});
+ const wallet=createEconomy(db,clock);
+ const [first,repeat]=await Promise.all([adapter.issue('a'),adapter.issue('a')]);
+ assert.deepEqual(first,repeat);
+ const sid=first.sessionId;
+ await assert.rejects(adapter.verify('b',sid,good),{status:404});
+ await assert.rejects(adapter.verify('a',sid,{...good,points:10000}),{status:400});
+ await assert.rejects(adapter.verify('a',sid,good),{status:409});
+ await assert.rejects(wallet.settleVerifiedPoints('a',sid),{status:409});
+ now+=6000;
+ const [pass,retry]=await Promise.all([adapter.verify('a',sid,good),adapter.verify('a',sid,good)]);
+ assert.deepEqual(pass,{sessionId:sid,points:266,alreadyVerified:false});
+ assert.deepEqual(retry,{...pass,alreadyVerified:true});
+ await assert.rejects(adapter.verify('a',sid,{endTick:358,jumps:[]}),{status:409});
+ const [settled,again]=await Promise.all([wallet.settleVerifiedPoints('a',sid),wallet.settleVerifiedPoints('a',sid)]);
+ assert.equal(settled.points,266);
+ assert.equal(settled.alreadyClaimed,false);
+ assert.equal(again.alreadyClaimed,true);
+ assert.equal(again.coins,settled.coins);
+ await assert.rejects(adapter.issue('a'),{status:429});
+ now+=COOLDOWN_MS;
+ assert.notEqual((await adapter.issue('a')).sessionId,sid);
+ assert.deepEqual(await adapter.verify('a',sid,good),retry);
+});
