@@ -390,6 +390,54 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .auth-pane select:focus { border-color:var(--auth-outline); outline:0; }
 .auth-pane select option { color:var(--auth-text); background:var(--auth-field); }
 
+
+/* Locked Figma onboarding frames 21:46, 21:74, 21:105. Native system bars
+   are not replicated. Flexible content pushes actions to the bottom when
+   space permits; compact or keyboard-open layouts remain scrollable. */
+#login:has(> .figma-auth-step) { background:#000; }
+.auth-pane.figma-auth-step {
+ --auth-canvas:#000; --auth-field:#121212; --auth-border:#363636;
+ --auth-text:#f5f5f5; --auth-hint:#a8a8a8; --auth-action:#1459d4; --auth-outline:#80b6ff;
+ --danger:#ff6978; --figma-press-overlay:rgba(128,182,255,.16);
+ width:min(100%,540px); min-height:var(--auth-viewport,100vh);
+ padding:0; gap:0; color:var(--auth-text); background:var(--auth-canvas);
+ font-family:Inter,system-ui,sans-serif; -webkit-tap-highlight-color:transparent;
+}
+.figma-auth-step .figma-step-header {
+ display:flex; align-items:center; gap:3px; min-height:53px; flex:none;
+ padding:0 16px 0 6px; border-bottom:1px solid var(--auth-border);
+}
+.figma-auth-step .figma-step-back {
+ display:grid; place-items:center; width:44px; min-width:44px; height:44px; padding:0;
+ background:transparent; color:var(--auth-text); border:0; border-radius:9px; order:0;
+}
+.figma-auth-step .figma-step-back::before {
+ content:""; display:block; width:24px; height:24px;
+ background:url("ui/figma-auth-back.svg") center/contain no-repeat;
+}
+.figma-auth-step .figma-step-title { margin:0; font:700 19px/1.2 Inter,system-ui,sans-serif; letter-spacing:normal; }
+.figma-auth-step .figma-step-body { display:flex; flex-direction:column; flex:1 0 auto; min-width:0; gap:14px; padding:16px; }
+.figma-auth-step .figma-step-heading { margin:0; font:700 25px/1.2 Inter,system-ui,sans-serif; letter-spacing:normal; color:var(--auth-text); }
+.figma-auth-step .figma-step-description { margin:0; font:400 15px/1.2 Inter,system-ui,sans-serif; color:var(--auth-hint); }
+.figma-auth-step .figma-step-note { margin:0; font:400 13px/1.25 Inter,system-ui,sans-serif; color:var(--auth-hint); }
+.figma-auth-step .figma-step-actions { display:flex; flex-direction:column; flex:none; gap:10px; padding:16px; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
+.figma-auth-step .figma-step-actions button { width:100%; min-height:48px; border-radius:10px; border:0; font:600 14px/1.2 Inter,system-ui,sans-serif; letter-spacing:normal; margin:0; padding:10px 14px; order:0; }
+.figma-auth-step .figma-step-actions :is(.auth-primary,.email-verify__primary) { background:var(--auth-action); color:#fff; }
+.figma-auth-step .figma-step-actions :is(.auth-secondary,.email-verify__secondary,.email-verify__alternative) { background:#262626; color:var(--auth-text); }
+.figma-auth-step .figma-step-actions .email-verify__alternative { color:var(--danger); }
+.figma-auth-step button:not(:disabled):active { box-shadow:inset 0 0 0 999px var(--figma-press-overlay); }
+.figma-auth-step .auth-field input { height:60px; border-radius:12px; font:400 14px/1.2 Inter,system-ui,sans-serif; }
+.figma-auth-step .kiro-field { margin:0; }
+.figma-auth-step .kiro-field:not(:focus-within):not(.kiro-invalid) .kiro-field-help {
+ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+.figma-auth-step .figma-verification-card { display:flex; flex-direction:column; gap:6px; padding:14px; background:var(--auth-field); border-radius:12px; }
+.figma-auth-step .figma-verification-card h3 { margin:0; font:600 16px/1.2 Inter,system-ui,sans-serif; }
+.figma-auth-step .figma-verification-card p { margin:0; font:400 13px/1.25 Inter,system-ui,sans-serif; color:var(--auth-hint); overflow-wrap:anywhere; }
+.figma-auth-step .figma-verification-card .email-verify__address { padding:0; border:0; border-radius:0; }
+.figma-auth-step { animation:figma-auth-forward .22s cubic-bezier(.2,.75,.25,1) both; }
+@media (prefers-reduced-motion:reduce) { .auth-pane.figma-auth-step { animation:none; } }
+
 /* Locked Figma frames 27:60 and 27:97. The Android host owns actual system bars.
    Use the content region (775 logical px), not a fixed 390x844 screenshot. */
 #startup {

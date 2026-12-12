@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {server} = require('../server.cjs');
 
@@ -60,6 +62,36 @@ async function authPage(browser, flow) {
   return {page};
 }
 
+async function assertFigmaAuthStep(page, label) {
+  // The reference is the 390×775 content area. Native Android draws system bars.
+  await page.setViewportSize({width:390,height:775});
+  const pane = page.locator('.figma-auth-step');
+  await pane.evaluate(async el => {
+    await document.fonts.ready;
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
+  const back = pane.getByRole('button',{name:'Go back',exact:true});
+  const response = await page.request.get(new URL('ui/figma-auth-back.svg',page.url()).href);
+  assert.equal(response.ok(),true);
+  const image = await back.evaluate(el=>{
+    const style=getComputedStyle(el,'::before'),url=style.backgroundImage.match(/url\("(.+)"\)/)?.[1];
+    return {url,width:style.width,height:style.height};
+  });
+  assert.ok(image.url?.endsWith('/ui/figma-auth-back.svg'));
+  assert.equal(image.width,'24px');
+  assert.equal(image.height,'24px');
+  await assertHeight(page,'.figma-auth-step .figma-step-back',44);
+  const backBox=await back.boundingBox(),title=await pane.locator('.figma-step-title').boundingBox();
+  assert.ok(backBox.x+backBox.width<=title.x+1,`${label}: back control must precede the title`);
+  const heading = await pane.locator('.figma-step-heading').boundingBox();
+  const buttons = await pane.locator('.figma-step-actions').boundingBox();
+  assert.ok(Math.abs(heading.x-16)<=1, `${label}: heading left gutter`);
+  assert.ok(Math.abs(buttons.y+buttons.height-775)<=1,`${label}: actions not pinned to content bottom`);
+  if(process.env.KIRO_AUTH_CAPTURE_DIR){
+    fs.mkdirSync(process.env.KIRO_AUTH_CAPTURE_DIR,{recursive:true});
+    await page.screenshot({path:path.join(process.env.KIRO_AUTH_CAPTURE_DIR,label+'.png'),scale:'css',animations:'disabled'});
+  }
+}
 async function assertNoOverflow(page, label) {
   for (const [width, height] of [[320, 845], [360, 800], [390, 844], [411, 891], [411, 420]]) {
     await page.setViewportSize({width, height});
@@ -131,15 +163,18 @@ async function run() {
       await page.getByRole('button', {name:'Forgot password?'}).click();
       const pane = page.locator('.auth-recovery');
       await pane.waitFor();
-      assert.equal(await css(page, '.auth-recovery', 'background-color'), CANVAS);
-      assert.equal(await css(page, '.auth-recovery h1', 'font-size'), '28px');
-      assert.equal(await css(page, '.auth-recovery input', 'background-color'), FIELD);
+      assert.equal(await css(page, '.auth-recovery', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await css(page, '.auth-recovery h1', 'font-size'), '19px');
+      assert.equal(await css(page, '.auth-recovery h2', 'font-size'), '25px');
+      assert.equal(await css(page, '.auth-recovery input', 'background-color'), 'rgb(18, 18, 18)');
       await assertHeight(page, '.auth-recovery input', 60);
-      assert.equal(await css(page, '.auth-recovery .auth-primary', 'background-color'), ACTION);
-      assert.equal(await css(page, '.auth-recovery .auth-text', 'border-top-width'), '0px');
-      await page.getByRole('button', {name:'Continue'}).click();
-      assert.equal(await css(page, '.auth-recovery .auth-status', 'color'), DANGER);
-      assert.equal(await css(page, '.auth-recovery .auth-status', 'border-color'), DANGER);
+      assert.equal(await css(page, '.auth-recovery .auth-primary', 'background-color'), 'rgb(20, 89, 212)');
+      await assertHeight(page, '.auth-recovery .auth-primary',48);
+      assert.equal(await css(page, '.auth-recovery .auth-secondary', 'background-color'), 'rgb(38, 38, 38)');
+      await assertFigmaAuthStep(page,'recovery');
+      await page.getByRole('button', {name:'Send reset link'}).click();
+      assert.equal(await css(page, '.auth-recovery .auth-status', 'color'), 'rgb(255, 105, 120)');
+      assert.equal(await css(page, '.auth-recovery .auth-status', 'border-color'), 'rgb(255, 105, 120)');
       await assertNoOverflow(page, 'recovery');
       await assertPrimaryReachable(page, '.auth-recovery .auth-primary', 'recovery');
       await page.close();
@@ -150,16 +185,17 @@ async function run() {
       const {page} = await authPage(browser, 'verify');
       const pane = page.locator('.email-verify');
       await pane.waitFor();
-      assert.equal(await css(page, '.email-verify', 'background-color'), CANVAS);
-      assert.equal(await css(page, '.email-verify__title', 'font-size'), '28px');
-      assert.equal(await css(page, '.email-verify__address', 'background-color'), FIELD);
-      assert.equal(await css(page, '.email-verify__primary', 'background-color'), ACTION);
-      assert.equal(await css(page, '.email-verify__secondary', 'border-color'), OUTLINE);
-      await assertHeight(page, '.email-verify__primary', 44);
+      assert.equal(await css(page, '.email-verify', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await css(page, '.email-verify__title', 'font-size'), '25px');
+      assert.equal(await css(page, '.figma-verification-card', 'background-color'), 'rgb(18, 18, 18)');
+      assert.equal(await css(page, '.email-verify__primary', 'background-color'), 'rgb(20, 89, 212)');
+      assert.equal(await css(page, '.email-verify__secondary', 'background-color'), 'rgb(38, 38, 38)');
+      await assertHeight(page, '.email-verify__primary', 48);
       assert.equal(await page.locator('.email-verify__address').textContent(), 'owner@example.test');
+      await assertFigmaAuthStep(page,'verification');
       await page.locator('.email-verify__secondary').click();
       await page.waitForFunction(() => document.querySelector('.email-verify__status')?.textContent.includes('sent'));
-      assert.equal(await css(page, '.email-verify__status', 'color'), TEXT);
+      assert.equal(await css(page, '.email-verify__status', 'color'), 'rgb(245, 245, 245)');
       assert.ok((await page.evaluate(() => window.authCalls)).includes('resend'));
       assert.equal(await page.locator('.email-verify__secondary').isDisabled(), true);
       await page.waitForFunction(() => !document.querySelector('.email-verify__primary').disabled);
@@ -244,6 +280,15 @@ async function run() {
       await assertNoOverflow(page,'welcome');
       await page.evaluate(()=>window.finishBootstrap({complete:false,uid:'fixture'}));
       await page.locator('#login').waitFor({state:'visible'});
+      await page.locator('.kiro-onboarding-fields.figma-auth-step').waitFor();
+      assert.equal(await css(page, '.kiro-onboarding-fields', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await page.locator('.kiro-onboarding-fields h2').textContent(),'Make it yours');
+      await assertHeight(page,'#onboard-firstName',60);
+      await assertHeight(page,'.kiro-onboarding-fields .auth-primary',48);
+      assert.equal(await page.locator('#onboard-bio').isVisible(),false);
+      await assertFigmaAuthStep(page,'profile-completion');
+      await assertNoOverflow(page,'profile completion');
+      await assertPrimaryReachable(page,'.kiro-onboarding-fields .auth-primary','profile completion');
       assert.equal(await page.locator('#startup').isVisible(),false);
       await page.close();
     }

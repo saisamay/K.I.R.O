@@ -218,6 +218,17 @@ function setFeedback(p,text,tone=''){
  p.textContent=text;
  if(tone)p.dataset.tone=tone;else delete p.dataset.tone;
 }
+// Common locked Figma step header (21:46, 21:74, 21:105).
+// Back never bypasses an account gate; each caller supplies its safe action.
+function figmaAuthStep(pane,title,back){
+ pane.classList.add('figma-auth-step');
+ const header=el('header','','figma-step-header');
+ back.className='figma-step-back';back.textContent='';back.setAttribute('aria-label','Go back');
+ header.append(back,el('h1',title,'figma-step-title'));
+ const body=el('div','','figma-step-body'),actions=el('div','','figma-step-actions');
+ pane.replaceChildren(header,body,actions);
+ return {body,actions};
+}
 function recoveryPane(prefill=''){
  setAuthState('password-recovery');
  clearVerificationPane();
@@ -226,23 +237,25 @@ function recoveryPane(prefill=''){
  const back=el('button','←','auth-back');back.type='button';back.setAttribute('aria-label','Back to login');
  const goBack=()=>{if(authPane!==pane)return;clearVerificationPane();authMode='login';authForm()};
  back.onclick=goBack;
- pane.append(back,el('h1','Reset your password'),el('p','Enter the email address for your Kiro account. We will send a reset link if one exists.'));
- const {box,input}=authField('Email','email',160);input.autocomplete='email';input.value=prefill||'';pane.append(box);
- const feedback=authFeedback();pane.append(feedback);
- const submit=el('button','Continue','auth-primary');submit.type='button';pane.append(submit);
- const cancel=el('button','Back to login','auth-text');cancel.type='button';cancel.onclick=goBack;pane.append(cancel);
+ const {body,actions}=figmaAuthStep(pane,'Reset password',back);
+ body.append(el('h2','Find your account','figma-step-heading'),el('p','Enter the email associated with your Kiro account.','figma-step-description'));
+ const {box,input}=authField('Email address','email',160);input.autocomplete='email';input.value=prefill||'';body.append(box);
+ body.append(el('p','If the account exists, you will receive password reset instructions.','figma-step-note'));
+ const feedback=authFeedback();body.append(feedback);
+ const submit=el('button','Send reset link','auth-primary');submit.type='button';actions.append(submit);
+ const cancel=el('button','Back to login','auth-secondary');cancel.type='button';cancel.onclick=goBack;actions.append(cancel);
  const send=async()=>{
   if(authPane!==pane)return;
   setFeedback(feedback,'');
   if(!input.value.trim()||!input.checkValidity()){setFeedback(feedback,'Enter the email address for your account.','error');input.focus();return}
   submit.disabled=cancel.disabled=true;submit.setAttribute('aria-busy','true');submit.textContent='Sending…';
   try{await auth.reset(input.value.trim());if(authPane!==pane)return;setFeedback(feedback,'If that address has a Kiro account, check its inbox for a reset link.','success');submit.textContent='Email sent'}
-  catch(e){if(authPane!==pane)return;setFeedback(feedback,e.message||'Could not send the reset link. Check your connection and try again.','error');submit.textContent='Continue'}
+  catch(e){if(authPane!==pane)return;setFeedback(feedback,e.message||'Could not send the reset link. Check your connection and try again.','error');submit.textContent='Send reset link'}
   finally{submit.disabled=cancel.disabled=false;submit.setAttribute('aria-busy','false')}
  };
  submit.onclick=send;
  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();send()}});
- $('#login').append(pane);input.focus();
+ $('#login').append(pane);
 }
 function gate(title,description){
  clearVerificationPane();
@@ -330,7 +343,7 @@ function profileGate(next){
   input.addEventListener('blur',()=>{if(key==='username')input.value=value(key);mark(key,validation(key));});
   input.addEventListener('input',()=>{if(key==='username'||input.getAttribute('aria-invalid')==='true')mark(key,validation(key));});
  }
- g.action('Create profile',async()=>{
+ const submit=g.action('Continue',async()=>{
   let firstInvalid=null;for(const key of Object.keys(fields)){const error=validation(key);mark(key,error);if(error&&!firstInvalid)firstInvalid=key;}
   if(firstInvalid){g.feedback.textContent='Check the highlighted fields.';focusField(firstInvalid);return;}
   const body=Object.fromEntries(Object.keys(fields).map(key=>[key,value(key)]));username.value=body.username;
@@ -340,7 +353,16 @@ function profileGate(next){
    throw e;
   }
   await access(next);
- });g.cancel();
+ });
+ const back=g.cancel();
+ const {body,actions}=figmaAuthStep(g.pane,'Complete your profile',back);
+ body.append(el('h2','Make it yours','figma-step-heading'),el('p','Choose your unique identity on Kiro.','figma-step-description'));
+ for(const key of ['firstName','lastName','username'])body.append(fields[key].box);
+ // Bio remains part of the existing submission contract, with an empty value
+ // on this approved three-field onboarding form. It can be edited in Profile.
+ fields.bio.box.hidden=true;body.append(fields.bio.box);
+ body.append(el('p','Your username must be unique.','figma-step-note'),g.feedback);
+ actions.append(submit);
 }
 function connectionGate(next){
  setAuthState('network-error');

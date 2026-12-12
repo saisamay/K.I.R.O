@@ -13,14 +13,18 @@ function harness(overrides={}){
  const context={document:{createElement:x=>new Element(x)},Date:{now:()=>now},setTimeout:()=>1,clearTimeout:()=>{}};
  vm.runInNewContext(fs.readFileSync('Android-App/app/src/main/assets/email-verification.js','utf8'),context);
  const panel=context.KiroEmailVerificationUI.mount({titleId:'verify-title',email:'owner@example.test',check:async()=>false,resend:async()=>{},change:async()=>{},...overrides});
- const [,, ,email,,primary,resend,change,,status]=panel.element.children;
- return {panel,email,primary,resend,change,status,advance(ms){now+=ms}};
+ const [header,body,actions]=panel.element.children;
+ const [,,card,,status]=body.children;
+ const [,,email]=card.children;
+ const [primary,resend,change]=actions.children;
+ const [back]=header.children;
+ return {panel,email,primary,resend,change,back,status,advance(ms){now+=ms}};
 }
 test('keeps unverified accounts on the instructions and uses a visible address',async()=>{
  const t=harness();
  assert.equal(t.panel.element.attrs['aria-labelledby'],'verify-title');
  assert.equal(t.email.textContent,'owner@example.test');
- assert.equal(t.primary.textContent,'I verified my email');
+ assert.equal(t.primary.textContent,'I have verified my email');
  await t.primary.onclick();assert.match(t.status.textContent,/not verified yet/i);
 });
 test('resend cools down after a successful send and prevents click racing',async()=>{
@@ -36,9 +40,10 @@ test('resend cools down after a successful send and prevents click racing',async
 test('an initial send failure is actionable and another address signs out',async()=>{
  let changes=0;
  const t=harness({initialStatus:false,change:async()=>{changes++}});
- assert.match(t.status.textContent,/resend email/i);
+ assert.match(t.status.textContent,/resend verification email/i);
  assert.equal(t.resend.disabled,false);
  await t.change.onclick();assert.equal(changes,1);
+ await t.back.onclick();assert.equal(changes,2);
 });
 test('provider throttling is reported without displaying raw Firebase errors',async()=>{
  const t=harness({resend:async()=>{throw Object.assign(Error('internal'),{code:'auth/too-many-requests'})}});

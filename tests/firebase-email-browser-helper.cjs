@@ -29,16 +29,16 @@ async function signUpThroughScroll(page,label){
  await button('Sign up').click();
  await page.getByRole('heading',{name:'Verify your email'}).waitFor();
  assert.equal(await button('Profile').isVisible(),false);
- await button('I verified my email').click();
+ await button('I have verified my email').click();
  await page.getByText(/not verified yet/i).waitFor();
  await verifyFromTestInbox(email);
- await button('I verified my email').click();
+ await button('I have verified my email').click();
  await button('Skip for now').click();
  const username=label+'_'+id;
  await page.getByLabel('Username',{exact:true}).fill(username);
  await page.getByLabel('First name',{exact:true}).fill('Kiro');
  await page.getByLabel('Last name',{exact:true}).fill('Tester');
- await button('Create profile').click();
+ await button('Continue').click();
  await page.getByRole('heading',{name:'Play something'}).waitFor();
  return {email,password,username};
 }

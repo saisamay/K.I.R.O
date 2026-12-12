@@ -4,8 +4,11 @@ const fs = require('node:fs');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {server} = require('../server.cjs');
 const samples = Number(process.env.KIRO_SAMPLES || 1);
-const source = fs.readFileSync('Android-App/app/src/main/assets/scroll.js', 'utf8')
-  .replace('async function access(next){', '$&window.entries++;')
+const accessDeclaration = /async function access\(next,[^\n]+\)\s*\{/;
+const scrollSource = fs.readFileSync('Android-App/app/src/main/assets/scroll.js', 'utf8');
+assert.match(scrollSource, accessDeclaration, 'Startup instrumentation must attach to access()');
+const source = scrollSource
+  .replace(accessDeclaration, '$&window.entries++;')
   .replace('function gateReset(){', '$&window.resets++;');
 
 async function run() {
@@ -95,7 +98,7 @@ async function run() {
     await page.fill('#onboard-lastName','Player');
     await page.fill('#onboard-username','test_player');
     complete=true;
-    await page.getByRole('button',{name:'Create profile'}).click();
+    await page.getByRole('button',{name:'Continue'}).click();
     await page.waitForSelector('#shell:visible');
     assert.deepEqual(await page.evaluate(()=>requests.map(r=>r.path).filter(p=>p==='session-bootstrap'||p==='onboarding-complete').slice(-2)),
       ['onboarding-complete','session-bootstrap']);
