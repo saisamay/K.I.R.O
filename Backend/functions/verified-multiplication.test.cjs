@@ -16,3 +16,17 @@ test('replays issued questions and derives combo points from accepted choices on
  assert.equal(replay(c,[...correct,50]).ok,false);
  assert.equal(replay({...c,seed:-1},correct).ok,false);
 });
+
+test('verified question generation never draws from ambient randomness',()=>{
+ const saved=Math.random;
+ try {
+  Math.random=()=>{throw Error('A verified round must use only the issued seed');};
+  for(const seed of [0,1,10,12345,0xffffffff]){
+   const c={seed,difficulty:'medium'};
+   const first=math.generateSet(c.difficulty,10,c.seed);
+   assert.equal(first.length,10);
+   assert.deepEqual(math.generateSet(c.difficulty,10,c.seed),first);
+   assert.equal(replay(c,first.map(q=>q.answer)).correct,10);
+  }
+ }finally{Math.random=saved;}
+});

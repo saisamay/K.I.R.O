@@ -37,7 +37,7 @@
     while (values.size < 4) {
       const pool = rnd() < .45 ? plausible : offsets.map((offset) => q.answer + offset);
       let candidate = pool[Math.floor(rnd() * pool.length)];
-      if (rnd() < .25) candidate = q.answer + (rnd() < .5 ? -1 : 1) * randInt(4, Math.max(6, q.answer));
+      if (rnd() < .25) candidate = q.answer + (rnd() < .5 ? -1 : 1) * randInt(4, Math.max(6, q.answer), stable ? rnd : undefined);
       candidate = Math.max(0, Math.round(candidate));
       if (candidate !== q.answer || values.size < 1) values.add(candidate);
       if (values.size >= 8) break;

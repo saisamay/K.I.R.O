@@ -22,7 +22,7 @@ const manifest=Object.freeze({
  chess:{file:'rules.js',verifierId:'chess-solo-v1',sourceHash:'83fea0787d4638102a55a26921dd0bb3d26d1f07297fc4d87237ddc6f1a186cc'},
  'block-puzzle':{file:'rules.js',verifierId:'block-puzzle-v1',sourceHash:'25b4b26ca88101b66aed389ac5b35a6722d7072b78850edffc5ca4d804ace13c'},
  'tower-stack':{file:'engine.js',verifierId:'tower-stack-v1',sourceHash:'554538841054d20342c82b57912ec9a5ea0e097edede8a0dcd9fda862b0c7ede'},
- 'multiplication-master':{file:'rules.js',verifierId:'multiplication-master-v1',sourceHash:'801d03514489b82a7b20fe7147e67963281d1a9789cf9466580e2214c48accc1'},
+ 'multiplication-master':{file:'rules.js',verifierId:'multiplication-master-v1',sourceHash:'e6d5b85b0973a59675a09148bb9daa25a49b4df3de9b02b13f58687dc71168cd'},
  'tic-tac-toe':{file:'rules.js',verifierId:'tic-tac-toe-v1',sourceHash:'e7fc1616db20441ff2be7c06cdc21d38256bede8c46692e86e223d293dd00a5f'},
  'connect-four':{file:'rules.js',verifierId:'connect-four-seeded-v1',sourceHash:'ec0aa751885bd465fb282e1163a42aa82b8c8be8e9a2879c007f3fbead2d31fa'},
  'color-flow':{file:'rules.js',verifierId:'color-flow-v1',sourceHash:'5f1cd0b0eef920e787e029fef0b4a9cd47e5408a9932e8f943194ba180c459ac'},
