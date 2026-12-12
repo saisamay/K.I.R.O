@@ -253,6 +253,9 @@ async function run() {
     const player = page.locator('#game-dialog');
     await page.waitForFunction(()=>typeof window.releaseCatalogueForTest==='function');
     assert.equal(await player.getAttribute('data-phase'),'loading');
+    await player.getByRole('heading',{name:'How to play',exact:true}).waitFor({timeout:1000});
+    await player.getByText('Getting the game ready…',{exact:true}).waitFor();
+    assert.ok(requests.some(path=>path.endsWith('/console/console.js')),'game assets should start while the catalogue is waiting');
     assert.equal(await player.getByRole('button',{name:'Start',exact:true}).count(),0,'legacy Start leaked during catalogue check');
     assert.equal(await player.locator('#game-mode').isVisible(),false);
     assert.equal(await player.locator('#game-social-menu').isVisible(),false);

@@ -2814,37 +2814,51 @@ async function openIsolated(game,loadSource,requestId,current,report){
   report(phase,'failed',error);fail('Could not load the isolated game. Try again.');
  }
 }
-function showGameInstructions(game, startGame, options = [], verifiedStart = null) {
+function showGameInstructions(game, startGame, options = [], verifiedStart = null, entry = null) {
  const stage = $('#stage');
- const panel = el('section', '', 'kc kiro-game-entry');
- const art = el('div', '', 'kiro-game-entry-art');
- art.append(gameArt(game, {lazy:false}));
- const body = el('div', '', 'kiro-game-entry-copy');
- body.append(el('h2', 'How to play'), el('p', game.description));
- if (game.instructions && game.instructions !== game.description) body.append(el('p', game.instructions));
- body.append(...options);
- const controls = el('div', '', 'kc-controls');
- let beginning = false;
+ const panel = entry?.panel??el('section', '', 'kc kiro-game-entry');
+ const art = entry?.art??el('div', '', 'kiro-game-entry-art');
+ if(!entry)art.append(gameArt(game,{lazy:false}));
+ const body = entry?.body??el('div', '', 'kiro-game-entry-copy');
+ const copy=[el('h2','How to play'),el('p',game.description)];
+ if(game.instructions&&game.instructions!==game.description)copy.push(el('p',game.instructions));
+ body.replaceChildren(...copy,...options);
+ const controls=entry?.controls??el('div','','kc-controls');
+ controls.replaceChildren();
+ let beginning=false;
  async function begin(startRound) {
-  if (beginning) return;
-  beginning = true;
-  if (calls.isBusy() && game.mogPublication) {
-   beginning = false;
-   message('End the call before opening this game.', true);
-   return;
+  if(beginning)return;
+  beginning=true;
+  if(calls.isBusy()&&game.mogPublication){
+   beginning=false;message('End the call before opening this game.',true);return;
   }
   panel.remove();
-  userDialog.dataset.phase = 'playing';
+  userDialog.dataset.phase='playing';
   reportSystemBars();
   $('#close-game').focus({preventScroll:true});
   await startRound();
  }
- const start = b('Start', () => begin(startGame), 'kc-btn kc-primary brand-button');
- controls.append(start);
- if (verifiedStart) controls.append(b('Start verified round', () => begin(verifiedStart), 'kc-btn'));
- panel.append(art, body, controls);
- stage.append(panel);
- userDialog.dataset.phase = 'instructions';
+ if(startGame){
+  controls.append(b('Start',()=>begin(startGame),'kc-btn kc-primary brand-button'));
+  if(verifiedStart)controls.append(b('Start verified round',()=>begin(verifiedStart),'kc-btn'));
+  userDialog.dataset.phase='instructions';
+ }
+ if(!entry)panel.append(art,body,controls);
+ if(!panel.isConnected)stage.append(panel);
+ return {panel,art,body,controls};
+}
+const reviewedRulesMemo=new Map();
+function reviewedRulesStamp(gameId){
+ const folder=['snake','tower-stack','hidden-objects'].includes(gameId)?'engine.js':'rules.js';
+ const path=staticPrefix+'engines/'+gameId+'/'+folder;
+ if(reviewedRulesMemo.has(path))return reviewedRulesMemo.get(path);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ const task=fetch(path,{credentials:'same-origin',redirect:'error',signal:controller.signal}).then(async response=>{
+  if(!response.ok)throw Error('Reviewed game rules unavailable');
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ }).catch(err=>{reviewedRulesMemo.delete(path);throw err}).finally(()=>clearTimeout(timer));
+ reviewedRulesMemo.set(path,task);
+ return task;
 }
 async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false){
   const isolated=Boolean(g.mogPublication||loadSource);
@@ -2878,6 +2892,14 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   // Independent of public catalogue validity; no waiting on this for games
   // that cannot display verified controls. Server validates the later round.
   const verifiedStatus=auth.hosted&&(g.engine==='v2'||g.mogVerified)?getVerifiedGameStatus():null;
+  // A bundled public cover and instructions are safe to show before the
+  // catalogue resolves. Start and all reward actions stay gated on validation.
+  const earlyOfficial=!isolated&&mode==='practice'&&g.engine==='v2'&&built.some(item=>item.id===g.id&&item.engine==='v2');
+  const earlyEntry=earlyOfficial?showGameInstructions(g,null):null;
+  if(earlyEntry)$('#game-state').textContent='Getting the game ready…';
+  const officialAssets=earlyOfficial?Promise.all([
+   ensureEngine(g,report),loadScript(staticPrefix+'console/console.js').then(()=>report('console-script'))
+  ]).then(()=>null,error=>error):null;
   if(auth.hosted&&g.canonical){
    let fresh;
    try{fresh=catalogGame((await api('catalog-detail',{gameId:g.id})).game)}catch(error){
@@ -2903,7 +2925,8 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   }
 
   $('#game-social-menu').open=false;
-  $('#stage').replaceChildren();$('#game-action-notice').replaceChildren();
+  if(!earlyEntry)$('#stage').replaceChildren();
+  $('#game-action-notice').replaceChildren();
   $('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
   if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
   $('#game-controls').hidden=true;
@@ -2956,7 +2979,10 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   }else if(g.engine==='v2'){
     $('#game-controls').hidden=true;$('#game-state').textContent='Loading game…';
     phase='game-assets';
-    await Promise.all([ensureEngine(g,report),loadScript(staticPrefix+'console/console.js').then(()=>report('console-script'))]);
+    if(officialAssets){
+     const assetError=await officialAssets;
+     if(assetError)throw assetError;
+    }else await Promise.all([ensureEngine(g,report),loadScript(staticPrefix+'console/console.js').then(()=>report('console-script'))]);
     if(!current())return;
     phase='console-open';
     $('#game-state').textContent='Unverified preview results · no online coins';
@@ -2996,7 +3022,9 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
      try{
       $('#game-state').textContent='Preparing verified round…';
       const operationId=crypto.randomUUID();
-      const {challenge:c}=await api('verified-play-start',{gameId:g.id,operationId});
+      const [{challenge:c},stamp]=await Promise.all([
+       api('verified-play-start',{gameId:g.id,operationId}),reviewedRulesStamp(g.id)
+      ]);
       if(!current())return;
       if(!c||c.gameId!==g.id||c.verifierId!==verifierId||c.versionId!==g.activeVersionId||!/^[a-f0-9]{64}$/.test(c.sourceHash)||typeof c.sessionId!=='string'||!/^[0-9a-z_-]{1,128}$/i.test(c.sessionId)||
           !Number.isSafeInteger(c.expiresAt)||c.expiresAt<=Date.now())throw Error('Invalid verified challenge');
@@ -3008,11 +3036,6 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
       }else if(!['2048','connect-four'].includes(g.id)&&(!['easy','medium','hard','expert','normal'].includes(c.difficulty)||!Number.isSafeInteger(c.level)||c.level<1))throw Error('Invalid puzzle settings');
       if(['sudoku','2048','water-sort','color-flow','word-connect','tic-tac-toe','multiplication-master','block-puzzle','tower-stack','chess','hidden-objects','bubble-shooter'].includes(g.id)&&
         (!Number.isSafeInteger(c.maxActions)||c.maxActions<1||c.maxActions>4096))throw Error('Invalid trace limit');
-      const path='engines/'+g.id+'/'+(['snake','tower-stack','hidden-objects'].includes(g.id)?'engine.js':'rules.js');
-      const reviewed=await fetch(staticPrefix+path,{credentials:'same-origin',redirect:'error'});
-      if(!reviewed.ok)throw Error('Reviewed game rules unavailable');
-      const stamp=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await reviewed.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
-      if(!current())return;
       if(stamp!==c.sourceHash)throw Error('This version is not approved for verified play');
       v2Console.destroy();
       v2Console=makeConsole(c);
@@ -3020,7 +3043,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
       $('#game-state').textContent='Verified round · 500 points earn 1 coin. Time keeps running if paused.';
       v2Console.start();
      }catch(error){if(current()){report('verified-start','failed',error);playerError(g,'Could not start a verified round. Please retry.');}}
-    }:null);
+    }:null,earlyEntry);
     trace(phase);
   }else {await loadScript('games.js');if(userDialog.hidden||seq!==openingSeq)return;playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},

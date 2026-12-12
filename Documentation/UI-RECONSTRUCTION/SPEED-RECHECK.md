@@ -15,3 +15,19 @@ Reference: [The App Speed Checklist](https://app.notion.com/p/The-App-Speed-Chec
 - Idle calls: ordinary screens move from 6.5 s to 11 s between finished idle polls (about 41% fewer polls at negligible latency, or about 39% with the observed 0.5 s common round trip). The Active and Chats intervals stay 5.5 s and 6.5 s; hidden pages do not poll. After idle errors, back off rather than doubling down. This is cadence math, not a measured end-to-end speed gain.
 - Reload: route the action through the exact protected Android entry point. Keep cookies and storage; show a loading status and a clear retry/reconnect path.
 - Confirm catalog and signed-in wallet were not changed by performance refactors. Record native full-screen checks and compare reload timings on the named build before making a speed claim.
+
+## Built-in game loading follow-up
+
+On the installed speed build, Samsung Chess took 3.07 s to show instructions
+but only 163 ms from Start to a playable board. Hidden Objects took 1.14 s and
+239 ms respectively. The new path paints the known public instructions first
+and loads its immutable engine in parallel with the fresh catalog validation.
+Start remains unavailable until both complete. Verified Start checks the issued
+challenge and signed source hash together; every proof is still server-verified.
+
+Controlled Chromium comparison (three fresh contexts per build; same 1.2 s
+catalog wait and 500 ms asset delay): Chess median tap-to-instructions
+**1.87 s → 73 ms**, tap-to-Start enabled **1.88 s → 1.38 s**, and
+Start-to-board **99 ms → 90 ms**. These are not live Samsung comparisons.
+All 15 built-ins passed real input and state assertions; both starters passed.
+No fullscreen CSS or visual change included.
