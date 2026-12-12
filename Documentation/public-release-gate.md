@@ -44,3 +44,23 @@ Verify the APK certificate and hash, then install it cleanly on physical Android
 without a staging link. For Google Play, produce the equivalent signed
 `:app:bundleRelease` and use Play App Signing. Never label the unsigned release
 smoke-test output or a signed private QA build as the public APK.
+
+## Selected route: Spark + Vercel (noncommercial beta)
+
+Keep Firebase Spark and the same Vercel API implementation in Mumbai. Do not
+reuse or expose either existing test deployment. Provision a separate Spark
+project for public Auth and Firestore (create the database in Mumbai), a
+separate Vercel project for public traffic, and a separate keyless runtime
+identity. For Vercel Hobby, remain within its personal/noncommercial eligibility
+and quotas; do not enable a paid plan or attach Cloud Billing as a workaround.
+
+Set the production build's `FIREBASE_WEB_CONFIG` and `KIRO_FIREBASE_PROJECT`
+to the new Firebase web app. Set the `KIRO_PUBLIC_*` runtime values only in the
+new Vercel project's Production environment; `KIRO_PRIVATE_VERCEL_PROJECT`
+and `KIRO_STAGING_FIREBASE_PROJECT` identify the forbidden staging resources.
+The Google provider must require the exact Vercel issuer and audience, owner
+and project IDs, and `assertion.environment == 'production'`. Grant only the
+required Firestore data and Auth lookup permissions to the new runtime service
+account. Do not widen staging's preview-only provider or use a service-account
+key. Deploy initially with access protection, seed canonical catalog records
+without copying staging users, and remove protection only after acceptance.
