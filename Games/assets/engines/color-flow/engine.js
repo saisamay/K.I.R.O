@@ -54,6 +54,7 @@
       let startIndex = -1;
       let startX = 0, startY = 0;
       let suppressClick = 0;
+      let terminalPointer = null;
       let active = false, destroyed = false, done = false;
       let seed = 1;
 
@@ -289,6 +290,12 @@
         if (drawing && moved) suppressClick = Date.now() + 320;
         if (drawing && !moved && active && !done && lastIndex === startIndex) {
           extend(startIndex);
+          // The last tap may open results before the browser dispatches its
+          // corresponding click. Do not let that click activate a result
+          // button now occupying the same position on short viewports.
+          if (done && event.type === 'pointerup') {
+            terminalPointer = {id: event.pointerId, x: event.clientX, y: event.clientY, until: performance.now() + 400};
+          }
           suppressClick = Date.now() + 320;
         }
         drawing = false;
@@ -306,6 +313,15 @@
         extend(index);
       }
 
+      const offTerminalClick = K.listen(document, 'click', (event) => {
+        if (!terminalPointer || performance.now() > terminalPointer.until ||
+            (event.pointerId > 0 && event.pointerId !== terminalPointer.id) ||
+            Math.hypot(event.clientX - terminalPointer.x, event.clientY - terminalPointer.y) > 8 ||
+            event.detail === 0) return;
+        terminalPointer = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
       const offMove = K.listen(document, 'pointermove', pointerMove, { passive: true });
       const offUp = K.listen(document, 'pointerup', pointerUp);
       const offCancel = K.listen(document, 'pointercancel', pointerUp);
@@ -423,7 +439,7 @@
         destroy() {
           destroyed = true; active = false;
           if (fitStage) fitStage.disconnect();
-          offMove(); offUp(); offCancel();
+          offMove(); offUp(); offCancel(); offTerminalClick();
           wrap.remove();
         }
       };
