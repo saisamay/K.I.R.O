@@ -1,5 +1,12 @@
 :root {
   /* Samsung A34, Instagram 459, dark mode. See Documentation/ui-reconstruction. */
+  --auth-canvas:#152127;
+  --auth-field:#172025;
+  --auth-border:#4b4d4f;
+  --auth-text:#f3f4f5;
+  --auth-hint:#a1a4a8;
+  --auth-action:#0064e0;
+  --auth-outline:#4599fe;
   --chrome-header:#0c1014;
   --chrome-bar:#191c1f;
   --chrome-ink:#f5f5f5;
@@ -159,9 +166,9 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-share-message { background:var(--surface); border-radius:13px; padding:10px; }
 #game-action-notice:empty { display:none; }
 .playbody { background:var(--canvas); border-color:var(--line); }
-#login { background:var(--canvas); }
-#auth-form, .ke-balance { background:var(--surface); border-color:var(--line); }
-#auth-form .wordmark, .ke-balance h1, .ke-balance h2 { color:var(--blue); }
+#login { background:var(--auth-canvas); padding:0; }
+.ke-balance { background:var(--surface); border-color:var(--line); }
+.ke-balance h1, .ke-balance h2 { color:var(--blue); }
 .authgate { background:var(--surface); }
 @media (max-width:350px) {
  :root { --gutter:12px; }
@@ -261,3 +268,27 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 
 .dm-game-card-art > .kiro-generated-cover { width:100%; height:100px; border-radius:10px; }
 .dm-game-card-art .kiro-cover-initial { font-size:30px; }
+
+#auth-form { width:min(100%,540px); min-height:100dvh; padding:env(safe-area-inset-top) 16px max(6dvh,env(safe-area-inset-bottom)); border:0; border-radius:0; background:var(--auth-canvas); color:var(--auth-text); display:flex; flex-direction:column; }
+.auth-brand { min-height:40dvh; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; }
+#auth-form .wordmark { color:var(--auth-text); }
+#auth-form .auth-brand p, #auth-form .auth-brand h1 { margin:0; }
+#auth-form .auth-brand #auth-mode { color:var(--auth-hint); }
+.auth-fields { display:grid; gap:12px; }
+.auth-field, .auth-password { position:relative; display:block; }
+#auth-form .auth-field input { height:60px; margin:0; padding:21px 16px 5px; color:var(--auth-text); background:var(--auth-field); border:1px solid var(--auth-border); border-radius:16px; font-size:16px; }
+.auth-field span { position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--auth-hint); font-size:14px; pointer-events:none; }
+.auth-field input:focus + span, .auth-field input:not(:placeholder-shown) + span { top:6px; transform:none; font-size:12px; }
+#auth-form .auth-password input { padding-right:54px; }
+#auth-form button { min-height:44px; margin:0; font:600 14px system-ui,sans-serif; border-radius:999px; }
+#auth-form #auth-visibility { position:absolute; right:2px; top:0; height:100%; width:48px; display:grid; place-items:center; color:var(--auth-text); padding:0; border:0; background:transparent; }
+#auth-form #auth-submit { background:var(--auth-action); color:white; border:0; }
+#auth-form #auth-reset { border:0; color:var(--auth-text); }
+#auth-form #auth-toggle { margin-top:auto; border:1px solid var(--auth-outline); color:var(--auth-outline); background:var(--auth-field); }
+#auth-form #auth-error { margin:0; }
+#auth-form #auth-error:empty { display:none; }
+#auth-form[data-mode=signup] .auth-brand { align-items:flex-start; text-align:start; min-height:18dvh; }
+@media (max-height:600px) {
+ #auth-form { gap:12px; padding-block:12px; }
+ .auth-brand { min-height:80px; }
+}

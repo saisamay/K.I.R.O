@@ -2,10 +2,16 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' wss://*.livekit.cloud https://*.livekit.cloud https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"><link rel="stylesheet" href="console/console.css"><link rel="stylesheet" href="kiro-ui.css"><link rel="stylesheet" href="call.css"></head><body>
 <section id="startup" aria-live="polite"><p class="wordmark">Kiro</p><p>Opening Kiro…</p><button id="startup-retry" hidden>Reload Kiro</button></section>
-<section id="login" hidden aria-labelledby="login-title"><form id="auth-form"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p><label for="email">Email</label><input id="email" type="email" autocomplete="email" maxlength="160" required>
-<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="100" required>
+<section id="login" hidden aria-labelledby="login-title"><form id="auth-form">
+<header class="auth-brand"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p></header>
+<div class="auth-fields">
+<label class="auth-field"><input id="email" type="email" autocomplete="email" maxlength="160" placeholder=" " required><span>Email</span></label>
+<div class="auth-password"><label class="auth-field"><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="100" placeholder=" " required><span>Password</span></label>
+<button type="button" id="auth-visibility" aria-label="Show password" aria-pressed="false" hidden></button></div>
 <label for="account-name" id="name-label" hidden>Display name</label><input id="account-name" autocomplete="nickname" maxlength="32" hidden>
-<p id="auth-error" role="status"></p><button class="brand-button" id="auth-submit" type="submit">Log in</button><button class="subtle" id="auth-toggle" type="button">Create account</button><button class="subtle" id="auth-reset" type="button" hidden>Reset password</button></form></section>
+<p id="auth-error" role="status"></p><button class="brand-button" id="auth-submit" type="submit">Log in</button>
+<button class="subtle" id="auth-reset" type="button" hidden>Reset password</button></div>
+<button class="subtle" id="auth-toggle" type="button">Create account</button></form></section>
 <section id="shell" hidden><header class="top"><strong class="wordmark">Kiro<span>.</span></strong><p id="screen-name"></p><button aria-label="Open inbox and friends" title="Inbox" id="inbox"></button></header>
 <p id="app-status" role="status" hidden></p><main id="screen"><section class="recovery"><h1>Loading Kiro…</h1><p>Preparing the game feed.</p></section></main>
 <nav id="tabs" aria-label="Kiro navigation">

@@ -131,7 +131,22 @@ function visibility(){
  setAuthState(user?'authenticated':'signed-out');
  $('#auth-mode').textContent=auth.hosted?'Sign in with your Kiro account.':'Offline preview account. Use a test password, not one you use elsewhere.';
 }
+function setPasswordVisibility(visible){
+ const password=$('#password'),toggle=$('#auth-visibility');
+ password.type=visible?'text':'password';
+ toggle.setAttribute('aria-pressed',String(visible));
+ toggle.setAttribute('aria-label',visible?'Hide password':'Show password');
+ toggle.replaceChildren(icon(visible?'eyeOff':'eye'));
+ toggle.hidden=!password.value;
+}
+$('#password').addEventListener('input',()=>{
+ if(!$('#password').value)setPasswordVisibility(false);
+ else $('#auth-visibility').hidden=false;
+});
+$('#auth-visibility').onclick=()=>setPasswordVisibility($('#password').type==='password');
 function authForm(){
+ setPasswordVisibility(false);
+ $('#auth-form').dataset.mode=authMode;
  $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';
  $('#auth-submit').textContent=authMode==='signup'?'Sign up':'Log in';
  $('#auth-toggle').textContent=authMode==='signup'?'Back to login':'Create account';
@@ -149,7 +164,7 @@ $('#auth-reset').onclick=async()=>{
 $('#auth-toggle').onclick=()=>{authMode=authMode==='signup'?'login':'signup';authForm()};
 $('#auth-form').onsubmit=async e=>{
  e.preventDefault();if(authBusy)return;authBusy=true;const start=performance.now();interactiveFrom=start;Object.keys(loginMetrics).forEach(k=>delete loginMetrics[k]);const submit=$('#auth-submit'),toggle=$('#auth-toggle'),reset=$('#auth-reset');submit.disabled=toggle.disabled=reset.disabled=true;submit.textContent=authMode==='signup'?'Creating account…':'Signing in…';$('#auth-error').textContent='';
- try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);measure('firebaseMs',start);$('#password').value='';await access(next)}
+ try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);measure('firebaseMs',start);$('#password').value='';setPasswordVisibility(false);await access(next)}
  catch(err){ const s=err.code||'';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
  finally{authBusy=false;submit.disabled=toggle.disabled=reset.disabled=false;submit.textContent=authMode==='signup'?'Sign up':'Log in'}
 };
