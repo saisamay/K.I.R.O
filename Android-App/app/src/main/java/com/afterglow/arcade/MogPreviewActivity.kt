@@ -5,6 +5,9 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.graphics.Color
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -39,13 +42,29 @@ class MogPreviewActivity : Activity() {
     private var game: WebView? = null
     private lateinit var root: LinearLayout
     private lateinit var notice: TextView
+    private lateinit var recoveryBar: LinearLayout
     private var loadDeadline: Runnable? = null
     private fun fail(text: String) {
         loadDeadline?.let(notice::removeCallbacks)
         loadDeadline = null
+        setGameplayVisible(false)
         notice.text = text
         setResult(RESULT_CANCELED)
         game?.visibility = View.INVISIBLE
+    }
+
+    private fun setGameplayVisible(visible: Boolean) {
+        recoveryBar.visibility = if (visible) View.GONE else View.VISIBLE
+        notice.visibility = if (visible) View.GONE else View.VISIBLE
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val bars = WindowInsetsCompat.Type.systemBars()
+        if (visible) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+        } else {
+            controller.show(bars)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +97,8 @@ class MogPreviewActivity : Activity() {
         bar.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(restart)
         notice = TextView(this).apply { text = "Loading game…"; setTextColor(Color.WHITE); setPadding(8, 8, 8, 8) }
-        root.addView(bar); root.addView(notice); setContentView(root)
+        recoveryBar = bar
+        root.addView(recoveryBar); root.addView(notice); setContentView(root)
         val source = intent.getStringExtra(EXTRA_SOURCE)
         intent.removeExtra(EXTRA_SOURCE)
         if (Build.VERSION.SDK_INT < 28 || source.isNullOrBlank() || source.toByteArray(Charsets.UTF_8).size > 120000) {
@@ -139,7 +159,9 @@ class MogPreviewActivity : Activity() {
                     if (game !== view || loadDeadline == null || url != documentUrl) return
                     loadDeadline?.let(notice::removeCallbacks)
                     loadDeadline = null
-                    notice.text = "Offline game · no coin rewards"
+                    // The shared instruction screen already discloses practice / rewards.
+                    // In actual play, reserve the whole safe viewport for authored content.
+                    setGameplayVisible(true)
                     setResult(RESULT_OK)
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
@@ -168,6 +190,7 @@ class MogPreviewActivity : Activity() {
                     fail("Game timed out. Restart or close to retry.")
                 }
                 loadDeadline = timeout
+                setGameplayVisible(false)
                 web.visibility = View.VISIBLE
                 notice.text = "Loading game…"
                 setResult(RESULT_CANCELED)

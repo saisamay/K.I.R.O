@@ -496,6 +496,7 @@
 
     return {
       open,
+      start: restoreOrStart,
       close: destroy,
       destroy,
       pause,

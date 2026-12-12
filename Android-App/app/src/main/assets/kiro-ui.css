@@ -307,11 +307,11 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 #game-dialog #game-controls { flex:0 0 auto; margin:0; }
 #game-dialog #stage > .kc { flex:1 1 auto; min-height:0; border:0; border-radius:0; box-shadow:none; background:var(--canvas); padding:0; }
 #game-dialog .kc-top, #game-dialog .kc-controls, #game-dialog .kc-status { flex:0 0 auto; }
-#game-dialog #stage > .kiro-isolated-intro { display:flex; flex-direction:column; gap:12px; }
-.kiro-isolated-cover { display:grid; flex:1 1 auto; min-height:0; overflow:hidden; border-radius:12px; background:var(--surface); }
-.kiro-isolated-cover > img { display:block; width:100%; height:100%; min-height:0; object-fit:contain; }
-.kiro-isolated-cover > .kiro-generated-cover { width:100%; height:100%; }
-.kiro-isolated-how { flex:0 0 auto; margin:0; color:var(--chrome-text); }
+#game-dialog #stage > .kiro-game-entry { display:flex; flex-direction:column; gap:12px; }
+.kiro-game-entry-art { display:grid; flex:1 1 auto; min-height:0; overflow:hidden; border-radius:12px; background:var(--surface); }
+.kiro-game-entry-art > img { display:block; width:100%; height:100%; min-height:0; object-fit:contain; }
+.kiro-game-entry-art > .kiro-generated-cover { width:100%; height:100%; }
+.kiro-game-entry-copy { flex:0 0 auto; margin:0; color:var(--chrome-text); }
 
 #game-dialog .kc-body { flex:1 1 auto; min-height:0; }
 #game-dialog .kc-stage { flex:1 1 auto; min-height:0; max-height:none; border-radius:0; }
@@ -569,3 +569,17 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
  .totp-step .totp-code { margin-top:22px; }
  .totp-step .totp-code-help { margin-top:20px; }
 }
+
+#game-dialog #stage > .kc[hidden],
+#game-dialog[data-phase="playing"] :is(#game-social-menu,#game-mode) { display:none; }
+.kiro-game-entry { overflow-y:auto; }
+.kiro-game-entry-copy { padding-inline:12px; overflow-wrap:anywhere; }
+.kiro-game-entry-copy h2 { margin:0; font-size:1rem; }
+.kiro-game-entry-copy p { margin:6px 0; }
+#game-dialog .kiro-game-entry-art { flex:1 0 5rem; }
+
+.kiro-owner-tile { position:relative; min-width:0; }
+.kiro-owner-tile .tile { width:100%; touch-action:pan-y; }
+.kiro-owner-tile > .kiro-icon-button { position:absolute; top:2px; right:2px; min-width:44px; min-height:44px; background:#000b; color:#fff; }
+.kiro-delete-action { color:var(--danger,#ff6978); }
+.kiro-delete-action svg { width:20px; height:20px; vertical-align:middle; margin-inline-end:8px; }

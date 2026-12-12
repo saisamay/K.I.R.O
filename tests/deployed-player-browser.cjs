@@ -65,12 +65,12 @@ export const cloudAuth = {
   resolveTotp: async () => (${JSON.stringify({ uid: 'pilot', verified: true })}),
   beginTotp: async () => ({}), finishTotp: async () => ({}), cancelTotp: async () => {},
   checkVerification: async () => ({ verified: true }), resendVerification: async () => ({}),
-  api: async (apiPath) => {
+  api: async (apiPath,body) => {
     const fixtures = {
       'session-bootstrap': { uid: 'pilot', complete: true, profile: ${JSON.stringify(profile)}, catalog: { games: ${JSON.stringify(catalog)}, nextCursor: null } },
       'home-data': { uid: 'pilot', profile: ${JSON.stringify(profile)}, saved: { items: ${JSON.stringify(games.map(game=>game.id))}, nextCursor: null }, published: [], creator: null },
       'catalog-page': { games: ${JSON.stringify(catalog)}, nextCursor: null },
-      'catalog-detail': { game: ${JSON.stringify(games[0])} },
+      'catalog-detail': { game: ${JSON.stringify(catalog)}.find(game=>game.id===body?.gameId) },
       'mog-publication-source': { sourceHtml: ${JSON.stringify(isolatedSource)} },
       'catalog-by-ids': { games: [] },
       'my-games': { games: [] },
@@ -269,7 +269,7 @@ async function run() {
         await trigger.scrollIntoViewIfNeeded();
         await trigger.tap();
         const board = player.locator('.kc-stage');
-        await player.locator('.kc-controls .kc-primary').tap();
+        await player.locator('.kiro-game-entry .kc-primary').tap();
         const pause = player.getByRole('button', { name: 'Pause', exact: true });
         await pause.waitFor();
         await pause.tap();
@@ -298,7 +298,7 @@ async function run() {
           await tap(page.locator('#tabs'), 'Game Scroll');
           await trigger.scrollIntoViewIfNeeded();
           await trigger.tap();
-          await tap(player.locator('.kc-controls'), 'Continue');
+          await tap(player.locator('.kiro-game-entry'), 'Start');
           await pause.waitFor();
           await pause.tap();
           const resumed = await state(page);
@@ -322,7 +322,7 @@ async function run() {
         await page.waitForTimeout(250);
         assert.deepEqual(await state(page), closed, 'detached engine wrote progress');
         await trigger.tap();
-        await player.locator('.kc-controls').getByRole('button', {name:'Continue',exact:true}).waitFor();
+        await player.locator('.kiro-game-entry').getByRole('button', {name:'Start',exact:true}).waitFor();
         await tap(player, 'Close game');
         progress.cleanup = 'PASS';
       } catch (error) {
@@ -338,7 +338,7 @@ async function run() {
       await page.getByRole('heading', {name:'Saved games'}).waitFor();
       for (const {title} of games) {
         await tap(page.locator('.kiro-saved-row').filter({has:button(page,title)}), title);
-        await player.locator('.kc').waitFor();
+        await player.locator('.kiro-game-entry').waitFor();
         assert.equal(await player.locator('#playing').textContent(),title);
         await tap(player, 'Close game');
       }
@@ -346,18 +346,19 @@ async function run() {
       await tap(page.locator('#tabs'), 'Discover');
       for (const {title} of games) {
         await tap(page.locator('.kiro-discover-results'), title);
-        await player.locator('.kc').waitFor();
+        await player.locator('.kiro-game-entry').waitFor();
         assert.equal(await player.locator('#playing').textContent(),title);
         await tap(player, 'Close game');
       }
       for (const {id,title} of games) {
         await page.goto(origin + '/scroll.html?case=' + id + '#play=' + id);
-        await player.locator('.kc').waitFor();
+        await player.locator('.kiro-game-entry').waitFor();
         assert.equal(await player.locator('#playing').textContent(),title);
         await tap(player, 'Close game');
       }
       console.log('BROWSER (not WebView) 15/15 opened from Discover, Saved games and shared links.');
       await tap(page.locator('#screen'), 'Play '+community.title);
+      await tap(player,'Start');
       await player.getByText('Open this game in the Kiro Android app.').waitFor();
       assert.equal(await page.evaluate(()=>window.previewPackets.length),0);
       await tap(player, 'Close game');
@@ -365,7 +366,7 @@ async function run() {
       await tap(page.locator('#screen'), 'Play '+community.title);
       await player.getByRole('button',{name:'Start',exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>window.previewPackets.length),0,'untrusted game dispatched before Start');
-      assert.equal(await player.locator('.kiro-isolated-cover').isVisible(),true);
+      assert.equal(await player.locator('.kiro-game-entry-art').isVisible(),true);
       await tap(player,'Start');
       await page.waitForFunction(()=>window.previewPackets.length===1);
       assert.equal(await player.getAttribute('data-runtime'),'isolated');

@@ -48,6 +48,11 @@ function solve(initial){
  }throw Error('Invalid puzzle');
 }
 (async()=>{
+ if(process.env.KIRO_LIFECYCLE_TEST==='1'){
+  const owner=await register('owner'),viewer=await register('viewer');
+  await require('./game-lifecycle-fixture.cjs')({owner,viewer,call,db});
+  return;
+ }
  const pendingVerification=await registerUnverified('unverified');
  const denied=(await call(pendingVerification,'me',{},403)).error;
  assert.match(denied,/verify your email/i);

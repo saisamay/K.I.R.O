@@ -7,7 +7,7 @@ let resolver=null, enrollment=null, operationEpoch=0;
 const clearPending=()=>{operationEpoch++;resolver=null;enrollment=null};
 const pack=x=>x?{uid:x.uid,email:x.email,name:x.displayName,verified:x.emailVerified===true,totp:multiFactor(x).enrolledFactors.some(f=>f.factorId==='totp')}:null;
 // Firebase owns token persistence. These maps contain only unresolved operations.
-const reads=new Set(['session-bootstrap','onboarding-status','home-data','catalog-page','catalog-detail','catalog-by-ids','my-games','profile-overview','profile-follow-page','follow-page','follow-status','account-page','me','published','creator-status','search-username','dm-inbox','dm-list','call-current','call-history','chat-list','meeting-list','stories','mog-list','mog-version','mog-publications','mog-submissions','mog-review-list']);
+const reads=new Set(['game-drafts','session-bootstrap','onboarding-status','home-data','catalog-page','catalog-detail','catalog-by-ids','my-games','profile-overview','profile-follow-page','follow-page','follow-status','account-page','me','published','creator-status','search-username','dm-inbox','dm-list','call-current','call-history','chat-list','meeting-list','stories','mog-list','mog-version','mog-publications','mog-submissions','mog-review-list']);
 const inFlight=new Map(),controllers=new Set(),tokens=new WeakMap();
 let restoring=null,opening=false;
 function getToken(user,force=false){

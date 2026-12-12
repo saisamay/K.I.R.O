@@ -28,15 +28,15 @@ test('cold catalogue is part of authorized bootstrap and playable before Home sy
  f.resolve(authorized);await p;
  assert.deepEqual(f.events.slice(1),[['home','sudoku'],['home-data',false]]);
 });
-test('warm cache uses compact bootstrap, and stale catalogue and Home refresh combine',async()=>{
+test('warm sessions refresh catalogue visibility before displaying cached account content',async()=>{
  const cached={catalog:{value:page,age:10},home:{value:{},age:10}};
  const f=fixture(cached),p=f.run();
- assert.deepEqual(f.events,[['api','session-bootstrap',{includeCatalog:false,compact:true}]]);
- f.resolve({...authorized,catalog:undefined});await p;
+ assert.deepEqual(f.events,[['api','session-bootstrap',{includeCatalog:true}]]);
+ f.resolve(authorized);await p;
  assert.deepEqual(f.events.slice(1),[['home','sudoku']]);
  const stale=fixture({catalog:{value:page,age:65000},home:{value:{},age:65000}}),q=stale.run();
- stale.resolve({...authorized,catalog:undefined});await q;
- assert.deepEqual(stale.events.slice(1),[['home','sudoku'],['home-data',true]]);
+ stale.resolve(authorized);await q;
+ assert.deepEqual(stale.events.slice(1),[['home','sudoku'],['home-data',false]]);
 });
 test('cached display remains hidden on failed validation, mismatched UID or incomplete profile',async()=>{
  const cached={catalog:{value:page,age:10},home:{value:{},age:10}};

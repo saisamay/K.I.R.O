@@ -15,6 +15,7 @@ const {createCreatorApplications}=require('./creator-applications.cjs');
 const {createFriendships,pairKey}=require('./friendships.cjs');
 const {createProfiles}=require('./profiles.cjs');
 const {createCatalog}=require('./catalog-repository.cjs');
+const {changeGameStatus,ownerDrafts}=require('./game-lifecycle.cjs');
 const {unpublishGame}=require('./game-unpublish.cjs');
 const {createEconomy}=require('./economy.cjs');
 const {createMog}=require('./mog.cjs');
@@ -173,6 +174,12 @@ return async(req,res)=>{
   if(path==='mog-recover')return res.json({operation:await mog.recover(uid)});
   if(path==='mog-build')return res.json(await mog.build(uid,b,auth.admin===true));
   if(path==='mog-submit'){const posted=await mog.submit(uid,b);officialCatalog.invalidate();return res.json(posted);}
+  if(path==='game-drafts')return res.json(await ownerDrafts(db,uid));
+  if(['game-draft','game-delete','game-republish'].includes(path)){
+   const result=await changeGameStatus(db,uid,b.gameId,path.slice(5),clock);
+   officialCatalog.invalidate();
+   return res.json(result);
+  }
   if(path==='game-unpublish'){const removed=await unpublishGame(db,uid,b.gameId,clock);officialCatalog.invalidate();return res.json(removed);}
   if(path==='mog-submissions')return res.json(await mog.submissions(uid));
   if(path==='mog-review-list')return res.json(await mog.reviewList(auth.admin===true));

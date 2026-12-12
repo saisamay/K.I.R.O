@@ -27,15 +27,15 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  const generationEnabled=()=>env.MOG_SOURCE_PILOT_ENABLED==='1';
  const mayPublish=admin=>admin===true&&publicationEnabled();
  async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,MOG_ATTEMPTS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0)),successes=Math.max(0,MOG_SUCCESS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogCompleted||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),publicationCategories:Object.entries(categories).map(([id,name])=>({id,name})),remaining:limits,attemptsRemaining:attempts,successesRemaining:successes,resetAt:(today+1)*86400000}}
- async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.map(d=>({id:d.id,...d.data()}))}}
- async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
+ async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.filter(d=>d.data().status!=='deleted').map(d=>({id:d.id,...d.data()}))}}
+ async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||p.status==='deleted'||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider}}
  async function settle(uid,operationId,output,failure='Reservation expired or project changed',providerHttpStatus=null){
   const time=clock(),opRef=op(uid,operationId);
   return db.runTransaction(async t=>{
    const [o,u,s]=await Promise.all([row(t,opRef),row(t,user(uid)),row(t,state(uid))]);
    if(!o)deny('Operation unavailable',404);if(o.status!=='pending')return publicOp(o);
    const p=project(uid,o.projectId),prior=await row(t,p);
-   const success=output&&time<=o.expiresAt&&(prior?.version||0)===o.version-1&&active(u);
+   const success=output&&prior?.status!=='deleted'&&time<=o.expiresAt&&(prior?.version||0)===o.version-1&&active(u);
    if(success){
     t.create(p.collection('versions').doc(String(o.version)),{html:output.html,prompt:o.prompt,provider:o.provider,model:output.model,createdAt:time,validation:'quarantined'});
     t.set(p,{title:prior?.title||o.prompt.slice(0,80),version:o.version,updatedAt:time,createdAt:prior?.createdAt||time,status:'draft'},{merge:true});
@@ -62,6 +62,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    if(attempts>=MOG_ATTEMPTS_PER_DAY)deny('Daily attempt limit reached; resets at midnight UTC',429);
    if(completed>=MOG_SUCCESS_PER_DAY)deny('Daily successful generation limit reached; resets at midnight UTC',429);
    if((budget?.used||0)+price.units>cap(b.provider,env))deny('Shared AI provider budget exhausted; resets at midnight UTC',429);
+   if(old?.status==='deleted')deny('Project unavailable',404);
    if((old?.version||0)!==b.expectedVersion||(!b.expectedVersion&&old))deny('Project changed',409);
    if(balance(u)<cost)deny('Not enough Kiro Coins',409);
    let current=null;if(old){const v=await row(t,p.collection('versions').doc(String(old.version)));if(!v?.html)deny('Prior version unavailable',409);current=v.html}
@@ -104,35 +105,38 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    const gid=gameId(uid,projectId),gRef=game(gid),vRef=canonicalVersion(gid,number),rRef=canonicalReview(gid,number),pubRef=publication(id),subRef=submission(id);
    const [pRow,vRow,existing,u,g,cv,cr,category,prior]=await Promise.all([row(t,p),row(t,p.collection('versions').doc(String(number))),row(t,subRef),row(t,user(uid)),row(t,gRef),row(t,vRef),row(t,rRef),row(t,db.collection('gameCategories').doc(categoryId)),row(t,pubRef)]);
    if(!active(u))deny('Active account required',403);
-   if(!pRow||!vRow||number>pRow.version)deny('Generated version unavailable',404);
-   if(!category||g&&(g.ownerUid!==uid||g.source!=='creator'||g.status==='archived'))deny('Catalogue record conflict',409);
+   if(!pRow||pRow.status==='deleted'||!vRow||number>pRow.version)deny('Generated version unavailable',404);
+   if(!category||g&&(g.ownerUid!==uid||g.source!=='creator'||['archived','deleted'].includes(g.status)))deny('Catalogue record conflict',409);
    const html=validatePublicationSource(vRow.html),sourceHash=hash(html);
+   const restoring=g?.status==='draft'&&g.ownerDraft===true&&g.activeVersionId===String(number)&&existing?.status==='draft'&&prior?.status==='draft';
+   if(!cover&&!g?.thumbnailJpeg&&existing?.status!=='approved')deny('Choose a static game cover before publishing');
    if(existing){
-    if(existing.ownerUid!==uid||existing.projectId!==projectId||existing.version!==number||existing.sourceHash!==sourceHash||!g||!cv||!cr||cv.authorUid!==uid||cv.gameId!==gid||String(cv.versionNumber)!==String(number)||cv.config?.publicationId!==id||cv.config?.sourceHash!==sourceHash||cv.runtimeEntry!=='isolated-mog:'+id||cr.gameId!==gid||cr.submittedByUid!==uid||cr.versionId!==String(number)||cr.status!==existing.status)deny('Existing publication record conflict',409);
+    if(existing.ownerUid!==uid||existing.projectId!==projectId||existing.version!==number||existing.sourceHash!==sourceHash||!g||!cv||!cr||cv.authorUid!==uid||cv.gameId!==gid||String(cv.versionNumber)!==String(number)||cv.config?.publicationId!==id||cv.config?.sourceHash!==sourceHash||cv.runtimeEntry!=='isolated-mog:'+id||cr.gameId!==gid||cr.submittedByUid!==uid||cr.versionId!==String(number)||cr.status!==(restoring?'approved':existing.status))deny('Existing publication record conflict',409);
     if(existing.status==='approved'){
      if(existing.title!==title||existing.description!==description||existing.categoryId!==categoryId||(existing.coverHash??null)!==coverHash)deny('This version is already published; publish a new version to change details',409);
      if(!prior||prior.ownerUid!==uid||prior.sourceHash!==sourceHash||hash(prior.sourceHtml)!==sourceHash)deny('Publication source conflict',409);
      return publicSubmission(existing);
     }
-    if(!['submitted','under_review'].includes(existing.status))deny('This version cannot be published; create a new version',409);
+    if(!restoring&&!['submitted','under_review'].includes(existing.status))deny('This version cannot be published; create a new version',409);
    }else if(cv||cr||prior)deny('Catalogue record conflict',409);
-   if(prior)deny('Publication conflict',409);
-   if(g?.activeVersionId&&Number(g.activeVersionId)>=number)deny('A newer version is already published',409);
+   if(prior&&!restoring)deny('Publication conflict',409);
+   if(!restoring&&g?.activeVersionId&&Number(g.activeVersionId)>=number)deny('A newer version is already published',409);
    const time=clock(),data={id,gameId:gid,ownerUid:uid,projectId,version:number,title,description,categoryId,...(coverHash?{coverHash}:{}),prompt:text(vRow.prompt,2400),provider:text(vRow.provider,32),model:text(vRow.model,100),sourceHash,status:'approved',submittedAt:existing?.submittedAt??time,reviewedAt:null,reviewerAdminUid:null,feedback:null,publishedId:id};
    const publicData={id,gameId:gid,ownerUid:uid,creators:[uid],projectId,version:number,title,description,categoryId,creatorName:text(u.username,24)||'Kiro creator',provider:data.provider,model:data.model,sourceHtml:html,sourceHash,status:'published',publishedAt:time};
    if(!g)t.create(gRef,{ownerUid:uid,categoryId,parentGameId:null,title,description,thumbnailUrl:null,...(cover?{thumbnailJpeg:cover}:{}),isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'approved',playCount:0,activeVersionId:String(number),createdAt:time,publishedAt:time,source:'creator',genre:categories[categoryId],icon:'✦',color:'#584f92'});
-   else t.set(gRef,{status:'approved',activeVersionId:String(number),publishedAt:time,title,description,categoryId,genre:categories[categoryId],...(cover?{thumbnailJpeg:cover}:{})},{merge:true});
+   else t.set(gRef,{status:'approved',ownerDraft:false,activeVersionId:String(number),publishedAt:time,title,description,categoryId,genre:categories[categoryId],...(cover?{thumbnailJpeg:cover}:{})},{merge:true});
    if(!cv)t.create(vRef,{gameId:gid,versionNumber:number,promptText:data.prompt,authorUid:uid,aiModelName:data.model||data.provider,engineVersion:'kiro-mog-html-v1',sdkVersion:'kiro-sdk-v1',stylePresetId:null,bundleUrl:null,runtimeEntry:'isolated-mog:'+id,config:{engine:'mog-html-v1',publicationId:id,sourceHash},createdAt:time});
    const audit={gameId:gid,versionId:String(number),submittedByUid:uid,reviewerAdminUid:null,status:'approved',feedbackNotes:'Direct owner publication; automated source validation only',submittedAt:existing?.submittedAt??time,reviewedAt:null};
    if(cr)t.set(rRef,audit,{merge:true});else t.create(rRef,audit);
    if(existing)t.set(subRef,data,{merge:true});else t.create(subRef,data);
-   t.create(pubRef,publicData);
+   if(restoring)t.set(pubRef,publicData);else t.create(pubRef,publicData);
+   t.set(p,{status:'published',hasCover:Boolean(cover||g?.thumbnailJpeg)},{merge:true});
    return publicSubmission(data);
   });
  }
  async function submissions(uid){const docs=(await db.collection('mogSubmissions').where('ownerUid','==',uid).limit(50).get()).docs;return {submissions:docs.map(d=>publicSubmission(d.data())).sort(byNewest)}}
  async function reviewList(admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const docs=(await db.collection('mogSubmissions').where('status','in',['submitted','under_review']).limit(50).get()).docs;return {submissions:docs.map(d=>({...publicSubmission(d.data()),ownerUid:d.data().ownerUid})).sort(byNewest)}}
- async function reviewSource(id,admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const s=(await submission(id).get()).data();if(!s)deny('Submission unavailable',404);const v=(await project(s.ownerUid,s.projectId).collection('versions').doc(String(s.version)).get()).data();if(!v?.html)deny('Submitted source unavailable',404);if(hash(v.html)!==s.sourceHash)deny('Submitted source changed',409);return {...publicSubmission(s),sourceHtml:v.html,sourceHash:hash(v.html)}}
+ async function reviewSource(id,admin){if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);const s=(await submission(id).get()).data();if(!s||s.status==='deleted'||(await project(s.ownerUid,s.projectId).get()).data()?.status==='deleted')deny('Submission unavailable',404);const v=(await project(s.ownerUid,s.projectId).collection('versions').doc(String(s.version)).get()).data();if(!v?.html)deny('Submitted source unavailable',404);if(hash(v.html)!==s.sourceHash)deny('Submitted source changed',409);return {...publicSubmission(s),sourceHtml:v.html,sourceHash:hash(v.html)}}
  async function review(adminUid,b,admin=false){
   if(!mayPublish(admin))deny('AI publishing is not enabled for this account',403);
   const id=b.id,next=b.status,feedback=text(b.feedback,400);
@@ -147,7 +151,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    if(s.status==='submitted'&&next==='Under Review'||s.status==='under_review'&&['Approved','Rejected'].includes(next)){
     const gid=gameId(s.ownerUid,s.projectId),gRef=game(gid),rRef=canonicalReview(gid,s.version),vRefCanonical=canonicalVersion(gid,s.version);
     const [g,cr,cv]=await Promise.all([row(t,gRef),row(t,rRef),row(t,vRefCanonical)]);
-    if(!g||g.ownerUid!==s.ownerUid||g.source!=='creator'||g.status==='archived'||!cr||cr.status!==s.status||!cv||cv.authorUid!==s.ownerUid||cv.config?.sourceHash!==s.sourceHash||cv.config?.publicationId!==id)deny('Canonical submission mismatch',409);
+    if(!g||g.ownerUid!==s.ownerUid||g.source!=='creator'||['archived','deleted'].includes(g.status)||!cr||cr.status!==s.status||!cv||cv.authorUid!==s.ownerUid||cv.config?.sourceHash!==s.sourceHash||cv.config?.publicationId!==id)deny('Canonical submission mismatch',409);
     const time=clock();
     if(next==='Approved'){
      const p=project(s.ownerUid,s.projectId),vRef=p.collection('versions').doc(String(s.version));

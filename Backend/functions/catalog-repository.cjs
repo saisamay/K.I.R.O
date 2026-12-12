@@ -24,24 +24,22 @@ function createCatalog(db,directory,idField,clock=Date.now,allowMog=false){
   const versions=refs.length?await db.getAll(...refs):[];
   return (await Promise.all(valid.map(async(doc,i)=>project(doc,versions[i],await owners.get(doc.data().ownerUid),allowMog)))).filter(Boolean);
  }
- // Cache metadata and versions, not creator visibility. A different
- // instance may have archived a creator row since this page was cached.
- async function recheckCreatorVisibility(result){
-  const creators=result.games.filter(g=>g.source==='creator');
-  if(!creators.length)return result;
-  const docs=await db.getAll(...creators.map(g=>col.doc(g.id)),{fieldMask:['status','source','ownerUid','activeVersionId']});
+ // Another server instance may have withdrawn a game since this page was cached.
+ async function recheckVisibility(result){
+  const listed=result.games;
+  if(!listed.length)return result;
+  const docs=await db.getAll(...listed.map(g=>col.doc(g.id)),{fieldMask:['status','source','ownerUid','activeVersionId']});
   const current=new Map(docs.map(d=>[d.id,d.data()]));
   return {...result,games:result.games.filter(g=>{
-   if(g.source!=='creator')return true;
    const latest=current.get(g.id);
-   return latest?.status==='approved'&&latest.source==='creator'&&latest.ownerUid===g.ownerUid&&latest.activeVersionId===g.activeVersionId;
+   return latest?.status==='approved'&&latest.source===g.source&&latest.ownerUid===g.ownerUid&&latest.activeVersionId===g.activeVersionId;
   })};
  }
  async function page({ownerUid,limit=20,cursor:token}={}){
   if(ownerUid!==undefined&&!validId(ownerUid)||!Number.isInteger(limit)||limit<1||limit>25)deny('Invalid catalogue page');
   const key=token?readCursor(ownerUid,token):null;
   const cacheKey=JSON.stringify([ownerUid||null,limit,token||null]),prior=cache.get(cacheKey);
-  if(prior&&prior.until>clock())return recheckCreatorVisibility(prior.result);
+  if(prior&&prior.until>clock())return recheckVisibility(prior.result);
   if(pending.has(cacheKey))return pending.get(cacheKey);
   const task=(async()=>{
    let query=col.where('status','==','approved');if(ownerUid)query=query.where('ownerUid','==',ownerUid);

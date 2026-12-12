@@ -59,6 +59,9 @@ async function run(){
   await page.getByRole('heading',{name:'AI Game Studio',exact:true}).waitFor();
   await page.getByRole('button',{name:'Review and publish',exact:true}).click();
   await page.getByText('Gameplay cover pending',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Publish game',exact:true}).click();
+  await page.getByText('Choose a cover before publishing.').waitFor();
+  assert.equal(Boolean(posted),false);
   const picker=page.getByLabel('Game cover image',{exact:true});
   const cover=page.getByRole('img',{name:'Selected game cover',exact:true});
   await picker.setInputFiles({name:'svg-prank.png',mimeType:'image/png',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg">never decoded</svg>')});
@@ -84,7 +87,7 @@ async function run(){
   await page.getByText(/Unpublished. Your versions remain private/).waitFor();
   assert.equal(await page.getByRole('button',{name:'Publish game',exact:true}).count(),0);
   assert.deepEqual(issues,[]);
-  console.log('PASS: optional cover picker, unsafe file rejection, preview/remove, posting, catalogue art and unpublished guard');
+  console.log('PASS: required publication cover, unsafe file rejection, preview/remove, posting, catalogue art and unpublished guard');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

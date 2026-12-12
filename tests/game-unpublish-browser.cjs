@@ -25,7 +25,7 @@ const authJS=`export const cloudAuth={
   await page.route('**/fixture/*',r=>{
    const key=r.request().url().split('/').at(-1),body=JSON.parse(r.request().postData()||'{}');
    const catalog={games:archived?[]:[fixture],nextCursor:null};
-   if(key==='game-unpublish'){
+   if(key==='game-delete'){
     assert.deepEqual(body,{gameId:gid});writes++;archived=true;
     return r.fulfill({json:{id:gid,unpublished:true}});
    }
@@ -42,14 +42,24 @@ const authJS=`export const cloudAuth={
   await page.goto(origin+'/scroll.html');
   await page.getByRole('button',{name:'Play '+title,exact:true}).waitFor();
   await buttons.getByRole('button',{name:'Profile',exact:true}).click();
-  await page.getByText('Manage published games',{exact:true}).click();
-  await page.getByRole('button',{name:'Unpublish',exact:true}).click();
-  await page.getByText(/Shared links and saved copies will no longer play/).waitFor();
+  await page.getByRole('button',{name:'Actions for '+title}).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await page.getByText(/permanently removes the game/).waitFor();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   assert.equal(writes,0);
-  await page.getByRole('button',{name:'Unpublish',exact:true}).click();
-  await page.getByRole('button',{name:'Unpublish game',exact:true}).click();
-  await page.getByText(title+' unpublished.',{exact:true}).waitFor();
+  const tile=page.locator('.kiro-owner-tile .tile');
+  const rect=await tile.boundingBox();
+  await page.mouse.move(rect.x+12,rect.y+12);await page.mouse.down();
+  await page.mouse.move(rect.x+12,rect.y+28);await page.waitForTimeout(600);await page.mouse.up();
+  assert.equal(await page.getByRole('button',{name:'Save to draft',exact:true}).isVisible(),false);
+  assert.equal(await page.locator('#game-dialog').isVisible(),false);
+  await page.mouse.move(rect.x+12,rect.y+12);await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
+  assert.equal(await page.locator('#game-dialog').isVisible(),false);
+  await page.getByRole('button',{name:'Save to draft',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await page.getByRole('button',{name:'Delete permanently',exact:true}).click();
+  await page.getByText('Game deleted.',{exact:true}).waitFor();
   assert.equal(writes,1);
   await page.getByText('Manage published games',{exact:true}).waitFor({state:'detached'});
   for(const label of ['Home','Discover','Game Scroll']){
