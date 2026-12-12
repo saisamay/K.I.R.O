@@ -793,6 +793,13 @@ function openCreatorProfile(ownerUid){
  profilePanel='published';
  showProfile();
 }
+async function reloadGameCatalogue(){
+ // Let any existing background profile/saved-game sync finish, then demand
+ // fresh catalogue data even if the previous catalogue was a known empty page.
+ const epoch=accessEpoch;
+ if(homePromise)await homePromise.catch(()=>{});
+ if(epoch===accessEpoch&&user)return loadHome(true);
+}
 function showHome(){
  const root=wrap(),feed=ranked();
  root.classList.add('home-feed');
@@ -822,7 +829,7 @@ function showHome(){
  }
  if(!feed.length){
   if(auth.hosted&&!model.catalog&&!model.failed.home)root.append(el('p','Loading games…'));
-  else root.append(el('p',model?.failed.home?'Could not load games.':'No published games are available yet.'),b('Retry',()=>loadHome()));
+  else root.append(el('p',model?.failed.home?'Could not load games.':'No published games are available yet.'),b('Retry',reloadGameCatalogue));
  }
 }
 function showFeed(){
@@ -846,7 +853,7 @@ function showFeed(){
   actions.children[0]?.after(discussion);
   row.append(label,actions);root.append(row);
  }
- const more=catalogueMore();if(more){const tail=el('article','','kc-feed-more');tail.append(more);root.append(tail)}if(!games.length){const empty=el('div','','wrap');empty.append(el('p','No published games are available yet.'),b('Refresh',()=>loadHome()));root.append(empty)}
+ const more=catalogueMore();if(more){const tail=el('article','','kc-feed-more');tail.append(more);root.append(tail)}if(!games.length){const empty=el('div','','wrap');empty.append(el('p','No published games are available yet.'),b('Refresh',reloadGameCatalogue));root.append(empty)}
  root.scrollTop=feedPos;
  root.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();root.scrollBy({top:e.key==='ArrowDown'?root.clientHeight:-root.clientHeight,behavior:'smooth'});}});
 }
