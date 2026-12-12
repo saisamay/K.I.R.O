@@ -2546,7 +2546,7 @@ async function openIsolated(game,loadSource,requestId,current,report){
   report(phase,'failed',error);fail('Could not load the isolated game. Try again.');
  }
 }
-function showGameInstructions(game, startGame, options = []) {
+function showGameInstructions(game, startGame, options = [], verifiedStart = null) {
  const stage = $('#stage');
  const panel = el('section', '', 'kc kiro-game-entry');
  const art = el('div', '', 'kiro-game-entry-art');
@@ -2556,11 +2556,12 @@ function showGameInstructions(game, startGame, options = []) {
  if (game.instructions && game.instructions !== game.description) body.append(el('p', game.instructions));
  body.append(...options);
  const controls = el('div', '', 'kc-controls');
- const start = b('Start', async () => {
-  if (start.disabled) return;
-  start.disabled = true;
+ let beginning = false;
+ async function begin(startRound) {
+  if (beginning) return;
+  beginning = true;
   if (calls.isBusy() && game.mogPublication) {
-   start.disabled = false;
+   beginning = false;
    message('End the call before opening this game.', true);
    return;
   }
@@ -2568,9 +2569,11 @@ function showGameInstructions(game, startGame, options = []) {
   userDialog.dataset.phase = 'playing';
   reportSystemBars();
   $('#close-game').focus({preventScroll:true});
-  await startGame();
- }, 'kc-btn kc-primary brand-button');
+  await startRound();
+ }
+ const start = b('Start', () => begin(startGame), 'kc-btn kc-primary brand-button');
  controls.append(start);
+ if (verifiedStart) controls.append(b('Start verified round', () => begin(verifiedStart), 'kc-btn'));
  panel.append(art, body, controls);
  stage.append(panel);
  userDialog.dataset.phase = 'instructions';
@@ -2666,11 +2669,29 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
     phase='console-open';
     $('#game-state').textContent='Unverified preview results · no online coins';
     record(g);
-    v2Console=window.KiroConsole.create({game:g,mount:$('#stage'),sdk,player:user.uid,best:d.best[g.id]||0,
+    const verifiedBuiltins={sudoku:'sudoku-v1'};
+    const verifierId=Object.hasOwn(verifiedBuiltins,g.id)?verifiedBuiltins[g.id]:null;
+    const exposeVerified=auth.hosted&&verifierId
+     ?await api('verified-game-status',{}).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
+     :false;
+    if(!current())return;
+    function makeConsole(verified=null){
+     return window.KiroConsole.create({game:g,mount:$('#stage'),sdk,player:user.uid,best:d.best[g.id]||0,verified,
       onBest(value){d.best[g.id]=Math.max(d.best[g.id]||0,value);write()},
-      onComplete(result){d.best[g.id]=Math.max(d.best[g.id]||0,result.score||0);write();$('#game-state').textContent=(result.win?'Completed. ':'Round over. ')+'Unverified preview result · no online coins';},
+      onComplete(result){if(!verified){d.best[g.id]=Math.max(d.best[g.id]||0,result.score||0);write();
+       $('#game-state').textContent=(result.win?'Completed. ':'Round over. ')+'Unverified preview result · no online coins';}},
+      async submitVerifiedProof(proof){
+       const {result}=await api('verified-play-finish',{gameId:g.id,sessionId:verified.sessionId,proof});
+       if(current()&&model?.profile&&Number.isSafeInteger(result?.coins)&&result.coins>=0){
+        model.profile.coins=result.coins;cache.drop('home');
+       }
+       return result;
+      },
+      onVerifiedReplay(){launch(g)},
       onExit(){closeGame()},
       onStartPhase:report});
+    }
+    v2Console=makeConsole();
     v2Console.open();
     const consoleRoot=$('#stage > .kc');
     const options=[...consoleRoot.querySelectorAll('.kc-difficulty:not([hidden]), .kc-daily')];
@@ -2678,7 +2699,24 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
     showGameInstructions(g,()=>{
      consoleRoot.hidden=false;
      v2Console.start();
-    },options);
+    },options,exposeVerified?async()=>{
+     try{
+      $('#game-state').textContent='Preparing verified round…';
+      const operationId=crypto.randomUUID();
+      const {challenge:c}=await api('verified-play-start',{gameId:g.id,operationId});
+      if(!current())return;
+      if(!c||c.gameId!==g.id||c.verifierId!==verifierId||c.versionId!==g.activeVersionId||!/^[a-f0-9]{64}$/.test(c.sourceHash)||typeof c.sessionId!=='string'||!/^[0-9a-z_-]{1,128}$/i.test(c.sessionId)||
+          !Number.isSafeInteger(c.expiresAt)||c.expiresAt<=Date.now()||
+          !Number.isInteger(c.seed)||c.seed<0||c.seed>0xffffffff||
+          !['easy','medium','hard','expert'].includes(c.difficulty)||
+          !Number.isInteger(c.level)||c.level<1||!Number.isInteger(c.maxActions)||c.maxActions<1||c.maxActions>4096)throw Error('Invalid verified challenge');
+      v2Console.destroy();
+      v2Console=makeConsole(c);
+      v2Console.open();
+      $('#game-state').textContent='Verified round · 500 points earn 1 coin. Time keeps running if paused.';
+      v2Console.start();
+     }catch(error){if(current()){report('verified-start','failed',error);playerError(g,'Could not start a verified round. Please retry.');}}
+    }:null);
     trace(phase);
   }else {await loadScript('games.js');if(userDialog.hidden||seq!==openingSeq)return;playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},

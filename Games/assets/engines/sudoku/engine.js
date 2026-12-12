@@ -59,7 +59,13 @@
       { id: 'expert', label: 'Expert · 26 givens' }
     ],
     create(ctx) {
-      let level = 1;
+      const verified = ctx.verified;
+      let evidence = [];
+      function recordAction(action) {
+        if (!verified) return;
+        if (evidence.length <= verified.maxActions) evidence.push(action);
+      }
+      let level = verified?.level || 1;
       let difficulty = ctx.difficulty;
       let puzzle = null, solution = null, givens = null;
       let values = new Int8Array(81);
@@ -72,6 +78,7 @@
       const wrap = K.el('div', 'sd');
       const top = K.el('div', 'sd-top');
       const dailyBtn = K.button('Daily challenge', '');
+      dailyBtn.hidden = Boolean(verified);
       const tally = K.el('span', '', 'Mistakes 0 · Hints 0');
       top.append(K.el('h3', 'sd-title', 'Number club'), dailyBtn);
       const meter = K.el('div', 'sd-meter');
@@ -149,6 +156,7 @@
       }
 
       function seedFor() {
+        if (verified) return K.rng(verified.seed);
         if (daily) return K.rng(K.dailySeed('sudoku') + S.TARGET[difficulty]);
         return Math.random;
       }
@@ -201,6 +209,7 @@
         if (selected < 0 || selected > 80) return;
         if (givens[selected]) { ctx.setStatus('That digit is part of the puzzle.', 1400); return; }
         snapshot();
+        recordAction([notesMode ? 'note' : 'digit', selected, n]);
         if (notesMode) {
           if (!values[selected]) noteDigit(selected, n);
         } else {
@@ -244,6 +253,7 @@
         ctx.finish({
           win: true,
           score: final,
+          ...(verified && evidence.length <= verified.maxActions ? {proof:{actions:evidence.slice()}} : {}),
           level,
           detail: 'Solved in ' + K.formatTime(elapsed) + ' with ' + mistakes + ' mistake' + (mistakes === 1 ? '' : 's') + ' and ' + hints + ' hint' + (hints === 1 ? '' : 's') + '.'
         });
@@ -260,6 +270,7 @@
         if (!active || done || selected < 0 || givens[selected]) return;
         if (!values[selected] && !notes[selected].length) return;
         snapshot();
+        recordAction(['erase', selected]);
         values[selected] = 0;
         notes[selected] = [];
         ctx.setScore(filledCount() * 3);
@@ -269,6 +280,7 @@
       function undo() {
         const last = undoStack.pop();
         if (!last) { ctx.setStatus('Nothing to undo.', 1200); return; }
+        recordAction('undo');
         values = Int8Array.from(last.values);
         notes = last.notes.map((list) => list.slice());
         mistakes = last.mistakes; hints = last.hints; selected = last.selected;
@@ -284,6 +296,7 @@
         if (!candidates.length) return;
         snapshot();
         const index = candidates[Math.floor(Math.random() * candidates.length)];
+        recordAction(['hint', index]);
         values[index] = solution[index];
         notes[index] = [];
         hints++;
@@ -343,7 +356,7 @@
       undoBtn.addEventListener('click', undo);
       hintBtn.addEventListener('click', hint);
       dailyBtn.addEventListener('click', () => {
-        if (done) return;
+        if (done || verified) return;
         daily = !daily;
         level = 1;
         generateFresh();
@@ -374,7 +387,7 @@
 
       const engine = {
         start() {
-          if (validateSaved(ctx.saved)) hydrate(ctx.saved);
+          if (!verified && validateSaved(ctx.saved)) hydrate(ctx.saved);
           else if (!puzzle) { puzzle = null; generateFresh(); }
           active = true;
           done = false;
@@ -390,8 +403,9 @@
         },
         pause() { active = false; clearInterval(interval); ctx.save(); },
         resume() { if (destroyed) return; active = true; clearInterval(interval); interval = setInterval(tick, 1000); },
-        reset() { daily = false; level = 1; generateFresh(); active = true; interval = setInterval(tick, 1000); },
+        reset() { if (verified) return; daily = false; level = 1; generateFresh(); active = true; interval = setInterval(tick, 1000); },
         nextLevel() {
+          if (verified) return false;
           level++;
           daily = false;
           ctx.setLevel(level);

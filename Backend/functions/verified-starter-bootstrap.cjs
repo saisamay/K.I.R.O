@@ -6,6 +6,9 @@ const {createVerifiedStarterService,sourceHash}=require('./verified-starter-serv
 const {createCanopyRuntime}=require('./canopy-runtime.cjs');
 const {createDinoRewardVerifier}=require('./dino-proof.cjs');
 const {deny}=require('./request.cjs');
+const {createSudokuRewardVerifier}=require('./verified-sudoku.cjs');
+const sudokuRulesFile=resolve(__dirname,'../../Games/assets/engines/sudoku/rules.js');
+const sudokuSourceHash='9feceedfd9d9bdd53f852ba8f387366cb1113649915d5b8e0f2930f2bfa5ba25';
 
 const approved=Object.freeze({
  'dino-run-starter':Object.freeze({file:'dino-run.html',verifierId:'dino-fixed-v1',sourceHash:'b91b061bd1f3588126b1897b977640ca89b346f9eceae512ca3329a6dd4da1f1'}),
@@ -31,13 +34,17 @@ function createStarterFactory(env=process.env,dirs=[
  const allow=new Set(String(env.KIRO_VERIFIED_STARTER_TEST_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,128}$/.test(x)).slice(0,10));
  const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&allow.size>0);
  const assets=active?reviewedAssets(dirs):{};
+ // Built-ins under integration are explicitly loopback-emulator-only.
+ const sudokuRules=active&&local&&env.KIRO_VERIFIED_SUDOKU==='1'&&sourceHash(readFileSync(sudokuRulesFile))===sudokuSourceHash
+  ?require(sudokuRulesFile):null;
  return (db,economy,{clock=Date.now}={})=>{
   const dino=assets['dino-run-starter']?createDinoRewardVerifier(db,{
    trustedFirstParty:true,gameId:'dino-run-starter',versionId:'v1',verifierId:approved['dino-run-starter'].verifierId,
    sourceHash:approved['dino-run-starter'].sourceHash
   },{clock}):null;
   const canopy=assets['canopy-climb']?createCanopyRuntime(db,economy,{clock}):null;
-  const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy),dino,canopy,economy,assets,clock});
+  const builtins=sudokuRules?{sudoku:{adapter:createSudokuRewardVerifier(db,sudokuRules,{clock}),sourceHash:sudokuSourceHash,verifierId:'sudoku-v1'}}:{};
+  const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy||sudokuRules),dino,canopy,economy,assets,builtins,clock});
   const permitted=uid=>active&&(local||allow.has(uid));
   function guard(fn,uid,b){if(!permitted(uid))deny('Verified play is unavailable for this account',404);return fn(uid,b);}
   return {

@@ -117,6 +117,7 @@ function createSudokuRewardVerifier(db, rules, {
   const run = (uid, id) => owner(uid).collection('verifiedPointRuns').doc(id);
   const current = uid => owner(uid).collection('rewardChallenges').doc(GAME);
   const game = db.collection('games').doc(GAME);
+  const operation = (uid,id) => owner(uid).collection('verifiedSudokuStarts').doc(id);
   const read = async (t, ref) => (await t.get(ref)).data();
   const clientRun = ({sessionId, seed, versionId, level, difficulty, expiresAt}) =>
     ({sessionId, seed, versionId, level, difficulty, expiresAt, maxActions: MAX_ACTIONS});
@@ -125,13 +126,22 @@ function createSudokuRewardVerifier(db, rules, {
     Number.isSafeInteger(p.issuedAt) && Number.isSafeInteger(p.expiresAt) && p.expiresAt === p.issuedAt + WINDOW_MS;
 
   // level/difficulty are selected by a trusted server progression policy when integrated.
-  async function issue(uid, {level = 1, difficulty = 'easy'} = {}) {
+  async function issue(uid, {level = 1, difficulty = 'easy', operationId = null} = {}) {
     if (!validId(uid)) deny('Sudoku challenge unavailable', 404);
-    if (!validRound(level, difficulty)) deny('Invalid Sudoku round');
+    if (!validRound(level, difficulty) || (operationId !== null && !validId(operationId))) deny('Invalid Sudoku round');
     const now = clock();
     return db.runTransaction(async t => {
       const [u, g, c] = await Promise.all([read(t, owner(uid)), read(t, game), read(t, current(uid))]);
       if (!active(u) || !readyGame(g)) deny('Sudoku challenge unavailable', 404);
+      const opRef = operationId === null ? null : operation(uid,operationId);
+      const prior = opRef ? await read(t,opRef) : null;
+      if (prior) {
+        if (!validId(prior.sessionId)) deny('Sudoku operation unavailable',409);
+        const p = await read(t,run(uid,prior.sessionId));
+        if (!validRun(p,uid,prior.sessionId)||p.versionId!==g.activeVersionId||now<p.issuedAt||now>=p.expiresAt||
+            p.level!==level||p.difficulty!==difficulty) deny('Sudoku operation expired or replaced',409);
+        return clientRun(p);
+      }
       if (validId(c?.sessionId)) {
         const p = await read(t, run(uid, c.sessionId));
         if (validRun(p, uid, c.sessionId) && !p.verification && p.versionId === g.activeVersionId && now >= p.issuedAt && now < p.expiresAt) {
@@ -145,6 +155,7 @@ function createSudokuRewardVerifier(db, rules, {
         policy: POLICY, verifierId: VERIFIER, issuedAt: now, expiresAt: now + WINDOW_MS};
       t.create(run(uid, sessionId), p);
       t.set(current(uid), {sessionId}, {merge: true});
+      if (opRef) t.create(opRef,{sessionId,expiresAt:p.expiresAt});
       return clientRun(p);
     });
   }

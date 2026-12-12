@@ -1,6 +1,6 @@
-# Sudoku verified-points replay (inactive)
+# Sudoku verified-points replay
 
-No HTTP, payment, auth, or client wiring is enabled. At trusted server startup
+No verified Sudoku play is enabled by default. At trusted server startup
 inject the pinned shipped `Games/assets/engines/sudoku/rules.js` matching the
 server adapter and canonical builtin game version. The offline engine and this
 validator share the unchanged win-score formula in that module.
@@ -29,8 +29,34 @@ validator share the unchanged win-score formula in that module.
   idempotently, and rejects differing evidence after success. It never
   issues coins itself.
 
-Before live use, wire first-party game evidence and receipt settlement, pin
+Before live use, review first-party game evidence and receipt settlement, pin
 rule files in server bundles, and set request quotas/progression policy.
 Discard/reissue must be explicit; client reset or loading a local save cannot
 change the issued board. Replay shows the solution is legal, not that a
 human solved it unaided; protect issuance and settlement accordingly.
+
+## Local shared-player integration
+
+With the normal local Auth and Firestore emulators only, set
+`KIRO_VERIFIED_STARTERS=1 KIRO_VERIFIED_SUDOKU=1`. The option only appears
+for a signed-in, onboarded player when the server lists the reviewed builtin.
+Choose **Start verified round** on the ordinary Sudoku instructions screen
+or **Start** to keep offline-style practice. Verified mode uses an issued
+Easy puzzle, no daily challenge, no local resume/save, and no local next
+level; use **New verified round** after the result. An unclaimed, unexpired
+round reopens with the same puzzle. Server wall time continues when paused.
+
+The shared console sends only proof actions to `verified-play-finish`. The
+existing settlement engine banks points across rounds at 500 points per coin.
+A lost response can be retried on the same evidence, without double-credit.
+To run the shared-player smoke check:
+
+```sh
+KIRO_EMULATOR=1 bash Backend/prepare-web.sh
+KIRO_VERIFIED_STARTERS=1 KIRO_VERIFIED_SUDOKU=1 \
+  firebase emulators:exec --config Backend/firebase.json --project demo-kiro \
+    --only auth,firestore 'node tests/verified-sudoku-local-browser.cjs'
+```
+
+This opt-in is rejected on production and Vercel even if the flag is set.
+The browser smoke is not an Android or staging verification.

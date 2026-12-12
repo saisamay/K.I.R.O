@@ -15,13 +15,14 @@
     const mount = options.mount;
     const sdk = options.sdk || root.PreviewGameSDK || null;
     const player = options.player || null;
+    const verified = options.verified && typeof options.submitVerifiedProof === 'function' ? options.verified : null;
     if (!definition) throw new Error('This game is not available in this build.');
     if (!mount) throw new Error('No game stage was provided.');
 
     const sound = R.createSound();
     const localKey = STORAGE_PREFIX + (player || 'preview') + ':' + game.id;
     let stored = null;
-    try {
+    if (!verified) try {
       const fromSdk = sdk && typeof sdk.loadState === 'function' ? sdk.loadState() : null;
       if (fromSdk && fromSdk.v === 2) stored = fromSdk;
       else stored = safeParse(root.localStorage.getItem(localKey));
@@ -36,7 +37,7 @@
     let score = 0;
     let level = (stored && Number.isFinite(stored.level)) ? stored.level : 1;
     let best = Math.max(Number(options.best) || 0, stored && Number(stored.best) || 0);
-    let difficulty = (stored && stored.difficulty) || (definition.difficulties && definition.difficulties[0] && definition.difficulties[0].id) || 'normal';
+    let difficulty = verified?.difficulty || (stored && stored.difficulty) || (definition.difficulties && definition.difficulties[0] && definition.difficulties[0].id) || 'normal';
     let muted = false;
     let lastScoreEmit = 0;
     let lastEmittedScore = -1;
@@ -74,7 +75,7 @@
     }
 
     function persist() {
-      if (destroyed) return;
+      if (destroyed || verified) return;
       const payload = serialize();
       try {
         if (sdk && typeof sdk.saveState === 'function') sdk.saveState(payload);
@@ -114,7 +115,8 @@
       el.start.textContent = resumeOffer && !sessionStarted ? 'Continue' : 'Start';
       el.pause.disabled = !(playing || paused);
       el.pause.textContent = paused ? 'Resume' : 'Pause';
-      el.restart.disabled = !hasEngine && state === 'idle';
+      el.restart.hidden = Boolean(verified);
+      el.restart.disabled = Boolean(verified) || !hasEngine && state === 'idle';
       el.difficulty.disabled = playing || paused || state === 'loading';
       el.sound.textContent = muted ? 'Sound off' : 'Sound on';
       el.sound.setAttribute('aria-pressed', String(!muted));
@@ -129,13 +131,41 @@
       const win = Boolean(result.win);
       el.resultsTitle.textContent = win ? 'Level complete' : 'Round over';
       el.resultsDetail.textContent = result.detail || (win ? 'You finished the game.' : 'Try again when you are ready.');
-      el.resultsScore.textContent = String(Math.max(0, Math.floor(score)));
+      el.resultsScore.textContent = verified ? '—' : String(Math.max(0, Math.floor(score)));
       el.resultsBest.textContent = String(Math.max(0, Math.floor(best)));
-      el.resultsBadge.textContent = 'Unverified preview result · no online coins';
+      el.resultsBadge.textContent = verified ? 'No verified points for this round.' : 'Unverified preview result · no online coins';
+      el.retryProof.hidden = true;
       el.resultsBadge.className = 'kc-badge ' + (win ? 'kc-badge-win' : 'kc-badge-fail');
-      el.next.hidden = !(win && engine && typeof engine.nextLevel === 'function');
+      el.next.hidden = Boolean(verified) || !(win && engine && typeof engine.nextLevel === 'function');
       el.results.hidden = false;
       el.resultsCard.focus({ preventScroll: true });
+    }
+
+    function submitProof(proof) {
+      if (!proof || !el || destroyed) return;
+      const token = runToken;
+      let busy = false;
+      async function send() {
+        if (busy || destroyed || token !== runToken) return;
+        busy = true;
+        el.retryProof.hidden = true;
+        el.resultsBadge.textContent = 'Checking round…';
+        try {
+          const result = await options.submitVerifiedProof(proof);
+          if (destroyed || token !== runToken) return;
+          if (![result?.points, result?.reward, result?.pendingPoints].every(n => Number.isSafeInteger(n) && n >= 0)) {
+            throw new Error('Verified result unavailable');
+          }
+          el.resultsScore.textContent = String(result.points);
+          el.resultsBadge.textContent = result.points + ' verified points · ' + result.pendingPoints + ' banked · +' + result.reward + ' coins';
+        } catch (_) {
+          if (destroyed || token !== runToken) return;
+          el.resultsBadge.textContent = 'Verification not confirmed. You can retry the same round.';
+          el.retryProof.hidden = false;
+        } finally { busy = false; }
+      }
+      el.retryProof.onclick = send;
+      send();
     }
 
     function complete(result) {
@@ -147,7 +177,7 @@
       if (result && Number.isFinite(result.score)) score = Math.max(0, Math.floor(result.score));
       if (result && Number.isFinite(result.level)) level = Math.max(0, Math.floor(result.level));
       try { if (engine && typeof engine.pause === 'function') engine.pause(); } catch (error) { R.safeError(error); }
-      if (score > best) {
+      if (!verified && score > best) {
         best = score;
         try { if (typeof options.onBest === 'function') options.onBest(best); } catch (_) {}
       }
@@ -170,6 +200,7 @@
       updateHud();
       syncControls();
       showResults({ win, detail });
+      if (verified && result.proof) submitProof(result.proof);
       try { if (typeof options.onComplete === 'function') options.onComplete({ win, score, level, detail, gameId: game.id }); } catch (_) {}
       return true;
     }
@@ -179,6 +210,7 @@
         root: el.stage,
         game,
         difficulty,
+        verified,
         saved: stored && stored.state ? stored.state : null,
         rng: R.rng(game.id + ':' + difficulty + ':' + R.todayKey()),
         setScore(value) {
@@ -284,7 +316,7 @@
       state = 'paused';
       persist();
       emit('session:pause', { score, level });
-      status('Paused. Your progress is saved on this device.');
+      status(verified ? 'Paused. Verified time keeps running.' : 'Paused. Your progress is saved on this device.');
       syncControls();
       return true;
     }
@@ -300,6 +332,7 @@
     }
 
     function restart() {
+      if (verified) { options.onVerifiedReplay?.(); return; }
       if (state === 'playing' || state === 'paused') {
         try { if (typeof engine.pause === 'function') engine.pause(); } catch (_) {}
       }
@@ -314,7 +347,7 @@
     }
 
     function nextLevel() {
-      if (!engine || typeof engine.nextLevel !== 'function') return false;
+      if (verified || !engine || typeof engine.nextLevel !== 'function') return false;
       try {
         const advanced = engine.nextLevel();
         if (advanced === false) return false;
@@ -414,8 +447,8 @@
       if (!diffs.some((item) => item.id === difficulty)) difficulty = diffs[0].id;
       el.difficulty.value = difficulty;
       el.difficultyWrap.append(R.el('span', '', 'Difficulty'), el.difficulty);
-      el.difficultyWrap.hidden = diffs.length <= 1;
-      if (game.daily) {
+      el.difficultyWrap.hidden = Boolean(verified) || diffs.length <= 1;
+      if (game.daily && !verified) {
         el.daily = R.el('p', 'kc-daily', 'Daily challenge: ' + R.todayKey() + ' · same puzzle for everyone today.');
       }
       el.intro.append(how, el.difficultyWrap);
@@ -436,21 +469,24 @@
       el.resultsDetail = R.el('p', '', '');
       const stats = R.el('div', 'kc-result-stats');
       const s1 = R.el('div', '', '');
-      s1.append(R.el('span', '', 'Score'), R.el('b', '', '0'));
+      s1.append(R.el('span', '', verified ? 'Verified points' : 'Score'), R.el('b', '', '0'));
       el.resultsScore = s1.querySelector('b');
       const s2 = R.el('div', '', '');
       s2.append(R.el('span', '', 'Best'), R.el('b', '', '0'));
       el.resultsBest = s2.querySelector('b');
-      stats.append(s1, s2);
+      stats.append(s1);
+      if (!verified) stats.append(s2);
       el.resultsBadge = R.el('p', 'kc-badge', 'Unverified preview result · no online coins');
       const resultActions = R.el('div', 'kc-result-actions');
       el.next = R.button('Next level', 'kc-btn kc-primary');
-      el.replay = R.button('Play again', 'kc-btn');
+      el.replay = R.button(verified ? 'New verified round' : 'Play again', 'kc-btn');
+      el.retryProof = R.button('Retry verification', 'kc-btn');
+      el.retryProof.hidden = true;
       el.resultExit = R.button('Exit', 'kc-btn kc-ghost');
       el.next.addEventListener('click', () => { if (!nextLevel()) restart(); });
       el.replay.addEventListener('click', restart);
       el.resultExit.addEventListener('click', () => { if (typeof options.onExit === 'function') options.onExit(); });
-      resultActions.append(el.next, el.replay, el.resultExit);
+      resultActions.append(el.next, el.retryProof, el.replay, el.resultExit);
       el.resultsCard.append(el.resultsTitle, el.resultsDetail, stats, el.resultsBadge, resultActions);
       el.results.append(el.resultsCard);
       el.body.append(el.results);

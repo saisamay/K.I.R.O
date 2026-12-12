@@ -131,3 +131,12 @@ test('active account, exact expiry and canonical shipped catalogue version are e
   rows.set('games/sudoku', {...g, source: 'community'});
   await assert.rejects(adapter.issue('bob'), {status: 404});
 });
+
+test('an original start operation retry cannot silently create a fresh round after settlement', async () => {
+  const {adapter} = setup();
+  const first = await adapter.issue('alice',{operationId:'stable-operation'});
+  assert.deepEqual(await adapter.issue('alice',{operationId:'stable-operation'}),first);
+  await adapter.verify('alice',first.sessionId,solution(first));
+  assert.deepEqual(await adapter.issue('alice',{operationId:'stable-operation'}),first);
+  assert.notEqual((await adapter.issue('alice',{operationId:'new-operation'})).sessionId,first.sessionId);
+});
