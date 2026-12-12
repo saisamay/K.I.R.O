@@ -2011,10 +2011,13 @@ async function decorateReviewedStarter(proto,raw){
  if(typeof window.KiroStarterVisuals?.decorate!=='function')throw Error('Starter visual assets are unavailable.');
  return window.KiroStarterVisuals.decorate(proto.verifiedId,raw);
 }
+let reviewedStarterChoice=0;
 async function openReviewedStarter(proto){
- const epoch=accessEpoch, view=liveView;
- const result=auth.hosted?await getVerifiedGameStatus().catch(()=>null):null;
- if(epoch!==accessEpoch||view!==liveView||!user)return;
+ const epoch=accessEpoch,from=route,previousGame=seq,wasOpen=!userDialog.hidden,choice=++reviewedStarterChoice;
+ const result=auth.hosted?await getVerifiedGameStatus():null;
+ // A background refresh may redraw Discover without changing the screen. Only
+ // a real navigation, another selection, or a closed game cancels this tap.
+ if(epoch!==accessEpoch||from!==route||previousGame!==seq||wasOpen!==!userDialog.hidden||choice!==reviewedStarterChoice||!user)return;
  const eligible=result?.games?.some?.(item=>item.gameId===proto.verifiedId)===true;
  const game={...proto,starter:true,verifiedStarter:eligible,custom:true};
  return launch(game,'practice',async()=>decorateReviewedStarter(proto,await starterSource(proto)));
