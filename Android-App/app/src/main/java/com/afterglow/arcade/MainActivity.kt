@@ -410,7 +410,11 @@ class MainActivity : ComponentActivity() {
         previewReady = false
         pageError.value = false
         previewLinkNeeded.value = false
-        if (!protectedPreview) view.visibility = View.VISIBLE
+        previewWorking.value = protectedPreview
+        setAuthImmersive(false)
+        view.stopLoading()
+        view.visibility = if (protectedPreview) View.INVISIBLE else View.VISIBLE
+        // Load the verified, query-free entry. Keep cookies, app storage and sign-in.
         loadAppEntry(view)
     }
 
@@ -560,10 +564,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (parsed.scheme == "https" && (isBundled || isHosted)) enableShellFeatures(view, isHosted)
                                 }
+                                private fun showLoadError() {
+                                    previewWorking.value = false
+                                    pageError.value = true
+                                    setAuthImmersive(false)
+                                }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) {
                                         if (previewAccess != PreviewAccess.IDLE) failPreviewAccess(view)
-                                        else { pageError.value = true; setAuthImmersive(false) }
+                                        else showLoadError()
                                     }
                                 }
                                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -572,7 +581,7 @@ class MainActivity : ComponentActivity() {
                                             request.url.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority &&
                                             response.statusCode in setOf(401, 403)
                                         if (deniedPreview || previewAccess != PreviewAccess.IDLE) failPreviewAccess(view)
-                                        else { pageError.value = true; setAuthImmersive(false) }
+                                        else showLoadError()
                                     }
                                 }
                                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -700,6 +709,9 @@ class MainActivity : ComponentActivity() {
                                                             }
                                                         }
                                                     }
+                                                    "shell:reload" -> {
+                                                        if (isTrustedShell(sourceOrigin) && !mogPreviewOpen) retryShell()
+                                                    }
                                                     "shell:system-bars" -> {
                                                         if (!pageError.value && isTrustedShell(sourceOrigin)) {
                                                             when (evt.optString("mode")) {
@@ -737,7 +749,7 @@ class MainActivity : ComponentActivity() {
                     onRelease = { if (arcade === it) { cancelPhoto(); arcade = null }; it.destroy() }
                 )
                 if (previewWorking.value) {
-                    BasicText("Connecting to Kiro staging…", Modifier.fillMaxWidth().padding(16.dp),
+                    BasicText(if (previewAccess == PreviewAccess.IDLE) "Reloading Kiro…" else "Connecting to Kiro staging…", Modifier.fillMaxWidth().padding(16.dp),
                         style = TextStyle(color = Color.White, fontSize = 16.sp))
                 }
                 if (pageError.value) {

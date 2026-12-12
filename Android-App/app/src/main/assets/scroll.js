@@ -91,6 +91,12 @@ function restore(){
   return clean;
  }catch{return defaults()}
 }
+function reloadKiro(){
+ if(typeof window.gameHost?.postMessage==='function'){
+  try{window.gameHost.postMessage(JSON.stringify({type:'shell:reload'}));return;}catch{}
+ }
+ location.reload();
+}
 const api=(p,body)=>auth.api(p,body);
 const message=(text,err=false)=>{const n=!userDialog.hidden?$('#game-action-notice'):$('#notice');if(n){n.textContent=text;n.classList.toggle('error',err)}else status(text)};
 const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
@@ -715,7 +721,7 @@ function render(){
  if(pending&&view===liveView)message(pending);pending=null;
  }catch(err){
   const recovery=wrap(el('h1','Kiro could not open this screen'),el('p','Try reloading. Your account and saved games will not be cleared.'));
-  recovery.append(b('Reload Kiro',()=>location.reload(),'brand-button'));
+  recovery.append(b('Reload Kiro',reloadKiro,'brand-button'));
   console.error('Kiro render failed',err?.name||'Error');
  }
 }
@@ -1763,6 +1769,7 @@ function renderSettings(root){
    ['bookmark','Saved games','Browse your collection',()=>go('saved')],
    ['grid','Published games','View games on your profile',back],
    ['activity','Game activity','Local scores and progress',()=>profileTab('activity')],
+   ['refresh','Reload Kiro','Reload without clearing your account or progress',reloadKiro],
    ['wallet','Wallet and referrals','Kiro Coins and transaction history',()=>profileTab('wallet')]
   ]],
   ['Communication',[
@@ -2689,7 +2696,7 @@ function playerError(game, text){
  playActive?.destroy();playActive=null;
  $('#game-state').textContent=text;
  const options=el('div','','row');
- options.append(b('Retry game',()=>launch(game),'brand-button'),b('Reload Kiro',()=>location.reload()));
+ options.append(b('Retry game',()=>launch(game),'brand-button'),b('Reload Kiro',reloadKiro));
  $('#stage').replaceChildren(options);
  $('#game-controls').hidden=true;
 }
