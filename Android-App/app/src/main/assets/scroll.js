@@ -2033,15 +2033,9 @@ async function decorateReviewedStarter(proto,raw){
  if(typeof window.KiroStarterVisuals?.decorate!=='function')throw Error('Starter visual assets are unavailable.');
  return window.KiroStarterVisuals.decorate(proto.verifiedId,raw);
 }
-let reviewedStarterChoice=0;
-async function openReviewedStarter(proto){
- const epoch=accessEpoch,from=route,previousGame=seq,wasOpen=!userDialog.hidden,choice=++reviewedStarterChoice;
- const result=auth.hosted?await getVerifiedGameStatus():null;
- // A background refresh may redraw Discover without changing the screen. Only
- // a real navigation, another selection, or a closed game cancels this tap.
- if(epoch!==accessEpoch||from!==route||previousGame!==seq||wasOpen!==!userDialog.hidden||choice!==reviewedStarterChoice||!user)return;
- const eligible=result?.games?.some?.(item=>item.gameId===proto.verifiedId)===true;
- const game={...proto,starter:true,verifiedStarter:eligible,custom:true};
+function openReviewedStarter(proto){
+ // Paint the instructions immediately while the eligibility check is in flight.
+ const game={...proto,starter:true,verifiedStarter:undefined,custom:true};
  return launch(game,'practice',async()=>decorateReviewedStarter(proto,await starterSource(proto)));
 }
 function showKiroStarters(){
@@ -2916,6 +2910,21 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   if(g.verifiedStarter===true){
    showGameInstructions(g,()=>runVerifiedStarter(g,current));
    $('#game-state').textContent='Verified rounds contribute to your Kiro Coins.';
+   return;
+  }
+  if(g.starter&&g.verifiedStarter===undefined){
+   const eligible=getVerifiedGameStatus().then(result=>result?.games?.some(entry=>entry.gameId===g.verifiedId)===true);
+   $('#game-state').textContent='Checking which play modes are available…';
+   eligible.then(verified=>{
+    if(current()&&userDialog.dataset.phase==='instructions'){
+     $('#game-state').textContent=verified?'Verified rounds contribute to your Kiro Coins.':'Practice only. This round will not earn coins.';
+    }
+   });
+   showGameInstructions(g,async()=>{
+    const verified=await eligible;
+    if(!current())return;
+    return verified?runVerifiedStarter(g,current):openIsolated(g,loadSource,openingSeq,current,report);
+   });
    return;
   }
   if(isolated){
