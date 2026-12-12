@@ -1790,7 +1790,7 @@ window.KiroEnableNativeMogPreview=(enabled,version=0)=>{
  nativeMogPreview=enabled===true&&typeof window.gameHost?.postMessage==='function';
  nativePlayerVersion=nativeMogPreview&&version===playerVersion?version:0;
 };
-let isolatedPlayer=null;
+let isolatedPlayer=null,verifiedStarterStop=null;
 window.KiroMogPreviewReturned=(requestId,outcome)=>{
  if(!isolatedPlayer||requestId!==undefined&&requestId!==isolatedPlayer.id)return;
  isolatedPlayer.finish(outcome||'closed');
@@ -1799,24 +1799,93 @@ function launchPreview(title,loadSource){
  return launch({id:'mog-preview',title:title||'AI game preview',description:'Private game preview',custom:true},'practice',loadSource);
 }
 const kiroStarters=Object.freeze([
- {id:'dino-run-starter',file:'dino-run.html',title:'Dino Run: Neon District',genre:'Runner',description:'Race along a neon skyline and jump over barriers.',instructions:'Tap Jump or press Space to clear obstacles. Catch floating energy orbs for bonus points.'},
- {id:'snakes-ladders-starter',file:'snakes-ladders.html',title:'Snakes & Ladders: Canopy Climb',genre:'Board game',description:'Roll through the treetops in a race to square 100.',instructions:'Roll the dice. Go up ladders and down snakes. Land on 100 exactly to win.'}
+ {id:'dino-run-starter',verifiedId:'dino-run-starter',file:'dino-run.html',title:'Dino Run: Neon District',genre:'Runner',description:'Race along a neon skyline and jump over barriers.',instructions:'Tap Jump or press Space to clear obstacles. Catch floating energy orbs for bonus points.'},
+ {id:'snakes-ladders-starter',verifiedId:'canopy-climb',file:'snakes-ladders.html',title:'Snakes & Ladders: Canopy Climb',genre:'Board game',description:'Roll through the treetops in a race to square 100.',instructions:'Roll the dice. Go up ladders and down snakes. Land on 100 exactly to win.'}
 ]);
+async function starterSource(proto){
+ // Keep preview protection on this same-origin immutable asset. The sandbox
+ // receives only the reviewed source, never a cookie or account credential.
+ const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'same-origin',redirect:'error'});
+ if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
+ return r.text();
+}
 function showKiroStarters(){
- const {panel}=openSheet('Kiro game starters');
- panel.append(el('p','Play the new practice editions. Existing games on profiles stay unchanged. These starters do not award coins.','fine'));
- for(const proto of kiroStarters){
-  panel.append(actionRow('game',proto.title,proto.description,()=>{
-   closeSocialSheet();
-   return launch({...proto,starter:true,custom:true},'practice',async()=>{
-    // Keep the private-preview cookie on this exact, same-origin local asset
-    // fetch. Only its HTML text crosses into the separate opaque player.
-    const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'same-origin',redirect:'error'});
-    if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
-    return r.text();
-   });
-  }));
- }
+ const {panel,sheet}=openSheet('Kiro game starters');
+ const note=el('p','Loading game availability…','fine'),rows=el('div','','ke-studio');
+ panel.append(note,rows);
+ const draw=(games=[])=>{
+  if(!sheet.isConnected)return;
+  const ready=new Set(games.map(x=>x.gameId));
+  note.textContent=ready.size?'Verified games check your result on the server. 500 verified points earn 1 coin; points carry across rounds.':'Practice editions. Existing games on profiles stay unchanged. Practice scores do not earn coins.';
+  rows.replaceChildren();
+  for(const proto of kiroStarters){
+   const eligible=ready.has(proto.verifiedId);
+   rows.append(actionRow('game',proto.title,eligible?'Verified play':'Practice preview',()=>{
+    closeSocialSheet();
+    return launch({...proto,starter:true,verifiedStarter:eligible,custom:true},'practice',()=>starterSource(proto));
+   }));
+  }
+ };
+ if(auth.hosted)api('verified-game-status',{}).then(r=>draw(Array.isArray(r.games)?r.games:[]),()=>draw());
+ else draw();
+}
+const validStarterSession=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
+async function runVerifiedStarter(game,current){
+ const stage=$('#stage'),status=$('#game-state');
+ const fail=m=>{if(!current())return;status.textContent=m;delete userDialog.dataset.phase;reportSystemBars();stage.replaceChildren(b('Try again',()=>launch(game,'practice',null),'brand-button'));};
+ try{
+  status.textContent='Opening a verified round…';
+  const op=crypto.randomUUID();
+  const [{challenge},html]=await Promise.all([api('verified-play-start',{gameId:game.verifiedId,operationId:op}),starterSource(game)]);
+  if(!current())return;
+  if(challenge?.gameId!==game.verifiedId||challenge?.versionId!=='v1'||!validStarterSession(challenge.sessionId)||!/^([a-f0-9]{64})$/.test(challenge.sourceHash||''))throw Error('Round unavailable');
+  const bytes=new TextEncoder().encode(html);
+  if(bytes.length>120000)throw Error('Starter invalid');
+  const actual=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  if(!current())return;
+  if(actual!==challenge.sourceHash)throw Error('This game version is not approved for rewards.');
+  const frame=el('iframe');frame.title=game.title;frame.setAttribute('sandbox','allow-scripts');
+  const rules="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'";
+  const prefix='<!doctype html><meta http-equiv="Content-Security-Policy" content="'+rules+'">';
+  let busy=false,claimed=false,nextIndex=Number.isSafeInteger(challenge.nextIndex)?challenge.nextIndex:0;
+  const packet=(type,fields={})=>{if(current())frame.contentWindow?.postMessage({type,...fields},'*')};
+  const identity={gameId:game.verifiedId,sessionId:challenge.sessionId};
+  const listener=async e=>{
+   if(e.source!==frame.contentWindow||e.origin!=='null'||!current()||busy||!e.data||typeof e.data!=='object')return;
+   const msg=e.data;
+   if(msg.type==='kiro:verified-run-input'&&game.verifiedId==='canopy-climb'&&Number.isInteger(msg.index)&&msg.index===nextIndex&&nextIndex<160){
+    busy=true;
+    try{const r=await api('verified-play-input',{...identity,index:nextIndex});
+     if(!current())return;if(r.state?.sessionId!==identity.sessionId||r.state.nextIndex!==nextIndex+1)throw Error('Round changed');
+     nextIndex=r.state.nextIndex;packet('kiro:verified-run-update',{state:r.state});
+    }catch(err){packet('kiro:verified-run-result',{error:err.status===429?'Slow down before rolling again.':'Could not verify that roll. Try again.'});}
+    finally{busy=false;}
+    return;
+   }
+   if(msg.type!=='kiro:verified-run-finish'||claimed)return;
+   let proof={};
+   if(game.verifiedId==='dino-run-starter'){
+    const r=msg.proof;
+    if(!r||!Number.isSafeInteger(r.endTick)||r.endTick<1||r.endTick>5400||!Array.isArray(r.jumps)||r.jumps.length>180||
+        r.jumps.some(x=>!Number.isSafeInteger(x)||x<0||x>=r.endTick))return;
+    proof={endTick:r.endTick,jumps:r.jumps};
+   }
+   busy=true;
+   try{const {result}=await api('verified-play-finish',{...identity,proof});
+    if(!current())return;
+    if(!result||!Number.isSafeInteger(result.points)||!Number.isSafeInteger(result.reward)||!Number.isSafeInteger(result.pendingPoints))throw Error('Result unavailable');
+    claimed=true;
+    if(Number.isSafeInteger(result.coins)&&model?.profile){model.profile.coins=result.coins;cache.drop('home');}
+    packet('kiro:verified-run-result',{result:{points:result.points,reward:result.reward,pendingPoints:result.pendingPoints}});
+   }catch(err){packet('kiro:verified-run-result',{error:'Could not confirm the result. Check the wallet before retrying.'});}
+   finally{busy=false;}
+  };
+  window.addEventListener('message',listener);
+  verifiedStarterStop=()=>{window.removeEventListener('message',listener);frame.onload=null;frame.remove();verifiedStarterStop=null;};
+  frame.onload=()=>packet('kiro:verified-run-config',{challenge});
+  frame.srcdoc=prefix+html.replace(/^\s*<!doctype\s+html\s*>/i,'');
+  stage.replaceChildren(frame);status.textContent='Verified round · 500 points earn 1 coin.';
+ }catch(err){fail(err.message||'Could not open verified play.');}
 }
 function playIsolationCheck(){
    const html='<!doctype html><html><head><title>Isolation check</title><style>body{background:#211c36;color:white;font:18px system-ui;padding:20px}button{padding:18px;background:#9ed7ff;border:0;border-radius:12px;font-size:20px}li{margin:8px 0}</style></head><body><h1>Offline preview check</h1><p>Tap to score. No coins are awarded.</p><button id="tap">Score: 0</button><ul id="checks"></ul><script>let n=0;document.getElementById("tap").onclick=e=>e.target.textContent="Score: "+ ++n;const report=(name,ok)=>{const li=document.createElement("li");li.textContent=name+": "+(ok?"PASS":"FAIL");document.getElementById("checks").append(li)};report("No Kiro native bridge",typeof window.gameHost==="undefined");report("No account origin",location.origin==="null");try{void window.localStorage.length;report("No accessible storage",false)}catch(e){report("No accessible storage",true)};let reported=false;const finish=ok=>{if(!reported){reported=true;report("Network blocked",ok)}};try{Promise.resolve(fetch("https://example.com/",{credentials:"omit",cache:"no-store"})).then(()=>finish(false),()=>finish(true))}catch(e){finish(true)};setTimeout(()=>{if(!reported){reported=true;report("Network check inconclusive - retry",false)}},8000);</script></body></html>';
@@ -2405,6 +2474,7 @@ function closeGame(restoreFocus=true){
  closeSocialSheet();document.getElementById('kiro-game-chat')?.remove();
  clearTimeout(runnerTimeout);
  isolatedPlayer?.cancel();isolatedPlayer=null;
+ verifiedStarterStop?.();
  userDialog.hidden=true;reportSystemBars();calls.place();
  if(playData&&sdk?.session()?.session===String(seq))sdk.emit('session:exit',{gameId:playData.id,session:seq});
  v2Console?.destroy();v2Console=null;
@@ -2556,6 +2626,11 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   $('#game-social-actions').replaceChildren(...(auth.hosted&&!g.canonical&&!lookup(g.id)?[]:[gameActions(g,'kc-play-actions')]));
   if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
   $('#game-controls').hidden=true;
+  if(g.verifiedStarter===true){
+   showGameInstructions(g,()=>runVerifiedStarter(g,current));
+   $('#game-state').textContent='Verified rounds contribute to your Kiro Coins.';
+   return;
+  }
   if(isolated){
    if(loadSource&&!g.starter||skipIsolatedIntro){await openIsolated(g,loadSource,openingSeq,current,report);return;}
    showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report));

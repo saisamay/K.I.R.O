@@ -18,10 +18,11 @@ const {createCatalog}=require('./catalog-repository.cjs');
 const {changeGameStatus,ownerDrafts}=require('./game-lifecycle.cjs');
 const {unpublishGame}=require('./game-unpublish.cjs');
 const {createEconomy}=require('./economy.cjs');
+const {createVerifiedStarterService}=require('./verified-starter-service.cjs');
 const {createMog}=require('./mog.cjs');
 const {createDirectMessages}=require('./direct-messages.cjs');
 const {createCalls}=require('./calls.cjs');
-const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
+const createHandler=({db,auth:authProvider,clock=Date.now,probe,verifiedFactory=null})=>{
  const root=(n,id)=>db.collection(n).doc(id),now=clock;
  const users=createUserRepository(db,clock);
  // Share concurrent verification only. Every subsequent request still checks revocation.
@@ -42,6 +43,8 @@ const createHandler=({db,auth:authProvider,clock=Date.now,probe})=>{
  const calls=createCalls(db,{clock});
  const direct=createDirectMessages(db,officialCatalog,FieldPath.documentId(),clock);
  const economy=createEconomy(db,clock),mog=createMog(db,economy,{clock});
+ const verifiedGames=verifiedFactory?verifiedFactory(db,economy,{clock}):createVerifiedStarterService({clock});
+
  const ready=createReadiness(probe||(()=>db.collection('publishedGames').limit(1).select().get()),{clock});
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const idOK=id=>typeof id==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(id);
@@ -151,6 +154,11 @@ return async(req,res)=>{
   }
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
+  if(path==='verified-game-status')return res.json(verifiedGames.status());
+  if(path==='verified-play-start')return res.json(await verifiedGames.start(uid,b));
+  if(path==='verified-play-input')return res.json(await verifiedGames.input(uid,b));
+  if(path==='verified-play-finish')return res.json(await verifiedGames.finish(uid,b));
+  if(path==='verified-points-claim')return res.json(await verifiedGames.claimBank(uid));
   if(path==='call-current')return res.json(await calls.current(uid));
   if(path==='call-history')return res.json(await calls.history(uid,b.userId));
   if(path==='call-start')return res.json(await calls.start(uid,b));
