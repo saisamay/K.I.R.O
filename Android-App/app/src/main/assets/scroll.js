@@ -6,11 +6,11 @@ const $=s=>document.querySelector(s), auth=window.KiroAuth, screen=$('#screen'),
 const legacy=window.ARC_GAMES||[];
 const built=window.ARC_GAMES_V2||legacy;
 const staticPrefix=document.querySelector('meta[name="kiro-static"]')?.content||'';
-const savedCatalog=new Map();
-const lookup=id=>games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
+const savedCatalog=new Map(), withdrawnGames=new Set();
+const lookup=id=>withdrawnGames.has(id)?null:games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
 function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
-const catalogGames=rows=>(rows||[]).map(catalogGame).filter(Boolean);
-const mergeGames=(...lists)=>[...new Map(lists.flat().map(g=>[g.id,g])).values()];
+const catalogGames=rows=>(rows||[]).filter(row=>!withdrawnGames.has(row?.id)).map(catalogGame).filter(Boolean);
+const mergeGames=(...lists)=>[...new Map(lists.flat().filter(g=>!withdrawnGames.has(g.id)).map(g=>[g.id,g])).values()];
 const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'));
 async function catalogPage(ownerUid,cursor){return api('catalog-page',{limit:20,...(ownerUid?{ownerUid}:{}),...(cursor?{cursor}:{})});}
 let authPane=null, accessEpoch=0,homePromise=null,authBusy=false;
@@ -555,7 +555,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   }catch(e){if(epoch===accessEpoch)status(e.message);}
   return;
  }
- if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&!g&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
+ if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&(!g||g.mogPublication)&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{g=null}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
 function gateReset(){mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
@@ -1371,6 +1371,42 @@ function showSaved(){
  const more=accountMore('saved','Load more saved games',showSaved);if(more)root.append(more);
 }
 function profileSource(){return auth.hosted? (model?.mine||[]):d.made;}
+function creatorGameManagement(made,uid){
+ const own=made.filter(g=>g.mogPublication&&g.ownerUid===uid);
+ if(!own.length)return null;
+ const controls=el('details','','work-card');
+ controls.append(el('summary','Manage published games'));
+ for(const g of own){
+  const row=el('div','','work-card');
+  const reset=()=>row.replaceChildren(el('strong',g.title),b('Unpublish',confirm));
+  function confirm(){
+   const note=el('p','This removes the game from Kiro feeds and your profile. Shared links and saved copies will no longer play. Your source and versions stay private. You cannot publish this game again.','fine');
+   const cancel=b('Cancel',reset);
+   const apply=b('Unpublish game',async()=>{
+    const epoch=accessEpoch;apply.disabled=true;cancel.disabled=true;
+    try{
+     await api('game-unpublish',{gameId:g.id});
+     if(epoch!==accessEpoch||user?.uid!==uid)return;
+     withdrawnGames.add(g.id);
+     savedCatalog.delete(g.id);
+     cache.drop('catalog');cache.drop('home');
+     games=games.filter(x=>x.id!==g.id);
+     if(model){
+      model.mine=(model.mine||[]).filter(x=>x.id!==g.id);
+      if(model.catalog)model.catalog={...model.catalog,games:(model.catalog.games||[]).filter(x=>x.id!==g.id)};
+      model.missingSaved??=new Set();model.missingSaved.add(g.id);
+     }
+     redrawAfterSync();status(g.title+' unpublished.');
+    }finally{apply.disabled=false;cancel.disabled=false;}
+   },'brand-button');
+   row.replaceChildren(el('strong','Unpublish '+g.title+'?'),note,cancel,apply);
+   cancel.focus();
+  }
+  reset();controls.append(row);
+ }
+ return controls;
+}
+
 function avatarNode(name,jpeg){
  const avatar=el('div',(name||'P').charAt(0).toUpperCase(),'avatar kp-avatar');
  if(typeof jpeg==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(jpeg)&&jpeg.length<=12000){
@@ -1460,7 +1496,7 @@ function showProfile(){
    const note=el('p',failed?'Could not load your published games.':'Loading published games…','fine');note.setAttribute('role','status');section.append(note);
    if(failed)section.append(b('Retry',async()=>{delete model.failed.mine;if(!model.homeReady){try{await loadHome()}catch{return}}loadMine();if(valid())showProfile();}));
   }
-  else if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);}else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
+  else if(made.length){const tiles=grid(auth.hosted?made:made.map((g,i)=>fromGame(g.config,g.id||('mine-'+i),name)));tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);if(auth.hosted){const manage=creatorGameManagement(made,uid);if(manage)section.append(manage);}}else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
  }
  if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
   overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();cache.put('profile',{profile:{name:result.profile.name,username:result.profile.username,bio:result.profile.bio},avatar:result.avatar,followers:result.followers,following:result.following});counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));updateChrome();},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
