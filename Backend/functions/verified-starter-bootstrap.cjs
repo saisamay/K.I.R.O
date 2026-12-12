@@ -7,6 +7,7 @@ const {createCanopyRuntime}=require('./canopy-runtime.cjs');
 const {createDinoRewardVerifier}=require('./dino-proof.cjs');
 const {deny}=require('./request.cjs');
 const {createSudokuRewardVerifier}=require('./verified-sudoku.cjs');
+const {createVerifiedBuiltins}=require('./verified-catalog-builtins.cjs');
 const sudokuRulesFile=resolve(__dirname,'../../Games/assets/engines/sudoku/rules.js');
 const sudokuSourceHash='9feceedfd9d9bdd53f852ba8f387366cb1113649915d5b8e0f2930f2bfa5ba25';
 
@@ -44,7 +45,8 @@ function createStarterFactory(env=process.env,dirs=[
   },{clock}):null;
   const canopy=assets['canopy-climb']?createCanopyRuntime(db,economy,{clock}):null;
   const builtins=sudokuRules?{sudoku:{adapter:createSudokuRewardVerifier(db,sudokuRules,{clock}),sourceHash:sudokuSourceHash,verifierId:'sudoku-v1'}}:{};
-  const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy||sudokuRules),dino,canopy,economy,assets,builtins,clock});
+  if(active&&local&&env.KIRO_VERIFIED_BUILTINS==='1')Object.assign(builtins,createVerifiedBuiltins(db,{clock}));
+  const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy||Object.keys(builtins).length),dino,canopy,economy,assets,builtins,clock});
   const permitted=uid=>active&&(local||allow.has(uid));
   function guard(fn,uid,b){if(!permitted(uid))deny('Verified play is unavailable for this account',404);return fn(uid,b);}
   return {

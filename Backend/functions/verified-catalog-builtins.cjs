@@ -1,0 +1,43 @@
+'use strict';
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const {sourceHash}=require('./verified-starter-service.cjs');
+const {createPuzzlePair}=require('./verified-puzzle-pair.cjs');
+const {createSnakeVerifier}=require('./verified-snake.cjs');
+const {createMatchThreeRewardVerifier}=require('./verified-match-three.cjs');
+const {createColorFlowRewardVerifier}=require('./verified-color-flow.cjs');
+const {createConnectFourSessionVerifier}=require('./verified-connect-four-session.cjs');
+const {createWordConnectVerifier}=require('./verified-word-connect.cjs');
+
+const manifest=Object.freeze({
+ 'connect-four':{file:'rules.js',verifierId:'connect-four-seeded-v1',sourceHash:'ec0aa751885bd465fb282e1163a42aa82b8c8be8e9a2879c007f3fbead2d31fa'},
+ 'color-flow':{file:'rules.js',verifierId:'color-flow-v1',sourceHash:'5f1cd0b0eef920e787e029fef0b4a9cd47e5408a9932e8f943194ba180c459ac'},
+ 'match-three':{file:'rules.js',verifierId:'match-three-v1',sourceHash:'f724729d69edf19d5fc4671232aa1c3f2b118249f69ebe83cb326c18ee897c32'},
+ snake:{file:'engine.js',verifierId:'snake-arcade-v1',sourceHash:'eddbf067ae0fef0698e5699fb207cac0a939e7741689bd1126022f3ad6e3a9bc'},
+ 'word-connect':{file:'rules.js',verifierId:'word-connect-v1',sourceHash:'d7b756d811b0db1c34d6b2b023ff2e0b37facc1982017180d0b371710fec7a89'}
+});
+function createVerifiedBuiltins(db,{clock=Date.now,root=resolve(__dirname,'../../Games/assets/engines')}={}){
+ const entries=createPuzzlePair(db,{clock,root});
+ for(const [id,m] of Object.entries(manifest)){
+  const file=resolve(root,id,m.file);
+  let bytes;
+  try{bytes=readFileSync(file);}catch(e){if(e.code==='ENOENT')continue;throw e;}
+  if(sourceHash(bytes)!==m.sourceHash)continue;
+  let adapter;
+  if(id==='snake'){
+   const impl=createSnakeVerifier(db,{clock});
+   adapter={issue:async uid=>{const round=await impl.issue(uid,'normal');return {...round,maxTurns:Math.min(1000,round.maxTurns)};},
+    verify:(uid,s,actions)=>impl.verify(uid,s,{ticks:actions[0],turns:actions.slice(1)})};
+  }else if(id==='connect-four'){
+   const impl=createConnectFourSessionVerifier(db,{clock,enforceCatalog:true});
+   adapter={issue:uid=>impl.issue(uid),verify:(uid,s,actions)=>impl.verify(uid,s,{columns:actions})};
+  }else{
+   const make={'color-flow':createColorFlowRewardVerifier,'match-three':createMatchThreeRewardVerifier,
+    'word-connect':createWordConnectVerifier}[id];
+   adapter=make(db,require(file),{clock});
+  }
+  entries[id]={adapter,sourceHash:m.sourceHash,verifierId:m.verifierId};
+ }
+ return entries;
+}
+module.exports={createVerifiedBuiltins,manifest};

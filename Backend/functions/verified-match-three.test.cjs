@@ -12,10 +12,9 @@ const {createMatchThreeRewardVerifier,replayMatchThree,MAX_ACTIONS,MAX_STARTS_PE
 const engineSource=fs.readFileSync(path.join(__dirname,'../../Games/assets/engines/match-three/engine.js'),'utf8');
 const coreSource=fs.readFileSync(path.join(__dirname,'../../Games/assets/shared/core.js'),'utf8');
 
-// Run the checked-in browser engine as-is against minimal DOM/timer adapters.
-// Install the numeric RNG after create() consumes its throwaway practice board,
-// thus exactly reproducing the verified startup contract: seed before start().
-function playExactEngine(seed,difficulty='hard',level=1,{alternate=false}={}){
+// Run the actual shipped browser code against minimal DOM/timer adapters;
+// its verified seed starts with the first visible board, not a practice board.
+function playExactEngine(seed,difficulty='hard',level=1,{alternate=false,practice=false}={}){
  const cells=[],timers=new Map();
  let sequence=0,finish,definition,score;
  const node=(tag,kind)=>{const events={};const stub={style:{},dataset:{},
@@ -29,23 +28,13 @@ function playExactEngine(seed,difficulty='hard',level=1,{alternate=false}={}){
  globals.KiroEngines={register(id,value){assert.equal(id,'match-three');definition=value;}};
  Object.assign(globals.KiroShared,{styles(){},el:node,listen(){return()=>{};},haptic(){}});
  vm.runInContext(engineSource,globals);
- globals.randomPractice=globals.KiroShared.rng(451);
+ globals.randomPractice=globals.KiroShared.rng(seed);
  vm.runInContext('Math.random=randomPractice',globals); // discarded, historical pre-start board
- const ctx={difficulty,saved:null,root:node(),setLevel(){},setStatus(){},setScore(n){score=n;},
+ const ctx={difficulty:practice?difficulty:'should-not-override-server-mode',saved:null,root:node(),setLevel(){},setStatus(){},setScore(n){score=n;},
   save(){},sfx:{good(){},win(){},bad(){}},finish(x){finish=x;}};
+ if(!practice)ctx.verified={sessionId:'s',seed,level,difficulty};
  const e=definition.create(ctx);
- globals.seeded=globals.KiroShared.rng(seed);
- vm.runInContext('Math.random=seeded',globals);
- if(level===1)e.start();
- else{
-  e.nextLevel();
-  for(let i=2;i<level;i++)e.nextLevel();
-  // For an explicitly higher trusted level, reset once with a fresh verified
-  // stream before applying evidence, rather than reusing practice RNG state.
-  globals.seeded=globals.KiroShared.rng(seed);
-  vm.runInContext('Math.random=seeded',globals);
-  e.reset();
- }
+ e.start();
  const initial=e.serialize(),actions=[];
  let hadInvalid;
  const flush=()=>{while(timers.size){const [id,callback]=timers.entries().next().value;timers.delete(id);callback();}};
@@ -61,7 +50,7 @@ function playExactEngine(seed,difficulty='hard',level=1,{alternate=false}={}){
  }
  validMoves(initial.board);
  // A rejected browser attempt consumes neither a move nor the shared RNG.
- if(hadInvalid){cells[hadInvalid[0]].click();cells[hadInvalid[1]].click();flush();
+ if(hadInvalid){cells[hadInvalid[0]].click();cells[hadInvalid[1]].click();e.pause();e.resume();flush();
   assert.deepEqual(Array.from(e.serialize().board),Array.from(initial.board));assert.equal(e.serialize().moves,initial.moves);}
  while(!finish){
   const candidates=validMoves(e.serialize().board);
@@ -73,6 +62,11 @@ function playExactEngine(seed,difficulty='hard',level=1,{alternate=false}={}){
  }
  const terminal=e.serialize();
  assert.equal(score,finish.score);
+ if(practice)assert.equal(Object.hasOwn(finish,'proof'),false);
+ else{
+  assert.deepEqual(JSON.parse(JSON.stringify(finish.proof)),{actions});
+  assert.equal(e.nextLevel(),false,'new verified level needs a distinct issued round');
+ }
  return {actions,points:finish.score,won:finish.win,movesRemaining:terminal.moves,target:terminal.target,initial:Array.from(initial.board),hadInvalid};
 }
 const round=(seed,difficulty='hard',level=1)=>({seed,difficulty,level});
@@ -88,6 +82,7 @@ test('exact engine/browser RNG parity: early win, move-limit loss, cascades, dea
   assert.deepEqual(backend,{points,won,moves,movesRemaining:a.movesRemaining,target:a.target,reshuffles});
   assert.equal(backend.points,a.points);assert.equal(backend.won,a.won);
  }
+ assert.ok(playExactEngine(451,'medium',1,{practice:true}).points>0);
  for(const [seed,difficulty,level] of [[333,'easy',1],[99,'medium',2],[89,'hard',20]]){
   const engine=playExactEngine(seed,difficulty,level),backend=replayMatchThree(rules,round(seed,difficulty,level),engine.actions);
   assert.equal(backend.points,engine.points);assert.equal(backend.won,engine.won);

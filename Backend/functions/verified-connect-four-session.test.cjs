@@ -89,7 +89,7 @@ test('issues one v1 round and records only derived winning points atomically and
   await assert.rejects(verify('owner', a.sessionId, { columns: loss }), { status: 409 });
 });
 
-test('a proved loss or draw consumes its round and attests no points', async () => {
+test('a proved loss or draw consumes its round and keeps its exact score', async () => {
   const { issue, verify, advance } = setup();
   for (const [columns, outcome, score] of [[loss, 'loss', 0], [draw, 'draw', 60]]) {
     const r = await issue('owner');
@@ -97,7 +97,7 @@ test('a proved loss or draw consumes its round and attests no points', async () 
     const v = await verify('owner', r.sessionId, { columns });
     assert.equal(v.outcome, outcome);
     assert.equal(v.score, score);
-    assert.equal(v.points, 0);
+    assert.equal(v.points, score);
     await assert.rejects(verify('owner', r.sessionId, { columns: win }), { status: 409 });
   }
 });

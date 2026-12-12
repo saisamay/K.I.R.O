@@ -2669,7 +2669,8 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
     phase='console-open';
     $('#game-state').textContent='Unverified preview results · no online coins';
     record(g);
-    const verifiedBuiltins={sudoku:'sudoku-v1'};
+    const verifiedBuiltins={sudoku:'sudoku-v1','2048':'2048-classic-v1','water-sort':'water-sort-v1','connect-four':'connect-four-seeded-v1',
+     snake:'snake-arcade-v1','color-flow':'color-flow-v1','word-connect':'word-connect-v1','match-three':'match-three-v1'};
     const verifierId=Object.hasOwn(verifiedBuiltins,g.id)?verifiedBuiltins[g.id]:null;
     const exposeVerified=auth.hosted&&verifierId
      ?await api('verified-game-status',{}).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
@@ -2706,10 +2707,21 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
       const {challenge:c}=await api('verified-play-start',{gameId:g.id,operationId});
       if(!current())return;
       if(!c||c.gameId!==g.id||c.verifierId!==verifierId||c.versionId!==g.activeVersionId||!/^[a-f0-9]{64}$/.test(c.sourceHash)||typeof c.sessionId!=='string'||!/^[0-9a-z_-]{1,128}$/i.test(c.sessionId)||
-          !Number.isSafeInteger(c.expiresAt)||c.expiresAt<=Date.now()||
-          !Number.isInteger(c.seed)||c.seed<0||c.seed>0xffffffff||
-          !['easy','medium','hard','expert'].includes(c.difficulty)||
-          !Number.isInteger(c.level)||c.level<1||!Number.isInteger(c.maxActions)||c.maxActions<1||c.maxActions>4096)throw Error('Invalid verified challenge');
+          !Number.isSafeInteger(c.expiresAt)||c.expiresAt<=Date.now())throw Error('Invalid verified challenge');
+      if(g.id==='connect-four'){
+       if(typeof c.seed!=='string'||!/^([a-f0-9]{64})$/.test(c.seed)||c.version!==1||!['easy','medium'].includes(c.difficulty))throw Error('Invalid Connect Four settings');
+      }else if(!Number.isInteger(c.seed)||c.seed<0||c.seed>0xffffffff)throw Error('Invalid verified seed');
+      if(g.id==='snake'){
+       if(!['easy','normal','hard'].includes(c.difficulty)||!Number.isInteger(c.maxTicks)||c.maxTicks<1||!Number.isInteger(c.maxTurns)||c.maxTurns<0)throw Error('Invalid Snake settings');
+      }else if(!['2048','connect-four'].includes(g.id)&&(!['easy','medium','hard','expert','normal'].includes(c.difficulty)||!Number.isSafeInteger(c.level)||c.level<1))throw Error('Invalid puzzle settings');
+      if(['sudoku','2048','water-sort','color-flow','word-connect'].includes(g.id)&&
+        (!Number.isSafeInteger(c.maxActions)||c.maxActions<1||c.maxActions>4096))throw Error('Invalid trace limit');
+      const path='engines/'+g.id+'/'+(g.id==='snake'?'engine.js':'rules.js');
+      const reviewed=await fetch(staticPrefix+path,{credentials:'same-origin',redirect:'error'});
+      if(!reviewed.ok)throw Error('Reviewed game rules unavailable');
+      const stamp=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await reviewed.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+      if(!current())return;
+      if(stamp!==c.sourceHash)throw Error('This version is not approved for verified play');
       v2Console.destroy();
       v2Console=makeConsole(c);
       v2Console.open();
