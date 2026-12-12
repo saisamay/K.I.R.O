@@ -50,9 +50,18 @@ function setStartupPresentation(mode){
  startup.querySelector('.startup-detail').textContent=welcome?'Just a moment.':'Getting everything ready for you.';
 }
 function reportSystemBars(){
- try{window.gameHost?.postMessage(JSON.stringify({type:'shell:system-bars',mode:authState==='authenticated'?'normal':'immersive'}));}catch{}
+ try{
+  if(typeof window.gameHost?.postMessage!=='function')return;
+  window.gameHost.postMessage(JSON.stringify({type:'shell:system-bars',mode:authState==='authenticated'?'normal':'immersive'}));
+  // MainActivity is the only host injecting gameHost. Keep older installed
+  // shells on the same spacing when their hosted content updates.
+  document.documentElement.dataset.kiroShellInsets='native';
+ }catch{}
 }
-window.KiroSyncSystemBars=reportSystemBars;
+window.KiroSyncSystemBars=(nativeOwnsInsets=false)=>{
+ if(nativeOwnsInsets===true)document.documentElement.dataset.kiroShellInsets='native';
+ reportSystemBars();
+};
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
  const waiting=next==='initializing'||next==='restoring';

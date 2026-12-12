@@ -168,7 +168,9 @@ class EmailQaActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 val current = Uri.parse(url)
                 if (!allowed(current) || current.path != "/scroll.html" || current.query != null) return
-                view.evaluateJavascript("window.KiroHosted === true && Boolean(document.getElementById('login'))") { result ->
+                // This QA shell has no gameHost bridge. Its container already
+                // applies system-bar, display-cutout and IME insets in show().
+                view.evaluateJavascript("window.KiroHosted === true && Boolean(document.getElementById('login')) && (window.KiroSyncSystemBars?.(true), true)") { result ->
                     if (web === view && result == "true") {
                         ready = true
                         status.visibility = View.GONE

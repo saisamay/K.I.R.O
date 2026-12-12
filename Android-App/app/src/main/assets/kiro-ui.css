@@ -44,7 +44,19 @@
   --touch:48px;
 }
 html, body, #shell { background:var(--chrome-edge); }
-#shell { max-width:760px; border-inline:0; padding-top:env(safe-area-inset-top); }
+#shell {
+ --shell-safe-top:var(--browser-safe-top,env(safe-area-inset-top,0px));
+ --shell-safe-bottom:var(--browser-safe-bottom,env(safe-area-inset-bottom,0px));
+ max-width:760px;
+ border-inline:0;
+ padding-top:var(--shell-safe-top);
+}
+/* The MainActivity WebView already sits inside Compose's system/cutout and IME
+   padding. Recent Android WebViews can still forward these insets to CSS. */
+html[data-kiro-shell-insets="native"] #shell {
+ --shell-safe-top:0px;
+ --shell-safe-bottom:0px;
+}
 button, input, select, textarea { background:var(--surface); border-color:var(--line); }
 button, input, select { min-height:var(--touch); }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
@@ -61,7 +73,7 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .wrap { padding:var(--gutter); }
 .wrap h1 { letter-spacing:-.045em; line-height:1.14; }
 .wrap h2 { letter-spacing:-.025em; }
-#tabs { flex:0 0 auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; padding:0 0 env(safe-area-inset-bottom); border:0; border-top:1px solid #363636; border-radius:0; background:var(--chrome-edge); }
+#tabs { flex:0 0 auto; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); width:100%; padding:0 0 var(--shell-safe-bottom); border:0; border-top:1px solid #363636; border-radius:0; background:var(--chrome-edge); }
 #tabs[hidden] { display:none; }
 #tabs button { display:grid; place-items:center; min-height:51px; min-width:0; border:0; background:transparent; color:var(--chrome-ink); -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
 #tabs .kiro-icon, .top .kiro-icon { width:var(--chrome-icon); height:var(--chrome-icon); }
