@@ -41,9 +41,9 @@ def field(text, *names):
     adb("shell", "input", "keyevent", "4")
 
 try:
-    locate("Create account")
+    locate("Sign up")
     screenshot("01-login")
-    tap("Create account")
+    tap("Sign up")
     field("KiroQA", "Display name", "account-name")
     field("kiro-qa@example.test", "Email", "email")
     field("PreviewOnly12345", "Password", "password")

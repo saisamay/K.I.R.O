@@ -23,7 +23,7 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
   assert.equal(await balance.textContent(),previous);
   await click('Sign out');
   await p.getByRole('button',{name:'Log in',exact:true}).waitFor();
-  await p.getByLabel('Email',{exact:true}).fill(email);await click('Reset password');
+  await p.getByLabel('Email address',{exact:true}).fill(email);await click('Forgot password?');
   await p.getByRole('heading',{name:'Reset your password'}).waitFor();
   assert.equal(await p.locator('.auth-recovery input').inputValue(),email);
   await click('Continue');

@@ -136,7 +136,8 @@ window.KiroBack=()=>{
 function visibility(){
  notifyNative();
  setAuthState(user?'authenticated':'signed-out');
- $('#auth-mode').textContent=auth.hosted?'Sign in with your Kiro account.':'Offline preview account. Use a test password, not one you use elsewhere.';
+ $('#auth-mode').textContent=auth.hosted?'':'Offline preview account. Use a test password, not one you use elsewhere.';
+ $('#auth-mode').hidden=auth.hosted;
 }
 function sizeAuthViewport(){
  const login=$('#login');
@@ -167,9 +168,11 @@ function authForm(){
  $('#auth-form').dataset.mode=authMode;
  $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';
  $('#auth-submit').textContent=authMode==='signup'?'Sign up':'Log in';
- $('#auth-toggle').textContent=authMode==='signup'?'Back to login':'Create account';
+ $('#auth-toggle').textContent=authMode==='signup'?'Log in':'Sign up';
+ $('#auth-switch-copy').textContent=authMode==='signup'?'Have an account?':'Don’t have an account?';
+ $('#auth-tagline').hidden=authMode!=='signup';
  const show=authMode==='signup',showName=show&&!auth.hosted;
- $('#name-field').hidden=!showName;$('#account-name').required=showName;$('#auth-back').hidden=!show;
+ $('#name-field').hidden=!showName;$('#account-name').required=showName;$('#auth-back').hidden=true;
  $('#password').autocomplete=show?'new-password':'current-password';
  $('#auth-error').textContent='';delete $('#auth-error').dataset.tone;
  $('#auth-reset').hidden=show||!auth.hosted;

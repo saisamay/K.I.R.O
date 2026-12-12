@@ -6,16 +6,19 @@
  <div class="startup-status"><img class="startup-indicator" src="ui/figma-loading-indicator.svg" width="35" height="7" alt=""><p class="startup-message">Loading essentials…</p><p class="startup-detail">Getting everything ready for you.</p><button id="startup-retry" hidden>Reload Kiro</button></div>
 </section>
 <section id="login" hidden aria-labelledby="login-title"><form id="auth-form">
+<p class="auth-language">English (US) &nbsp;⌄</p>
+<div class="auth-main">
 <button type="button" id="auth-back" class="auth-back" aria-label="Back to login" hidden>←</button>
-<header class="auth-brand"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p></header>
+<header class="auth-brand"><p class="wordmark">Kiro</p><h1 id="login-title" class="auth-visually-hidden">Log in</h1><p id="auth-tagline" hidden>Create games. Play together.</p><p id="auth-mode" hidden></p></header>
 <div class="auth-fields">
-<label class="auth-field"><input id="email" type="email" autocomplete="email" maxlength="160" placeholder=" " required><span>Email</span></label>
+<label class="auth-field"><input id="email" type="email" autocomplete="email" maxlength="160" placeholder=" " required><span>Email address</span></label>
 <div class="auth-password"><label class="auth-field"><input id="password" type="password" autocomplete="current-password" minlength="8" maxlength="100" placeholder=" " required><span>Password</span></label>
 <button type="button" id="auth-visibility" aria-label="Show password" aria-pressed="false" hidden></button></div>
 <label class="auth-field" id="name-field" hidden><input id="account-name" autocomplete="nickname" maxlength="32" placeholder=" "><span>Display name</span></label>
 <p id="auth-error" role="status" aria-live="polite"></p><button class="brand-button" id="auth-submit" type="submit">Log in</button>
-<button class="subtle" id="auth-reset" type="button" hidden>Reset password</button></div>
-<button class="subtle" id="auth-toggle" type="button">Create account</button></form></section>
+<button class="subtle" id="auth-reset" type="button" hidden>Forgot password?</button></div>
+</div><div class="auth-divider" aria-hidden="true"></div>
+<div class="auth-switch"><span id="auth-switch-copy">Don’t have an account?</span><button class="subtle" id="auth-toggle" type="button">Sign up</button></div></form></section>
 <section id="shell" hidden><header class="top"><strong class="wordmark">Kiro<span>.</span></strong><p id="screen-name"></p><button aria-label="Open inbox and friends" title="Inbox" id="inbox"></button></header>
 <p id="app-status" role="status" hidden></p><main id="screen"><section class="recovery"><h1>Loading Kiro…</h1><p>Preparing the game feed.</p></section></main>
 <nav id="tabs" aria-label="Kiro navigation">

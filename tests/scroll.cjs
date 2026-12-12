@@ -12,8 +12,8 @@ const assert=require('node:assert/strict'), {chromium}=require(process.env.PLAYW
  const click=name=>button(name).click();
  const show=async text=>page.getByText(text,{exact:true}).filter({visible:true}).first().waitFor();
  async function login(email,pass,signUp=false,name='') {
-  if(signUp){await click('Create account');await page.getByLabel('Display name').fill(name)}
-  await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill(pass);
+  if(signUp){await click('Sign up');await page.getByLabel('Display name').fill(name)}
+  await page.getByLabel('Email address',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill(pass);
   await click(signUp?'Sign up':'Log in');
  }
  try{

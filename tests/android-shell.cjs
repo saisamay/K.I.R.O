@@ -13,9 +13,9 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
   const click=n=>page.getByRole('button',{name:n,exact:true}).click();
-  await click('Create account');
+  await click('Sign up');
   await page.getByLabel('Display name').fill('Native Pilot');
-  await page.getByLabel('Email',{exact:true}).fill('native@example.test');
+  await page.getByLabel('Email address',{exact:true}).fill('native@example.test');
   await page.getByLabel('Password',{exact:true}).fill('PreviewOnly123!');
   await click('Sign up');
   await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});

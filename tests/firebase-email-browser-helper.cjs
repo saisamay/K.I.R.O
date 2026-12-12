@@ -23,8 +23,8 @@ async function signUpThroughScroll(page,label){
  const password='TestOnly-'+randomUUID();
  const button=name=>page.getByRole('button',{name,exact:true});
  await page.goto('http://127.0.0.1:5000/scroll.html');
- await button('Create account').click();
- await page.getByLabel('Email',{exact:true}).fill(email);
+ await button('Sign up').click();
+ await page.getByLabel('Email address',{exact:true}).fill(email);
  await page.getByLabel('Password',{exact:true}).fill(password);
  await button('Sign up').click();
  await page.getByRole('heading',{name:'Verify your email'}).waitFor();

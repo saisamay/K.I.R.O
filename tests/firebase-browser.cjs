@@ -51,7 +51,7 @@ async function run() {
 
     await click('Sign out');
     await button('Log in').waitFor();
-    await page.getByLabel('Email',{exact:true}).fill(email);
+    await page.getByLabel('Email address',{exact:true}).fill(email);
     await page.getByLabel('Password',{exact:true}).fill(password);
     await click('Log in');
     await page.getByRole('heading',{name:'Play something'}).waitFor();

@@ -103,19 +103,21 @@ async function run() {
     {
       const {page} = await authPage(browser, 'login');
       await page.locator('#auth-submit').waitFor();
-      assert.equal(await css(page, '#login', 'background-color'), CANVAS);
-      assert.equal(await css(page, '#auth-form', 'background-color'), CANVAS);
-      assert.equal(await css(page, '#auth-form', 'color'), TEXT);
-      assert.equal(await css(page, '#auth-form h1', 'font-size'), '28px');
-      assert.equal(await css(page, '#email', 'background-color'), FIELD);
-      assert.equal(await css(page, '#email', 'border-color'), BORDER);
-      assert.equal(await css(page, '#email', 'border-radius'), '16px');
+      assert.equal(await css(page, '#login', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await css(page, '#auth-form', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await css(page, '#auth-form', 'color'), 'rgb(245, 245, 245)');
+      assert.equal(await css(page, '#auth-form .wordmark', 'font-size'), '42px');
+      assert.equal(await css(page, '#email', 'background-color'), 'rgb(18, 18, 18)');
+      assert.equal(await css(page, '#email', 'border-color'), 'rgb(54, 54, 54)');
+      assert.equal(await css(page, '#email', 'border-radius'), '12px');
       await assertHeight(page, '#email', 60);
       await assertHeight(page, '#auth-submit', 44);
-      assert.equal(await css(page, '#auth-submit', 'background-color'), ACTION);
-      assert.equal(await css(page, '#auth-toggle', 'border-color'), OUTLINE);
+      assert.equal(await css(page, '#auth-submit', 'background-color'), 'rgb(20, 89, 212)');
+      assert.equal(await css(page, '#auth-toggle', 'border-top-width'), '0px');
+      assert.equal(await css(page, '#auth-toggle', 'color'), 'rgb(128, 182, 255)');
       assert.equal(await css(page, '#auth-toggle', 'background-color'), 'rgba(0, 0, 0, 0)');
-      assert.equal(await css(page, '#auth-mode', 'color'), HINT);
+      assert.equal(await css(page, '.auth-language', 'color'), 'rgb(168, 168, 168)');
+      assert.equal(await page.locator('#auth-mode').isVisible(),false);
       const order = await page.evaluate(() => [...document.querySelectorAll('#auth-form [id]')].map(el => el.id));
       assert.ok(order.indexOf('auth-submit') > order.indexOf('email'));
       assert.ok(order.indexOf('auth-toggle') > order.indexOf('auth-submit'));
@@ -126,7 +128,7 @@ async function run() {
     // Password recovery: reachable from login, measured shell, validation and keyboard safety.
     {
       const {page} = await authPage(browser, 'login');
-      await page.getByRole('button', {name:'Reset password'}).click();
+      await page.getByRole('button', {name:'Forgot password?'}).click();
       const pane = page.locator('.auth-recovery');
       await pane.waitFor();
       assert.equal(await css(page, '.auth-recovery', 'background-color'), CANVAS);

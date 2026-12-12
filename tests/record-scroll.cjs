@@ -15,7 +15,7 @@ const out=process.argv[2];if(!out)throw Error('Pass an output folder');fs.mkdirS
   });
   await page.goto(root);await session.send('Page.startScreencast',{format:'jpeg',quality:79,maxWidth:390,maxHeight:760});
   const wait=ms=>page.waitForTimeout(ms), click=name=>page.getByRole('button',{name,exact:true}).click(), fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
-  await wait(900);await click('Create account');await fill('Display name','Demo Creator');await fill('Email','demo@example.test');await fill('Password','PreviewOnly!123');
+  await wait(900);await click('Sign up');await fill('Display name','Demo Creator');await fill('Email address','demo@example.test');await fill('Password','PreviewOnly!123');
   await click('Sign up');await wait(850);
   await page.locator('.game-feed').evaluate(x=>x.scrollBy({top:x.clientHeight,behavior:'smooth'}));await wait(1050);
   await page.locator('.reel').nth(1).getByRole('button',{name:'Play game'}).click();
@@ -37,7 +37,7 @@ const out=process.argv[2];if(!out)throw Error('Pass an output folder');fs.mkdirS
   }
   await wait(850);await click('Close game');
   await click('Profile');await wait(850);await page.getByText('Coin history',{exact:true}).scrollIntoViewIfNeeded();await wait(850);
-  await click('Log out');await wait(500);await fill('Email','demo@example.test');await fill('Password','PreviewOnly!123');await click('Log in');await wait(650);
+  await click('Log out');await wait(500);await fill('Email address','demo@example.test');await fill('Password','PreviewOnly!123');await click('Log in');await wait(650);
   await click('Profile');await wait(550);await click('Start MOG');await fill('Creator application','Make a runner to share with friends.');
   await click('Apply for creator access');await click('Approve in demo');await wait(600);
   await fill('Game prompt','Make a sunset runner with double jumps');await click('Generate game');await wait(1000);
