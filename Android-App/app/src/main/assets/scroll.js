@@ -109,6 +109,8 @@ window.KiroAvatarPhotoResult=(jpeg,error)=>{
  const callback=photoResult;photoResult=null;callback?.(jpeg,error);
 };
 let profilePanel='published',profilePeer=null,profileState=null,profileStateAt=0,profileTicket=0;
+let profileActivityFrom='published',profileListReturn=null,profileListName=null;
+const followPanels=['followers','following'];
 function capturePage(){
  const scroll=route==='scroll'?($('.game-feed')?.scrollTop??feedPos):screen.scrollTop;
  return {route,scroll};
@@ -116,7 +118,7 @@ function capturePage(){
 function showPage(next,position=0){
  route=next;
  if(next==='scroll')feedPos=position;
- if(next==='profile'){if(profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}}
+ if(next==='profile'){profileListReturn=null;if(profilePeer){profilePeer=null;profilePanel='published';profileTicket++;}}
  screen.scrollTop=0;
  render();
  if(next!=='scroll')screen.scrollTop=position;
@@ -142,7 +144,7 @@ window.KiroBack=()=>{
   return false;
  }
  if(route==='mog'&&studioPublishBack?.())return true;
- if(route==='profile'&&(profilePeer||profilePanel!=='published')){profilePeer=null;profilePanel='published';profileTicket++;showProfile();return true;}
+ if(route==='profile'&&(profilePeer||profileListReturn||profilePanel!=='published')){backFromProfileDetail();return true;}
  const previous=pageStack.pop();
  if(!previous)return false;
  const here=capturePage();pagePositions.set(here.route,here.scroll);
@@ -555,7 +557,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   return;
  }
  if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{g=null}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){withdrawnGames.clear();mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioPublishBack=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
+function gateReset(){withdrawnGames.clear();mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileListReturn=null;profileActivityFrom='published';profileListName=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioPublishBack=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||!userDialog.hidden||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
@@ -682,7 +684,7 @@ function pageHeading(title,back,...actions){
 }
 function updateChrome(){
  const tabs=$('#tabs');
- const full=route==='inbox'&&dmPeer||route==='profile'&&['edit','settings','wallet','followers','following'].includes(profilePanel)||['mog','saved'].includes(route);
+ const full=route==='inbox'&&dmPeer||route==='profile'&&['edit','settings','wallet','activity',...followPanels].includes(profilePanel)||['mog','saved'].includes(route);
  refreshUnread();
  tabs.hidden=Boolean(full);
  $('#shell').classList.toggle('kiro-full',Boolean(full));
@@ -1537,7 +1539,84 @@ function avatarNode(name,jpeg){
  }
  return avatar;
 }
-function profileTab(name){if(profilePeer||name==='followers'||name==='following')profileStateAt=0;profilePanel=name;profilePeer=null;profileTicket++;showProfile();}
+function profileTab(name){
+ if(name==='activity')profileActivityFrom=profilePanel==='settings'?'settings':'published';
+ if(profilePeer||followPanels.includes(name))profileStateAt=0;
+ profilePanel=name;profilePeer=null;profileListName=null;profileListReturn=null;screen.scrollTop=0;
+ showProfile();
+}
+function backFromProfileDetail(){
+ if(profilePanel==='activity'){profileTab(profileActivityFrom);return;}
+ if(followPanels.includes(profilePanel)){
+  profilePanel='published';screen.scrollTop=0;showProfile();return;
+ }
+ if(profileListReturn){
+  const previous=profileListReturn;profileListReturn=null;
+  profilePeer=previous.peer;profilePanel=previous.panel;profileListName=previous.name;screen.scrollTop=0;showProfile();return;
+ }
+ profileTab('published');
+}
+function openFollowDetail(section,username=null){
+ profilePanel=section;profileListName=username;screen.scrollTop=0;showProfile();
+}
+function followDetail(root,uid,section,valid){
+ const title=section==='followers'?'Followers':'Following';
+ root.classList.add('kp-screen');
+ root.append(pageHeading(title,backFromProfileDetail));
+ const content=el('section','','kp-screen-content kp-follow');
+ const tabs=el('div','','kp-follow-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Connections');
+ for(const key of followPanels){
+  const tab=b(key==='followers'?'Followers':'Following',()=>{if(key!==section)openFollowDetail(key,profileListName)});
+  tab.setAttribute('aria-pressed',String(key===section));tabs.append(tab);
+ }
+ if(profileListName)content.append(el('p','@'+profileListName,'kp-screen-caption'));
+ content.append(tabs);root.append(content);
+ renderFollowPage(content,uid,section,valid);
+}
+function renderProfileActivity(root,notice,valid){
+ root.classList.add('kp-screen');
+ const content=el('section','','kp-screen-content kp-activity');
+ const heading=el('h2','Your progress');
+ const intro=el('p','Local and verified results are shown separately.','kp-screen-caption');
+ const cards=el('div','','kp-activity-cards');
+ const card=(title,detail)=>{
+  const x=el('article','','kp-activity-card');
+  x.append(el('h3',title),el('p',detail));cards.append(x);
+ };
+ root.append(pageHeading('Game activity',backFromProfileDetail),content);
+ content.append(heading,intro,cards,notice);
+ const localGames=[...new Map([...games,...legacy].map(g=>[g.id,g])).values()];
+ const played=localGames.filter(game=>d.played[game.id]);
+ for(const game of played){
+  const best=d.best[game.id],plays=d.played[game.id];
+  const detail=Number.isSafeInteger(best)&&best>0?'Best score · '+best:'Played · '+plays+(plays===1?' round':' rounds');
+  card(game.title,detail+' · Local');
+ }
+ if(!played.length)card('Local progress','No games played on this device yet.');
+ const coins=n=>n+(n===1?' coin':' coins');
+ if(auth.hosted){
+  const ledger=model?.ledger||[];
+  let showed=false;
+  for(const item of ledger){
+   if(!Number.isSafeInteger(item?.coins)||item.coins<=0)continue;
+   if(/^Multiplication Master · (easy|medium|hard)$/.test(item.reason||'')){
+    card('Multiplication Master','Verified challenge · '+coins(item.coins));showed=true;
+   }else if(item.reason==='Verified game points'){
+    card('Verified game points','Verified reward · '+coins(item.coins));showed=true;
+   }
+  }
+  if(!showed)card('Verified progress',model?.failed?.ledger?'Verified results could not load.':
+   model?.cursors?.ledger===undefined?'Loading verified results…':model?.cursors?.ledger?'No verified rewards on this page.':'No verified rewards recorded yet.');
+  const more=accountMore('ledger',model?.failed?.ledger?'Retry verified results':'Load more verified history',()=>{if(valid())showProfile()});
+  if(more)content.append(more);
+  if(model?.cursors?.ledger===undefined&&!model.loading.ledger&&!model.failed.ledger){
+   loadAccountPage('ledger').then(()=>{if(valid())showProfile()},()=>{if(valid())showProfile()});
+  }
+ }else card('Verified progress','Connect to Kiro to see online rewards.');
+ const known=new Map(localGames.map(game=>[game.id,game.title]));
+ const earned=[...new Set(Array.isArray(d.wins)?d.wins:[])].map(id=>known.get(id)).filter(Boolean);
+ if(earned.length)card('Milestones',earned.map(title=>title+' · first completion (Local)').join(' • '));
+}
 function profileError(host,error){host.replaceChildren(el('p',error?.message||'Could not load profile. Try again.','error'),b('Back to profile',()=>profileTab('published')));}
 async function overview(uid){
  const current=user?.uid,epoch=accessEpoch;
@@ -1552,24 +1631,22 @@ function showProfile(){
  const valid=()=>user?.uid===uid&&epoch===accessEpoch&&route==='profile'&&ticket===profileTicket;
  const root=wrap();root.classList.add('kp-profile');
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');
- if(profilePeer){root.append(b('‹ Back to profile',()=>profileTab('published')),el('p','Loading player…','fine'));const host=el('div');root.append(host,notice);
+ if(followPanels.includes(profilePanel)&&auth.hosted){followDetail(root,profilePeer||uid,profilePanel,valid);root.append(notice);return;}
+ if(profilePanel==='activity'){renderProfileActivity(root,notice,valid);return;}
+ if(profilePeer){root.append(pageHeading('Player profile',backFromProfileDetail),el('p','Loading player…','fine'));const host=el('div');root.append(host,notice);
   Promise.all([overview(profilePeer),catalogPage(profilePeer)]).then(([result,catalog])=>{if(!valid())return;root.children[1].remove();renderVisitor(host,result,valid,catalog)},error=>{if(valid())profileError(host,error)});return;
  }
  const name=model?.profile?.name||user.name||'Player',made=profileSource(),own=model?.profile||{};
  if(profilePanel==='edit'&&auth.hosted){renderProfileEditor(root,own,name,valid);root.append(notice);return;}
  if(profilePanel==='settings'){renderSettings(root);root.append(notice);return;}
  if(profilePanel==='wallet'&&auth.hosted){const wallet=el('section');root.append(pageHeading('Kiro Coins',()=>profileTab('published')),wallet,notice);renderWallet(wallet,valid);return;}
- if(['followers','following'].includes(profilePanel)&&auth.hosted){
-  root.append(pageHeading(profilePanel==='followers'?'Followers':'Following',()=>profileTab('published')));
-  renderFollowPage(root,uid,profilePanel,valid);root.append(notice);return;
- }
  const top=el('div','','kp-heading');
  top.append(iconButton('plus','Create',showCreateSheet),el('h1',own.username?'@'+own.username:'My profile'),iconButton('menu','Settings',()=>profileTab('settings')));root.append(top);
  const head=el('div','','profile-head kp-head'),avatar=avatarNode(name,profileState?.avatar),info=el('div');
  const stat=el('div','','kp-stats'),counts={};
  for(const [key,label,value] of [['games','Games',auth.hosted&&!model?.mineReady?undefined:model?.mineCursor?made.length+'+':made.length],['followers','Followers',profileState?.followers],['following','Following',profileState?.following]]){
   const number=el('strong',value===undefined?'—':String(value));counts[key]=number;
-  const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.setAttribute('aria-label',label+(key==='followers'?' — accounts following you':key==='following'?' — accounts you follow':''));x.append(number,el('span',label));stat.append(x);
+  const x=b('',()=>profileTab(key==='games'?'published':key),'kp-stat');x.setAttribute('aria-label',label+(key==='followers'?' — accounts following you':key==='following'?' — accounts you follow':''));if(!auth.hosted&&followPanels.includes(key))x.disabled=true;x.append(number,el('span',label));stat.append(x);
  }
  info.append(el('h2',name,'kp-name'),stat);head.append(avatar,info);root.append(head);
  if(own.bio)root.append(el('p',own.bio,'kp-bio'));
@@ -1592,26 +1669,6 @@ function showProfile(){
   const search=b('Search',async()=>{const query=input.value.trim();if(!query)throw Error('Enter a username.');search.disabled=true;try{const r=await api('search-username',{username:query});if(!valid())return;result.replaceChildren(r.profile?playerRow(r.profile):el('p','No player found.'))}finally{search.disabled=false}},'brand-button');form.onsubmit=e=>{e.preventDefault();search.click()};form.append(input,search);section.append(form,result,b('Back',back));
  }else if(profilePanel==='saved'){
   const saved=d.saved.map(lookup).filter(Boolean);if(auth.hosted)resolveSaved().catch(e=>message(e.message,true));section.append(saved.length?grid(saved):el('p',d.saved.length?'Loading or unavailable saved games.':'No games saved yet.'));if(auth.hosted&&d.saved.some(id=>model?.missingSaved?.has(id)))section.append(b('Manage unavailable saves',()=>go('saved')));const more=accountMore('saved','Load more saved games',showProfile);if(more)section.append(more);
- }else if(profilePanel==='activity'){
-  const creator=el('p');
-  section.append(el('h2','Activity & progress'),el('p','Games played on this device: '+Object.keys(d.played).length),creator);
-  const showStatus=value=>{creator.textContent='Creator status: '+value.replaceAll('_',' ')};
-  if(!auth.hosted||model.creator)showStatus(model?.creator||d.creator);
-  else{
-   creator.textContent='Checking creator status…';
-   const current=model;
-   Promise.resolve(homePromise).catch(()=>{}).then(async()=>{
-    if(!valid()||model!==current)return;
-    const status=current.creator||(await api('creator-status')).application?.status||'not_applied';
-    if(valid()&&model===current){current.creator=status;showStatus(status)}
-   }).catch(()=>{if(valid())creator.textContent='Creator status unavailable.'});
-  }
-  for(const g of [...new Map([...games,...legacy].map(g=>[g.id,g])).values()].filter(g=>d.played[g.id]))section.append(el('p',g.title+' · local best '+(d.best[g.id]||0)));
-  section.append(el('h2','Coin history'));const entries=auth.hosted?(model?.ledger||[]):(d.ledger||[]);
-  if(!entries.length)section.append(el('p',model?.loading?.ledger?'Loading rewards…':'No rewards shown.','fine'));
-  for(const event of entries)section.append(el('p',(event.coins>=0?'+':'')+event.coins+' coins · '+event.reason));
-  if(auth.hosted){hydrateAccountSection('ledger','profile');const more=accountMore('ledger','Load more coin history',showProfile);if(more)section.append(more);}
-  section.append(b('Friends & messages',()=>go('inbox')),b('Make your own game',()=>go('mog')));
  }else{
   if(auth.hosted&&!model.mineReady){
    const failed=model.failed.mine||(!model.homeReady&&model.failed.home);
@@ -1628,17 +1685,51 @@ function showProfile(){
   overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();cache.put('profile',{profile:{name:result.profile.name,username:result.profile.username,bio:result.profile.bio},avatar:result.avatar,followers:result.followers,following:result.following});counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));updateChrome();},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});
  }
 }
-function playerRow(person){
- const row=el('button','','kp-player');row.type='button';row.append(avatarNode(person.name),el('span',person.name+' · @'+person.username));row.onclick=()=>{if(route!=='profile')go('profile');if(person.uid===user?.uid){profileTab('published');return}profilePeer=person.uid;profilePanel='published';showProfile()};return row;
+function playerRow(person,options=null){
+ const row=el('button','',options?'kp-player kp-follow-person':'kp-player');row.type='button';
+ if(options){
+  const identity=el('span','','kp-follow-identity');identity.append(el('strong',person.name),el('small','@'+person.username));
+  const avatar=avatarNode(person.name);avatar.setAttribute('aria-hidden','true');row.append(avatar,identity);
+ }else row.append(avatarNode(person.name),el('span',person.name+' · @'+person.username));
+ row.onclick=()=>{
+  if(route!=='profile')go('profile');
+  if(options)profileListReturn=options;
+  else profileListReturn=null;
+  profilePeer=person.uid===user?.uid?null:person.uid;
+  profilePanel='published';screen.scrollTop=0;showProfile();
+ };
+ return row;
 }
 function renderFollowPage(host,uid,section,valid){
- const rows=el('div','','kp-list'),more=el('button','Loading…');more.type='button';more.disabled=true;host.append(rows,more);let cursor,started=false;
- async function load(){more.disabled=true;try{const r=await api('profile-follow-page',{userId:uid,section,limit:20,...(cursor?{cursor}:{})});if(!valid())return;if(!started&&!r.items.length)rows.append(el('p','No accounts yet.','fine'));started=true;rows.append(...r.items.map(playerRow));cursor=r.nextCursor;more.hidden=!cursor;more.textContent='Load more';}catch(e){if(valid()){more.textContent='Retry';message(e.message,true)}}finally{more.disabled=false}}
- more.onclick=load;load();
+ const rows=el('div','','kp-follow-rows');rows.setAttribute('aria-label',section==='followers'?'Follower accounts':'Following accounts');
+ const note=el('p','','kp-screen-caption');note.setAttribute('role','status');
+ const more=b('Load more',()=>load(),'kp-follow-more');more.hidden=true;
+ host.append(note,rows,more);
+ const seen=new Set(),owner={peer:profilePeer,panel:section,name:profileListName};
+ let cursor=null,loading=false;
+ async function load(){
+  if(!valid()||loading)return;
+  loading=true;more.disabled=true;note.textContent='Loading '+section+'…';
+  try{
+   const r=await api('profile-follow-page',{userId:uid,section,limit:20,...(cursor?{cursor}:{})});
+   if(!valid())return;
+   for(const person of r.items){
+    if(!person?.uid||seen.has(person.uid))continue;
+    seen.add(person.uid);rows.append(playerRow(person,owner));
+   }
+   cursor=r.nextCursor&&r.nextCursor!==cursor?r.nextCursor:null;
+   note.textContent=seen.size||cursor?'':section==='followers'?'No followers yet.':'Not following anyone yet.';
+   more.hidden=!cursor;more.textContent='Load more';
+  }catch(error){
+   if(!valid())return;
+   note.textContent='Could not load '+section+'.';more.hidden=false;more.textContent='Retry';
+  }finally{loading=false;more.disabled=false;}
+ }
+ load();
 }
 function renderVisitor(host,result,valid,catalog){
  const person=result.profile,head=el('div','','profile-head kp-head'),info=el('div');info.append(el('h1','@'+person.username),el('p',person.name));head.append(avatarNode(person.name,result.avatar),info);host.append(head,el('p',person.bio||'','kp-bio'));
- const stats=el('div','','kp-stats');for(const [key,label] of [['followers','Followers'],['following','Following']]){const x=b('',()=>{list.replaceChildren(el('h2',label),el('p',key==='followers'?'Accounts following @'+person.username:'Accounts @'+person.username+' follows','fine'));renderFollowPage(list,person.uid,key,valid)});x.setAttribute('aria-label',label+' of @'+person.username);x.append(el('strong',String(result[key])),el('span',label));stats.append(x)}host.append(stats);
+ const stats=el('div','','kp-stats');for(const [key,label] of [['followers','Followers'],['following','Following']]){const x=b('',()=>openFollowDetail(key,person.username));x.setAttribute('aria-label',label+' of @'+person.username);x.append(el('strong',String(result[key])),el('span',label));stats.append(x)}host.append(stats);
  const list=el('section'),actions=el('div','','kp-actions'),follow=b(result.isFollowing?'Following · Unfollow':'Follow',async()=>{follow.disabled=true;try{await api('follow-set',{userId:person.uid,following:!result.isFollowing});if(valid()){profileStateAt=0;profileState=null;showProfile();}}finally{follow.disabled=false}},'brand-button');follow.setAttribute('aria-pressed',String(result.isFollowing));actions.append(follow);if(result.followsYou)host.append(el('p','Follows you','kp-chip'));
  const edge=result.friendship;
  if(edge?.status==='pending'){if(edge.received){actions.append(b('Accept friend',async()=>{await api('friend-decision',{id:edge.id,accept:true});if(valid())showProfile()}),b('Decline',async()=>{await api('friend-decision',{id:edge.id,accept:false});if(valid())showProfile()}));}else actions.append(b('Cancel request',async()=>{await api('friend-change',{id:edge.id,action:'cancel'});if(valid())showProfile()}));}
