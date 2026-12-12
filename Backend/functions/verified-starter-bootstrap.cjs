@@ -35,7 +35,8 @@ function createStarterFactory(env=process.env,dirs=[
  const local=env.GCLOUD_PROJECT==='demo-kiro'&&/^127\.0\.0\.1:\d+$/.test(env.FIRESTORE_EMULATOR_HOST||'')&&/^127\.0\.0\.1:\d+$/.test(env.FIREBASE_AUTH_EMULATOR_HOST||'');
  const preview=env.VERCEL_ENV==='preview'&&!env.FIRESTORE_EMULATOR_HOST&&!env.FIREBASE_AUTH_EMULATOR_HOST;
  const allow=new Set(String(env.KIRO_VERIFIED_STARTER_TEST_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,128}$/.test(x)).slice(0,10));
- const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&allow.size>0);
+ const pinned=/^[a-f0-9]{40}$/.test(env.KIRO_VERIFIED_PILOT_BUILD_SHA||'')&&env.VERCEL_GIT_COMMIT_SHA===env.KIRO_VERIFIED_PILOT_BUILD_SHA;
+ const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&pinned&&allow.size>0);
  const assets=active?reviewedAssets(dirs):{};
  const creatorPermitted=createCreatorRewardGate(env);
  // A separate preview opt-in plus the existing exact tester allowlist is

@@ -21,7 +21,7 @@ server verifier and matching client rules.
 
 Local QA uses demo-kiro loopback emulators. Private Vercel QA additionally
 requires the existing protected Preview environment, the explicit pilot flags,
-and exact authorized tester UIDs. Never use this rollout as a production
+exact authorized tester UIDs, and a pin to the reviewed Git commit. Never use this rollout as a production
 deployment. Before APK delivery, check live/ready, exact deployment SHA, the
 handset build, and live sign-in with a permitted tester. A GitHub pass or browser
 pass alone is not a Samsung sign-off.

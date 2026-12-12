@@ -45,6 +45,7 @@ test('invalid or disabled modes fail closed and pinned asset bytes are required'
 test('catalog pilot is off by default and only exact allowed testers can see private preview games',()=>{
  const db={collection(){return {doc(){return {}}}}};
  const config={VERCEL_ENV:'preview',KIRO_VERIFIED_STARTERS:'1',KIRO_VERIFIED_SUDOKU:'1',
+  KIRO_VERIFIED_PILOT_BUILD_SHA:'a'.repeat(40),VERCEL_GIT_COMMIT_SHA:'a'.repeat(40),
   KIRO_VERIFIED_BUILTINS:'1',KIRO_VERIFIED_STARTER_TEST_UIDS:'qa-gated'};
  const economy={settleVerifiedPoints(){}};
  const without=createStarterFactory(config)(db,economy);
@@ -53,5 +54,6 @@ test('catalog pilot is off by default and only exact allowed testers can see pri
  const pilot=createStarterFactory(withOptin)(db,economy);
  assert.ok(pilot.status('qa-gated').games.some(g=>g.builtin&&g.gameId==='sudoku'));
  assert.deepEqual(pilot.status('not-listed').games,[]);
+ assert.deepEqual(createStarterFactory({...withOptin,VERCEL_GIT_COMMIT_SHA:'b'.repeat(40)})(db,economy).status('qa-gated').games,[]);
  assert.deepEqual(createStarterFactory({...withOptin,VERCEL_ENV:'production'})(db,economy).status('qa-gated').games,[]);
 });
