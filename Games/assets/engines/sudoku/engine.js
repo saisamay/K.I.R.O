@@ -47,7 +47,6 @@
   }
   `);
 
-  const BASE = { easy: 120, medium: 220, hard: 340, expert: 500 };
   const LIMIT = { easy: 0, medium: 0, hard: 0, expert: 3 };
 
   globalThis.KiroEngines.register('sudoku', {
@@ -240,8 +239,7 @@
         done = true;
         active = false;
         clearInterval(interval);
-        const base = BASE[difficulty] || 220;
-        const final = Math.max(25, base - mistakes * 8 - hints * 18 - Math.floor(elapsed / 10));
+        const final = S.scoreForWin(difficulty, mistakes, hints, elapsed);
         render();
         ctx.finish({
           win: true,
@@ -255,7 +253,7 @@
       function finish(win, detail) {
         if (done) return;
         done = true; active = false; clearInterval(interval);
-        ctx.finish({ win, score: win ? Math.max(25, (BASE[difficulty] || 220) - mistakes * 8 - hints * 18 - Math.floor(elapsed / 10)) : filledCount() * 2, level, detail });
+        ctx.finish({ win, score: win ? S.scoreForWin(difficulty, mistakes, hints, elapsed) : filledCount() * 2, level, detail });
       }
 
       function erase() {

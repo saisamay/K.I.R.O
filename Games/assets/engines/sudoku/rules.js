@@ -154,5 +154,11 @@
     return bad;
   }
 
-  return { SIZE, CELLS, TARGET, rowOf, colOf, boxOf, isSafe, countSolutions, solve, candidates, generate, fullSolution, isSolved, conflicts };
+  const BASE_SCORE = Object.freeze({ easy: 120, medium: 220, hard: 340, expert: 500 });
+  function scoreForWin(difficulty, mistakes, hints, elapsedSeconds) {
+    const base = Object.hasOwn(BASE_SCORE, difficulty) ? BASE_SCORE[difficulty] : 220;
+    return Math.max(25, base - mistakes * 8 - hints * 18 - Math.floor(elapsedSeconds / 10));
+  }
+
+  return { SIZE, CELLS, TARGET, scoreForWin, rowOf, colOf, boxOf, isSafe, countSolutions, solve, candidates, generate, fullSolution, isSolved, conflicts };
 });
