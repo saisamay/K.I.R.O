@@ -181,7 +181,7 @@
       }
 
       function isEndpoint(index) {
-        return puzzle.endpoints.findIndex((pair) => pair[0] === index || pair[1] === index);
+        return R.endpointAt(puzzle.endpoints, index);
       }
 
       function startAt(index) {
@@ -214,35 +214,29 @@
 
       function extend(index) {
         if (activeColor === null || activeColor === undefined) return;
-        const size = puzzle.size;
         const path = paths[activeColor];
-        if (!path.length) return;
-        const tip = path[path.length - 1];
-        if (index === tip) return;
-        if (path.includes(index)) {
-          pushUndo();
+        const decision = R.extendDecision(puzzle, paths, activeColor, index);
+        if (decision === 'inactive') return;
+        if (decision === 'nonadjacent') {
+          setMsg('Move to a cell next to the path tip.');
+          return;
+        }
+        if (decision === 'blocked') {
+          ctx.sfx.bad(); setMsg('Paths cannot cross another colour.');
+          return;
+        }
+        pushUndo();
+        if (decision === 'backtrack') {
           path.length = path.indexOf(index) + 1;
           rebuildOccupancy();
           render();
           return;
         }
-        if (!R.neighbours(tip, size).includes(index)) {
-          setMsg('Move to a cell next to the path tip.');
-          return;
-        }
-        if (occupancy.has(index)) {
-          const owner = occupancy.get(index);
-          if (owner !== activeColor) { ctx.sfx.bad(); setMsg('Paths cannot cross another colour.'); return; }
-          return;
-        }
-        pushUndo();
         path.push(index);
         occupancy.set(index, activeColor);
         moves++;
         ctx.sfx.click();
-        const pair = puzzle.endpoints[activeColor];
-        const other = tip === pair[0] ? pair[1] : pair[0];
-        if (index === other) {
+        if (decision === 'link') {
           activeColor = null;
           ctx.sfx.good(); K.haptic(10);
           setMsg('Colour connected.');
@@ -331,14 +325,12 @@
 
       hintBtn.addEventListener('click', () => {
         if (!active || done) return;
-        const color = puzzle.solution.findIndex((solutionPath, index) => {
-          const current = paths[index] || [];
-          return current.length !== solutionPath.length || current.some((value, at) => value !== solutionPath[at]);
-        });
-        if (color < 0) return;
+        const hint = R.hintPaths(puzzle, paths);
+        if (!hint) return;
+        const {color} = hint;
         pushUndo();
         hints++;
-        paths[color] = puzzle.solution[color].slice();
+        paths = hint.paths;
         activeColor = null;
         rebuildOccupancy();
         ctx.sfx.good();
@@ -361,7 +353,7 @@
 
       function newPuzzle(nextLevel, forcedSeed) {
         level = nextLevel;
-        seed = forcedSeed || K.hash32('flow:' + ctx.difficulty + ':' + level + ':' + Math.floor(Math.random() * 1e9));
+        seed = forcedSeed ?? K.hash32('flow:' + ctx.difficulty + ':' + level + ':' + Math.floor(Math.random() * 1e9));
         puzzle = R.generate(level, ctx.difficulty, K.rng(seed));
         paths = R.emptyPaths(puzzle.colourCount);
         occupancy = new Map();

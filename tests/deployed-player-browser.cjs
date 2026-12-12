@@ -339,6 +339,27 @@ async function run() {
           console.log('BROWSER Water Sort level, move and board survive a page reload');
         }
         await tap(player, 'Resume');
+        if (id === 'color-flow' && process.env.KIRO_COLOR_FLOW_FULL === '1') {
+          const {replayColorFlow} = require('../Backend/functions/verified-color-flow.cjs');
+          const rules = require('../Games/assets/engines/color-flow/rules.js');
+          const trace = before.puzzle.solution.flatMap(path =>
+            path.map((cell, index) => [index ? 'extend' : 'start', cell]));
+          // The generic scenario already tapped the first route. Complete the
+          // remaining canonical routes with real touches, not injected state.
+          for (const path of before.puzzle.solution.slice(1)) {
+            for (const cell of path) await tap(board, 'Cell ' + (cell + 1));
+          }
+          await player.getByText('Level complete', {exact:true}).waitFor();
+          const complete = await state(page);
+          const difficulty = {6:'easy', 7:'medium', 8:'hard'}[before.puzzle.size];
+          const verified = replayColorFlow(rules, {level:before.level, difficulty, seed:before.seed}, trace);
+          assert.equal(complete.moves, verified.moves);
+          assert.equal(complete.hints, verified.hints);
+          assert.equal(complete.done, true);
+          const shown = await player.locator('.kc-result-stats b').first().textContent();
+          assert.equal(Number(shown.replace(/[^0-9]/g,'')), verified.points);
+          console.log('BROWSER Color Flow terminal touchscreen proof matches server:',verified);
+        }
         if (row.finish) {
           await row.finish(board);
           await player.getByText('Level complete', {exact:true}).waitFor();

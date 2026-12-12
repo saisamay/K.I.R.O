@@ -114,9 +114,44 @@
     return seen.size === size * size;
   }
 
+  function endpointAt(endpoints, index) {
+    return endpoints.findIndex((pair) => pair.includes(index));
+  }
+
+  // Shared touch/keyboard and replay legality. Reversing along your existing
+  // trace truncates it; it never counts as a new step. Foreign endpoint dots
+  // are reserved even before their colour has been played.
+  function extendDecision(puzzle, paths, activeColor, index) {
+    if (!Number.isInteger(activeColor) || !Number.isInteger(index) || index < 0 || index >= puzzle.total) return 'inactive';
+    const path = paths[activeColor];
+    if (!path?.length) return 'inactive';
+    const tip = path[path.length - 1];
+    if (tip === index) return 'inactive';
+    if (path.includes(index)) return 'backtrack';
+    if (!neighbours(tip, puzzle.size).includes(index)) return 'nonadjacent';
+    const endpoint = endpointAt(puzzle.endpoints, index);
+    if ((endpoint !== -1 && endpoint !== activeColor) ||
+        paths.some((candidate, color) => color !== activeColor && candidate.includes(index))) return 'blocked';
+    return endpoint === activeColor ? 'link' : 'append';
+  }
+
+  // A hint lays the first missing canonical path. Remove only paths that
+  // conflict with that newly laid route so hints never create overlaps.
+  function hintPaths(puzzle, paths) {
+    const color = puzzle.solution.findIndex((route, i) =>
+      paths[i].length !== route.length || paths[i].some((cell, j) => cell !== route[j]));
+    if (color < 0) return null;
+    const reveal = new Set(puzzle.solution[color]);
+    return {
+      color,
+      paths: paths.map((path, i) => i === color ? puzzle.solution[color].slice() :
+        path.some((cell) => reveal.has(cell)) ? [] : path.slice())
+    };
+  }
+
   function scoreFor(size, moves, hints) {
     return Math.max(40, size * size * 6 + size * 20 - moves * 2 - hints * 45);
   }
 
-  return { COLORS, DIFFICULTY, neighbours, generate, emptyPaths, occupancy, pathValid, solved, scoreFor };
+  return { COLORS, DIFFICULTY, neighbours, generate, emptyPaths, occupancy, pathValid, solved, endpointAt, extendDecision, hintPaths, scoreFor };
 });
