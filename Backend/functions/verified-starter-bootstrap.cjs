@@ -76,7 +76,16 @@ function createStarterFactory(env=process.env,dirs=[
    if(!creator)creator=require('./mog-dino-verifier-adapter.cjs').createMogDinoVerifierAdapter(db,{enabled:true,clock});
    return creator;
   }
+  function pilotReady(){
+   if(!(preview&&pinned&&env.KIRO_VERIFIED_ALLOW_PREVIEW==='1'))return null;
+   if(!active||!dino||!canopy||Object.keys(builtins).length!==15||env.KIRO_CREATOR_REWARDS!=='1'||env.MOG_PUBLICATION_ENABLED!=='1')return false;
+   try{
+    if(!creator)creator=require('./mog-dino-verifier-adapter.cjs').createMogDinoVerifierAdapter(db,{enabled:true,clock});
+    return typeof creator.issue==='function'&&typeof creator.verify==='function';
+   }catch{return false;}
+  }
   return {
+   pilotReady,
    status:uid=>permitted(uid)?{...service.status(),verifiedCreator:creatorPermitted(uid)}:{games:[],pointsPerCoin:500,carryAcrossRounds:true,verifiedCreator:false},
    start:async(uid,b)=>isCreator(b.gameId)?{challenge:await creatorFor(uid).issue(uid,b.gameId)}:guard(service.start,uid,b),
    input:(uid,b)=>guard(service.input,uid,b),

@@ -50,9 +50,12 @@ test('catalog pilot is off by default and only exact allowed testers can see pri
  const economy={settleVerifiedPoints(){}};
  const without=createStarterFactory(config)(db,economy);
  assert.equal(without.status('qa-gated').games.some(g=>g.builtin),false);
- const withOptin={...config,KIRO_VERIFIED_ALLOW_PREVIEW:'1'};
+ const withOptin={...config,KIRO_VERIFIED_ALLOW_PREVIEW:'1',KIRO_CREATOR_REWARDS:'1',MOG_PUBLICATION_ENABLED:'1'};
  const pilot=createStarterFactory(withOptin)(db,economy);
  assert.ok(pilot.status('qa-gated').games.some(g=>g.builtin&&g.gameId==='sudoku'));
+ assert.equal(pilot.status('qa-gated').games.filter(g=>g.builtin).length,15);
+ assert.equal(pilot.pilotReady(),true);
+ assert.equal(createStarterFactory({...withOptin,KIRO_CREATOR_REWARDS:'0'})(db,economy).pilotReady(),false);
  assert.deepEqual(pilot.status('not-listed').games,[]);
  assert.deepEqual(createStarterFactory({...withOptin,VERCEL_GIT_COMMIT_SHA:'b'.repeat(40)})(db,economy).status('qa-gated').games,[]);
  assert.deepEqual(createStarterFactory({...withOptin,VERCEL_ENV:'production'})(db,economy).status('qa-gated').games,[]);

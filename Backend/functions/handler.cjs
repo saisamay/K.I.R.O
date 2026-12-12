@@ -114,9 +114,11 @@ return async(req,res)=>{
   const path=parsePath(req.path);
   if(path==='health-live'||path==='health-ready'){
    if(req.method!=='GET'&&req.method!=='HEAD'){res.set('Allow','GET, HEAD');deny('Use GET',405);}
-   const ok=path==='health-live'||await ready(),status=ok?200:503;
+   const rewardPilot=path==='health-ready'?verifiedGames.pilotReady?.():null;
+   const ok=path==='health-live'||await ready()&&rewardPilot!==false,status=ok?200:503;
    if(req.method==='HEAD')return res.status(status).end();
-   return res.status(status).json({status:ok?'ok':'unavailable'});
+   return res.status(status).json({status:ok?'ok':'unavailable',
+    ...(typeof rewardPilot==='boolean'?{rewardPilot:rewardPilot?'ready':'unavailable'}:{})});
   }
   if(path==='public-catalog'){
    if(req.method!=='GET'){res.set('Allow','GET');deny('Use GET',405);}
