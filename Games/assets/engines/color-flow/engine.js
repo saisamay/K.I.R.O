@@ -4,21 +4,33 @@
   const K = globalThis.KiroShared, R = globalThis.KiroColorFlowRules;
   if (!K || !R || !globalThis.KiroEngines) return;
 
+  const SIGNAL = ['#ff4b69', '#52aeff', '#42e479', '#f9ee56', '#b17cff', '#ff9b46', '#4be7df', '#ff78c7'];
   K.styles('color-flow', `
-  .clf{display:flex;flex-direction:column;gap:8px;width:100%;max-width:440px;padding:9px;align-items:center}
-  .clf-head{display:flex;justify-content:space-between;width:100%;font-size:11px;color:#cfe4ea}
-  .clf-head b{color:#9fe3ff}
-  .clf-board{position:relative;width:100%;max-width:360px;aspect-ratio:1;border-radius:14px;background:#111b24;border:1px solid #2a4152;padding:7px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 12px 28px #0007}
-  .clf-grid{position:relative;display:grid;width:100%;height:100%;gap:1px;border-radius:9px;overflow:hidden;background:#1b2a36}
-  .clf-cell{position:relative;min-width:0;min-height:0;background:#16232d;border:1px solid #1f3140;border-radius:3px}
-  .clf-cell.alt{background:#1a2934}
-  .clf-cell button{position:absolute;inset:0;border:0;padding:0;min-height:0;background:transparent;border-radius:0;cursor:crosshair}
-  .clf-svg{position:absolute;inset:7px;width:calc(100% - 14px);height:calc(100% - 14px);pointer-events:none;z-index:2}
-  .clf-msg{font-size:11.5px;color:#c4dae2;min-height:1.3em;text-align:center}
-  .clf-tools{display:flex;gap:6px;width:100%}
-  .clf-tools button{flex:1;min-height:40px;font-size:11px}
-  .clf-tools button:disabled{opacity:.4}
-  .clf-win{font-size:12px;color:#9ff0c8;text-align:center;min-height:1.3em}
+  .kc .clf{--clf-board:min(100%,395px);display:grid;align-self:stretch;min-height:max-content;grid-auto-rows:max-content;justify-items:center;align-content:start;gap:8px;width:100%;min-width:0;max-width:520px;padding:clamp(8px,2vw,14px);border-radius:12px;background:radial-gradient(ellipse at 65% 25%,#172039 0,transparent 52%),#10111a;color:#f2f5ff}
+  .clf-head{display:grid;gap:6px;width:100%;font-variant-numeric:tabular-nums}
+  .clf-title{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+  .clf-title strong{font-size:clamp(17px,5vw,24px);font-weight:850;letter-spacing:-.035em;color:#ddfb8c}
+  .clf-title span{font-size:11px;font-weight:750;white-space:nowrap;color:#d1dcf3}
+  .clf-readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px 5px;border:1px solid #39445b;border-radius:7px;background:#191e2c}
+  .clf-readout span{min-width:0;text-align:center;font-size:10.5px;font-weight:750;color:#dce7ff}
+  .clf-board{position:relative;width:var(--clf-board);height:auto;aspect-ratio:1;border-radius:9px;background:#0b1019;border:1px solid #687188;padding:4px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 12px 24px #0007}
+  .clf-grid{position:relative;display:grid;grid-auto-rows:minmax(0,1fr);width:100%;height:100%;border-radius:5px;overflow:hidden;background:#1c2639}
+  .clf-cell{position:relative;min-width:0;min-height:0;background:#192134;border:1px solid #45536c70}
+  .clf-cell.alt{background:#1e2940}
+  .clf-cell.flow-filled{background:var(--flow-tint)}
+  .kc .clf .clf-cell button{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;min-height:0;background:transparent;border-radius:0;cursor:crosshair}
+  .clf-svg{position:absolute;inset:4px;width:calc(100% - 8px);height:calc(100% - 8px);pointer-events:none;z-index:2;overflow:visible}
+  .clf-svg text{font:800 4px system-ui,sans-serif;fill:#101219;text-anchor:middle;dominant-baseline:central}
+  .clf-msg{width:100%;min-height:1.4em;margin:0;padding:5px 6px;border-radius:7px;background:#202737;font-size:11px;line-height:1.25;color:#e2eafc;text-align:center}
+  .clf-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%}
+  .kc .clf-tools button{min-width:0;min-height:44px;padding:4px;border-color:#4e5d78;border-radius:8px;background:#222c40;font-size:11px;color:#f0f4ff;touch-action:manipulation}
+  .clf-tools button:disabled{opacity:.53}
+  .clf-win{font-size:12px;color:#bafaac;text-align:center;min-height:1.3em}
+  @media(max-height:690px) and (orientation:portrait){.kc .clf{--clf-board:min(100%,max(210px,calc(100dvh - 286px)));gap:5px}}
+  @media(orientation:landscape) and (min-width:540px){
+   .kc .clf{--clf-board:100%;grid-template-columns:minmax(150px,min(var(--clf-fit,52dvh),325px)) minmax(0,1fr);grid-template-rows:repeat(3,max-content);align-items:start;max-width:680px;padding:6px}
+   .clf-board{grid-row:1 / span 3;grid-column:1}.clf-head,.clf-msg,.clf-tools,.clf-win{grid-column:2}
+  }
   `);
 
   globalThis.KiroEngines.register('color-flow', {
@@ -49,7 +61,13 @@
       const head = K.el('div', 'clf-head');
       const movesEl = K.el('span', '', 'Moves 0');
       const levelEl = K.el('span', '', 'Level 1');
-      head.append(levelEl, movesEl);
+      const title = K.el('div', 'clf-title');
+      title.append(K.el('strong', '', 'Signal paths'), levelEl);
+      const readout = K.el('div', 'clf-readout');
+      const flowEl = K.el('span', '', 'Pairs 0 / 0');
+      const coverageEl = K.el('span', '', 'Grid 0%');
+      readout.append(flowEl, movesEl, coverageEl);
+      head.append(title, readout);
       const board = K.el('div', 'clf-board');
       const grid = K.el('div', 'clf-grid');
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -65,6 +83,11 @@
       tools.append(undoBtn, hintBtn, resetBtn);
       wrap.append(head, board, msg, tools);
       ctx.root.append(wrap);
+      const fitStage = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        const height = ctx.root.clientHeight;
+        if (height) wrap.style.setProperty('--clf-fit', Math.max(150, height - 14) + 'px');
+      }) : null;
+      if (fitStage) fitStage.observe(ctx.root);
       let cells = [];
 
       function rebuildOccupancy() {
@@ -89,21 +112,21 @@
         svg.replaceChildren();
         paths.forEach((path, color) => {
           if (path.length < 2) return;
-          const colour = R.COLORS[color % R.COLORS.length];
+          const colour = SIGNAL[color % SIGNAL.length];
           for (let i = 1; i < path.length; i++) {
             const a = point(path[i - 1]), b = point(path[i]);
             const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
             line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
             line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
             line.setAttribute('stroke', colour);
-            line.setAttribute('stroke-width', String(Math.max(6, cellSize * .44)));
+            line.setAttribute('stroke-width', String(cellSize * .55));
             line.setAttribute('stroke-linecap', 'round');
-            line.setAttribute('opacity', color === activeColor ? '0.95' : '0.82');
+            line.setAttribute('opacity', color === activeColor ? '1' : '.85');
             svg.append(line);
           }
         });
         puzzle.endpoints.forEach((pair, color) => {
-          const colour = R.COLORS[color % R.COLORS.length];
+          const colour = SIGNAL[color % SIGNAL.length];
           pair.forEach((index) => {
             const p = point(index);
             const outer = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -113,19 +136,26 @@
             outer.setAttribute('stroke', color === activeColor ? '#ffffff' : '#00000033');
             outer.setAttribute('stroke-width', color === activeColor ? '1.1' : '.5');
             svg.append(outer);
-            const inner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            inner.setAttribute('cx', p.x); inner.setAttribute('cy', p.y);
-            inner.setAttribute('r', String(cellSize * .13));
-            inner.setAttribute('fill', '#101820');
-            svg.append(inner);
+            const symbol = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            symbol.setAttribute('x', p.x);
+            symbol.setAttribute('y', p.y);
+            symbol.textContent = String(color + 1);
+            svg.append(symbol);
           });
         });
         cells.forEach((cell) => {
-          const color = occupancy.get(cell.dataset.index != null ? Number(cell.dataset.index) : -1);
-          cell.classList.remove('active');
+          const color = occupancy.get(Number(cell.dataset.index));
+          cell.classList.toggle('flow-filled', Number.isInteger(color));
+          cell.style.setProperty('--flow-tint', Number.isInteger(color) ? SIGNAL[color % SIGNAL.length] + '36' : 'transparent');
         });
+        const linked = paths.filter((path, color) => {
+          const ends = puzzle.endpoints[color];
+          return path.length > 1 && ends.includes(path[0]) && ends.includes(path[path.length - 1]) && path[0] !== path[path.length - 1];
+        }).length;
+        flowEl.textContent = 'Pairs ' + linked + ' / ' + puzzle.colourCount;
+        coverageEl.textContent = 'Grid ' + Math.floor(occupancy.size / (size * size) * 100) + '%';
         movesEl.textContent = 'Moves ' + moves;
-        levelEl.textContent = 'Level ' + level;
+        levelEl.textContent = 'Level ' + level + ' · ' + size + '×' + size;
         undoBtn.disabled = !undoStack.length || done;
         hintBtn.disabled = done;
         resetBtn.disabled = done;
@@ -400,6 +430,7 @@
         },
         destroy() {
           destroyed = true; active = false;
+          if (fitStage) fitStage.disconnect();
           offMove(); offUp(); offCancel();
           wrap.remove();
         }

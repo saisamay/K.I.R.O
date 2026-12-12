@@ -4,26 +4,36 @@
   const K = globalThis.KiroShared, R = globalThis.KiroWaterSortRules;
   if (!K || !R || !globalThis.KiroEngines) return;
 
+  const LIQUID = ['#ff4b66', '#4cb3ff', '#47e891', '#ffe154', '#c97cff', '#ff9b52', '#54e4df', '#ff73ce'];
   K.styles('water-sort', `
-  .ws{display:flex;flex-direction:column;gap:8px;width:100%;max-width:460px;padding:9px;align-items:center}
-  .ws-head{display:flex;justify-content:space-between;width:100%;font-size:11px;color:#c8e4e8}
-  .ws-head b{color:#a8f0f4}
-  .ws-tubes{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;width:100%;padding:8px 2px;min-height:180px;align-items:flex-end}
-  .ws-tube{position:relative;width:44px;height:142px;border:2px solid #5b8590;border-top:0;border-radius:6px 6px 16px 16px;background:#0e1e25;display:flex;flex-direction:column-reverse;overflow:hidden;padding:3px;cursor:pointer;touch-action:manipulation;transition:transform .14s,border-color .14s}
-  .ws-tube:before{content:"";position:absolute;inset:2px 2px 0;border-radius:4px 4px 12px 12px;background:linear-gradient(90deg,#ffffff0c,#ffffff00 40%,#ffffff08);pointer-events:none;z-index:2}
-  .ws-tube.sel{border-color:#a8f0f4;transform:translateY(-9px);box-shadow:0 0 16px #6fd8e066}
-  .ws-tube.solved{border-color:#7ee29a;box-shadow:0 0 12px #7ee29a44}
-  .ws-tube.bad{animation:ws-shake .34s}
-  @keyframes ws-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
-  .ws-layer{width:100%;height:23%;border-radius:3px;box-shadow:0 -1px 0 #0004 inset,0 2px 0 #ffffff18 inset}
-  .ws-empty{color:#42606a;font-size:9px;text-align:center;margin:auto;user-select:none}
-  .ws-options{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-  .ws-options button{min-height:40px;font-size:11px;padding:6px 12px}
-  .ws-options button:disabled{opacity:.4}
-  .ws-note{font-size:11px;color:#a9c9ce;min-height:1.3em;text-align:center}
-  .ws-win{position:absolute;inset:0;display:grid;place-items:center;background:#06141ae8;border-radius:10px;z-index:5;text-align:center;padding:16px}
+  .kc .ws{--ws-ink:#e6f9ff;display:grid;gap:9px;align-self:stretch;grid-template-rows:auto minmax(min-content,1fr) auto auto;align-content:start;justify-items:stretch;min-width:0;width:100%;max-width:540px;padding:clamp(8px,2vw,14px);background:radial-gradient(circle at 16% 12%,#b5d9ff 0 1px,transparent 2px),radial-gradient(circle at 80% 20%,#b9ddff 0 1px,transparent 2px),radial-gradient(circle at 62% 47%,#9eaeff 0 1px,transparent 2px),radial-gradient(ellipse at 50% 100%,#2873ad,#20266a 58%,#141537);border-radius:12px;color:var(--ws-ink)}
+  .ws-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px;color:var(--ws-ink)}
+  .ws-title{display:grid;gap:2px;line-height:1.08}
+  .ws-title strong{font-size:clamp(17px,5vw,27px);letter-spacing:-.035em}
+  .ws-title small,.ws-readout span{font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#c0e6ff}
+  .ws-readout{display:grid;gap:3px;text-align:right;font-variant-numeric:tabular-nums}
+  .ws-tubes{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;align-items:end;align-content:center;gap:4px 3px;width:100%;padding-block:8px 2px}
+  .kc .ws-tube{position:relative;isolation:isolate;min-width:0;min-height:0;width:min(100%,72px);height:clamp(72px,14.8dvh,137px);display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;gap:3px;padding:6px 4px 0;border:1px solid transparent;border-radius:12px;background:transparent;cursor:pointer;touch-action:manipulation;transition:background .14s,transform .14s}
+  .ws-glass{position:relative;display:flex;flex-direction:column-reverse;justify-self:center;width:min(60%,38px);height:100%;max-height:100%;padding:1px 2px 2px;border:1px solid #c5e6ffc0;border-top:1px solid #ddeaff8a;border-radius:6px 6px 12px 12px;background:linear-gradient(90deg,#b0e2ff52,#19234f48 30%,#19234f48 75%,#e5f7ff35);box-shadow:0 4px 9px #121435af,inset 0 0 8px #a4c9ff47}
+  .ws-glass:before{content:"";position:absolute;inset:-6px 15% auto;height:7px;border:1px solid #b3d8ff95;border-bottom:0;border-radius:5px 5px 0 0;background:repeating-linear-gradient(0deg,transparent 0 2px,#dce9ff2f 2px 3px);pointer-events:none}
+  .ws-glass:after{content:"";position:absolute;top:6px;bottom:7px;left:3px;width:2px;border-radius:2px;background:#f4fcff91;pointer-events:none}
+  .ws-layer{width:100%;height:23%;border-radius:2px;box-shadow:0 -2px 0 #15134455 inset,0 2px 0 #ffffff42 inset}
+  .ws-layer:first-child{border-radius:2px 2px 9px 9px}
+  .ws-index{font-size:9px;line-height:1;color:#cbeaff;font-weight:800}
+  .kc .ws-tube.sel{border-color:#e0f6ff;background:#8fedff32}
+  .kc .ws-tube.solved .ws-glass{border-color:#95facf;box-shadow:0 0 14px #79ffc15b}
+  .kc .ws-tube.bad{animation:ws-shake .34s}
+  @keyframes ws-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-4px)}70%{transform:translateX(4px)}}
+  .ws-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .kc .ws-options button{min-width:0;min-height:44px;padding:4px;border-color:#aac5ff48;border-radius:10px;background:#181c43;color:#effaff;font-size:11px}
+  .ws-options button:disabled{opacity:.53}
+  .ws-note{min-height:1.42em;margin:0;padding:5px 6px;background:#131d4885;border-radius:7px;font-size:11px;line-height:1.28;color:#e2f5ff;text-align:center}
+  .ws-win{position:absolute;inset:0;display:grid;place-content:center;background:#111d42ef;border-radius:10px;z-index:5;text-align:center;padding:16px}
   .ws-win h4{margin:0 0 4px;font-size:16px;color:#a8f0f4}
   .ws-win p{margin:0;font-size:12px;color:#cfe6e8}
+  @media(max-height:650px) and (orientation:portrait){.kc .ws{gap:6px}.kc .ws-tube{height:clamp(69px,13.5dvh,101px)}}
+  @media(orientation:landscape) and (min-width:560px){.kc .ws{max-width:700px}.ws-tubes{grid-template-columns:repeat(8,minmax(0,1fr))}.kc .ws-tube{height:clamp(65px,22dvh,116px)}}
+  @media(prefers-reduced-motion:reduce){.ws-tube,.ws-tube.bad{transition:none;animation:none}}
   `);
 
   globalThis.KiroEngines.register('water-sort', {
@@ -49,7 +59,11 @@
       const head = K.el('div', 'ws-head');
       const movesEl = K.el('span', '', 'Moves 0');
       const levelEl = K.el('span', '', 'Level 1');
-      head.append(levelEl, movesEl);
+      const title = K.el('div', 'ws-title');
+      title.append(K.el('small', '', 'Night lab'), K.el('strong', '', 'Sort the spectrum'));
+      const readout = K.el('div', 'ws-readout');
+      readout.append(levelEl, movesEl);
+      head.append(title, readout);
       const area = K.el('div', 'ws-tubes');
       const note = K.el('p', 'ws-note', 'Tap a tube, then another to pour.');
       const options = K.el('div', 'ws-options');
@@ -65,12 +79,17 @@
         tubes.forEach((tube, index) => {
           const button = K.button('', 'ws-tube' + (index === selected ? ' sel' : '') + (R.isSolved([tube], 4) && tube.length === 4 ? ' solved' : ''));
           button.setAttribute('aria-label', 'Tube ' + (index + 1) + (tube.length ? ', top colour ' + tube[tube.length - 1] : ', empty'));
-          if (!tube.length) button.append(K.el('span', 'ws-empty', 'empty'));
-          else tube.forEach((colour) => {
+          button.setAttribute('aria-pressed', String(index === selected));
+          const glass = K.el('span', 'ws-glass');
+          glass.setAttribute('aria-hidden', 'true');
+          tube.forEach((colour) => {
             const layer = K.el('span', 'ws-layer');
-            layer.style.background = R.COLORS[colour % R.COLORS.length];
-            button.append(layer);
+            layer.style.background = LIQUID[colour % LIQUID.length];
+            glass.append(layer);
           });
+          const tubeNumber = K.el('span', 'ws-index', String(index + 1).padStart(2, '0'));
+          tubeNumber.setAttribute('aria-hidden', 'true');
+          button.append(glass, tubeNumber);
           button.addEventListener('click', () => tap(index));
           area.append(button);
         });

@@ -5,28 +5,46 @@
   if (!K || !S || !globalThis.KiroEngines) return;
 
   K.styles('sudoku', `
-  .sd{display:flex;flex-direction:column;gap:8px;width:100%;max-width:420px;padding:9px}
-  .sd-top{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;color:#c9c1e2}
-  .sd-top button{min-height:34px;padding:5px 9px;font-size:11px}
-  .sd-grid{display:grid;grid-template-columns:repeat(9,1fr);gap:1px;padding:3px;background:#5a4f80;border:2px solid #7a68ad;border-radius:9px;touch-action:manipulation}
-  .sd-cell{position:relative;aspect-ratio:1;min-width:0;padding:0;border:0;border-radius:2px;background:#17132a;color:#f3efff;font:600 clamp(13px,4.4vw,21px)/1 system-ui,sans-serif;display:grid;place-items:center;cursor:pointer}
-  .sd-cell:nth-child(9n+4),.sd-cell:nth-child(9n+7){border-left:1px solid #7a68ad}
-  .sd-cell:nth-child(n+28):nth-child(-n+36),.sd-cell:nth-child(n+55):nth-child(-n+63){border-top:1px solid #7a68ad}
-  .sd-cell.given{color:#cfd8ff;background:#1e1938}
-  .sd-cell.peer{background:#241d45}
-  .sd-cell.same{background:#2e2458}
-  .sd-cell.sel{background:#43306f;box-shadow:0 0 0 2px #b89dff inset}
-  .sd-cell.bad{color:#ff8da8;background:#3a1b30}
-  .sd-cell.hinted{color:#9ff0c8}
+  .kc .sd{--sd-board:min(100%,410px);display:grid;align-self:stretch;min-height:max-content;grid-auto-rows:max-content;justify-items:center;gap:8px;align-content:start;width:100%;min-width:0;max-width:510px;padding:clamp(7px,2vw,13px);border-radius:12px;background:linear-gradient(160deg,#242a31,#15191e 28%);color:#e7eff8}
+  .sd-top{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;min-width:0}
+  .sd-title{margin:0;font-size:clamp(14px,4.4vw,20px);font-weight:850;letter-spacing:.06em;line-height:1;text-transform:uppercase}
+  .sd-top button{min-width:0;min-height:44px;padding:4px 7px;font-size:11px;border-color:#52729c;border-radius:8px;background:#202b39;color:#dceeff}
+  .sd-top button[aria-pressed=true]{background:#1d4e79;border-color:#71c1ff}
+  .sd-meter{display:grid;gap:3px;width:100%;color:#c1d0e0;font-size:10.5px;font-weight:750;font-variant-numeric:tabular-nums}
+  .sd-meter-row{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .sd-meter progress{width:100%;height:5px;display:block;accent-color:#58aef7;overflow:hidden;border:0;border-radius:8px;background:#344356}
+  .sd-meter progress::-webkit-progress-bar{background:#35414d;border-radius:8px}
+  .sd-meter progress::-webkit-progress-value{background:#57afff;border-radius:8px}
+  .sd-grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));grid-auto-rows:1fr;aspect-ratio:1;width:var(--sd-board);border:1px solid #708197;border-radius:9px;overflow:hidden;background:#171c21;touch-action:manipulation}
+  .kc .sd .sd-cell{position:relative;min-width:0;min-height:0;width:100%;height:100%;aspect-ratio:1;padding:0;border:0;border-bottom:1px solid #333e4a;border-right:1px solid #333e4a;border-radius:0;background:#1c2229;color:#6abdff;font:650 clamp(13px,4.7vw,23px)/1 system-ui,sans-serif;display:grid;place-items:center;cursor:pointer}
+  .kc .sd .sd-cell:nth-child(9n+3),.kc .sd .sd-cell:nth-child(9n+6){border-right-color:#8192a7}
+  .kc .sd .sd-cell:nth-child(n+19):nth-child(-n+27),.kc .sd .sd-cell:nth-child(n+46):nth-child(-n+54){border-bottom-color:#8192a7}
+  .kc .sd .sd-cell.given{color:#d4dce5;background:#20262d}
+  .kc .sd .sd-cell.peer{background:#273441}
+  .kc .sd .sd-cell.same{background:#314957}
+  .kc .sd .sd-cell.sel{background:#224d72;box-shadow:0 0 0 2px #82c6ff inset}
+  .kc .sd .sd-cell.bad{color:#ff9eac;background:#442934}
+  .kc .sd .sd-cell.hinted{color:#a2f0ce}
   .sd-cell .sd-val{pointer-events:none}
-  .sd-notes{position:absolute;inset:1px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);pointer-events:none;color:#a89bd0;font-size:clamp(6px,1.8vw,9px);line-height:1}
+  .sd-notes{position:absolute;inset:1px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));pointer-events:none;color:#a8b9cc;font-size:clamp(6px,1.8vw,9px);line-height:1}
   .sd-notes span{display:grid;place-items:center}
-  .sd-pad{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
-  .sd-pad button{min-height:44px;padding:2px;font-size:clamp(16px,5vw,21px);border-radius:7px;background:#221b3c}
-  .sd-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
-  .sd-actions button{min-height:42px;padding:5px 3px;font-size:11px;border-radius:8px;background:#1c1730}
-  .sd-actions button[aria-pressed=true]{border-color:#b89dff;color:#d8c8ff;background:#2c2350}
+  .sd-pad,.sd-actions{width:100%;display:grid;gap:4px}
+  .sd-pad{grid-template-columns:repeat(9,minmax(0,1fr))}
+  .kc .sd-pad button,.kc .sd-actions button{min-width:0;min-height:44px;padding:2px;border:1px solid #40516a;border-radius:7px;background:#242f3d;color:#83c9ff}
+  .kc .sd-pad button{font:bold clamp(16px,5vw,22px)/1 system-ui,sans-serif}
+  .sd-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kc .sd-actions button{font-size:11px;color:#d5e6f7}
+  .kc .sd-actions button[aria-pressed=true]{border-color:#83c9ff;background:#254665;color:#e6f3ff}
   .sd-bad{color:#ff9ab0}
+  @media(max-width:340px){.sd-pad{grid-template-columns:repeat(5,minmax(0,1fr))}}
+  @media(max-height:690px) and (orientation:portrait){.kc .sd{--sd-board:min(100%,max(226px,calc(100dvh - 316px)));gap:5px}}
+  @media(orientation:landscape) and (min-width:540px){
+   .kc .sd{--sd-board:100%;grid-template-columns:minmax(182px,min(var(--sd-fit,53dvh),330px)) minmax(0,1fr);grid-template-rows:repeat(4,max-content);align-items:start;max-width:690px;padding:6px}
+   .sd-grid{grid-row:1 / span 4;grid-column:1}.sd-top,.sd-meter,.sd-pad,.sd-actions{grid-column:2}
+   .sd-pad{grid-template-columns:repeat(9,minmax(0,1fr))}
+   .sd-actions{align-self:start}
+   .kc .sd .sd-cell{font-size:clamp(12px,4.3dvh,21px)}
+  }
   `);
 
   const BASE = { easy: 120, medium: 220, hard: 340, expert: 500 };
@@ -56,7 +74,14 @@
       const top = K.el('div', 'sd-top');
       const dailyBtn = K.button('Daily challenge', '');
       const tally = K.el('span', '', 'Mistakes 0 · Hints 0');
-      top.append(dailyBtn, tally);
+      top.append(K.el('h3', 'sd-title', 'Number club'), dailyBtn);
+      const meter = K.el('div', 'sd-meter');
+      const meterRow = K.el('div', 'sd-meter-row');
+      const filled = K.el('span', '', 'Solved 0 / 0');
+      const progress = K.el('progress');
+      progress.setAttribute('aria-label', 'Sudoku progress');
+      meterRow.append(filled, tally);
+      meter.append(meterRow, progress);
       const grid = K.el('div', 'sd-grid');
       grid.setAttribute('role', 'grid');
       grid.setAttribute('aria-label', 'Sudoku board');
@@ -67,9 +92,14 @@
       const undoBtn = K.button('Undo', '');
       const hintBtn = K.button('Hint', '');
       noteBtn.setAttribute('aria-pressed', 'false');
-      actions.append(noteBtn, eraseBtn, undoBtn, hintBtn);
-      wrap.append(top, grid, pad, actions);
+      actions.append(undoBtn, eraseBtn, noteBtn, hintBtn);
+      wrap.append(top, meter, grid, actions, pad);
       ctx.root.append(wrap);
+      const fitStage = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        const height = ctx.root.clientHeight;
+        if (height) wrap.style.setProperty('--sd-fit', Math.max(182, height - 14) + 'px');
+      }) : null;
+      if (fitStage) fitStage.observe(ctx.root);
 
       for (let i = 0; i < 81; i++) {
         const cell = K.button('', 'sd-cell');
@@ -280,6 +310,13 @@
       }
 
       function render() {
+        if (givens && solution) {
+          const total = givens.reduce((n, given) => n + (given ? 0 : 1), 0);
+          const correct = givens.reduce((n, given, i) => n + (!given && values[i] === solution[i] ? 1 : 0), 0);
+          progress.setAttribute('max', String(Math.max(1, total)));
+          progress.setAttribute('value', String(correct));
+          filled.textContent = 'Solved ' + correct + ' / ' + total;
+        }
         if (!puzzle) return;
         const selRow = S.rowOf(selected), selCol = S.colOf(selected), selBox = S.boxOf(selected);
         const selValue = values[selected];
@@ -380,6 +417,7 @@
           active = false;
           clearInterval(interval);
           clearTimeout(saveTimer);
+          if (fitStage) fitStage.disconnect();
           document.removeEventListener('keydown', key);
           wrap.remove();
         }
