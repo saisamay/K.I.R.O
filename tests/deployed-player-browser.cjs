@@ -66,6 +66,10 @@ export const cloudAuth = {
   beginTotp: async () => ({}), finishTotp: async () => ({}), cancelTotp: async () => {},
   checkVerification: async () => ({ verified: true }), resendVerification: async () => ({}),
   api: async (apiPath,body) => {
+    if (apiPath==='saved-set'){
+      (window.savedActions??=[]).push(body);
+      return {ok:true};
+    }
     if (apiPath==='catalog-detail'&&window.holdCatalogueForTest) await new Promise(resolve=>{window.releaseCatalogueForTest=resolve;});
     if (apiPath==='verified-game-status'&&window.holdRewardStatusForTest){
       await new Promise(resolve=>{window.releaseRewardStatusForTest=resolve;});
@@ -279,6 +283,20 @@ async function run() {
     assert.ok(layout.player >= layout.viewport - 2 && layout.board > 200, JSON.stringify(layout));
     assert.equal(layout.tag, 'SECTION');
     await tap(player, 'Close game');
+    const homeSave=page.locator('.home-game').filter({has:page.getByRole('button',{name:'Play '+community.title,exact:true})}).getByRole('button',{name:'Save',exact:true});
+    await homeSave.tap();
+    await page.waitForFunction(()=>window.savedActions?.length===1);
+    assert.equal(await homeSave.getAttribute('aria-pressed'),'true');
+    await page.evaluate(()=>window.KiroNavigate('saved'));
+    await page.locator('#screen').getByRole('button',{name:community.title,exact:true}).waitFor();
+    await page.evaluate(()=>window.KiroNavigate('home'));
+    await homeSave.tap();
+    await page.waitForFunction(()=>window.savedActions?.length===2);
+    assert.equal(await homeSave.getAttribute('aria-pressed'),'false');
+    assert.deepEqual(await page.evaluate(()=>window.savedActions),[
+      {gameId:community.id,saved:true},{gameId:community.id,saved:false}
+    ]);
+    console.log('PASS Home card Save, Saved listing, and unsave');
     await page.locator('#tabs').getByRole('button', { name: 'Game Scroll' }).tap();
 
     assert.deepEqual(Object.keys(scenarios).sort(), games.map(game => game.id).sort());

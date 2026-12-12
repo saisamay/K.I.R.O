@@ -617,14 +617,23 @@ async function refreshCatalog(current,epoch){
   if(['home','scroll','discover','saved'].includes(route))redrawAfterSync();
  }catch{if(model===current)status('Showing previously loaded games.')}
 }
-async function dailyReward(current,epoch){
- if(!current||cache.get('daily')?.value===Math.floor(Date.now()/86400000))return;
- try{
-  const wallet=await api('wallet-summary',{});
-  if(model!==current||epoch!==accessEpoch)return;
-  current.profile.coins=wallet.coins;
-  if(Number.isFinite(wallet.dayResetsAt))cache.put('daily',Math.floor(wallet.dayResetsAt/86400000)-1);
- }catch{}
+let dailyWalletRequest;
+function dailyReward(current,epoch){
+ const day=Math.floor(Date.now()/86400000);
+ if(!current||model!==current||epoch!==accessEpoch||cache.get('daily')?.value===day)return Promise.resolve();
+ if(dailyWalletRequest?.account===current&&dailyWalletRequest.epoch===epoch&&dailyWalletRequest.day===day)return dailyWalletRequest.promise;
+ const request={account:current,epoch,day};
+ request.promise=Promise.resolve().then(async()=>{
+  try{
+   if(model!==current||epoch!==accessEpoch)return;
+   const wallet=await api('wallet-summary',{});
+   if(model!==current||epoch!==accessEpoch)return;
+   current.profile.coins=wallet.coins;
+   if(Number.isFinite(wallet.dayResetsAt))cache.put('daily',Math.floor(wallet.dayResetsAt/86400000)-1);
+  }catch{} // Wallet page may retry; background Studio polling must not loop on failure.
+ });
+ dailyWalletRequest=request;
+ return request.promise;
 }
 function loadHome(refreshPage=false){
  if(homePromise)return homePromise;
@@ -835,7 +844,7 @@ function showHome(){
   const play=b('Play '+game.title,()=>launch(game),'brand-button home-play');
   play.setAttribute('aria-label','Start '+game.title);
   caption.append(play,el('p',game.description));
-  card.append(author,cover,gameActions(game,'home-actions',{save:false}),caption);
+  card.append(author,cover,gameActions(game,'home-actions'),caption);
   root.append(card);warmCards.set(card,game);
  }
  warmVisibleGames(root,warmCards);
@@ -2342,7 +2351,7 @@ function showAiStudio(root){
    // Recovery can refund coins, so only quote the balance after it completes.
    // Project loading overlaps it; wait for neither to let people type.
    const [[recovery,info],list]=await Promise.all([
-    (async()=>{const recovery=await api('mog-recover',{});return [recovery,await api('mog-status',{})]})(),
+    (async()=>{const [recovery]=await Promise.all([api('mog-recover',{}),dailyReward(model,epoch)]);return [recovery,await api('mog-status',{})]})(),
     api('mog-list',{})
    ]);
    if(!current())return;

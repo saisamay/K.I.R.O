@@ -7,7 +7,7 @@ const {server}=require('../server.cjs');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const SOURCE='<!doctype html><html><body>Version fixture<script>document.title="Version"</script></body></html>';
 const DESIGN='A puzzle that saves stage progress.';
-const profile={name:'Arcade Pilot',username:'arcade_pilot',firstName:'Arcade',lastName:'Pilot',coins:100};
+const profile={name:'Arcade Pilot',username:'arcade_pilot',firstName:'Arcade',lastName:'Pilot',coins:0};
 const offer={providers:{gemini:true},prices:{gemini:{generate:50,refine:10,major:30,units:1}},
  sourcePilotEnabled:true,publicationEnabled:true,remaining:{gemini:10},attemptsRemaining:6,successesRemaining:3};
 const authJS=`export const cloudAuth={
@@ -22,7 +22,7 @@ async function run(){
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(8000);
-  const commands=[],errors=[]; let operation=null,projects=[],coins=100,release=null,delayFirstStudioReads=true,failRecovery=false,dropBuild=false;
+  const commands=[],errors=[]; let operation=null,projects=[],coins=0,release=null,delayFirstStudioReads=true,failRecovery=false,dropBuild=false;
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/backend-mode.js',route=>route.fulfill({contentType:'application/javascript',body:'window.KiroHosted=true;'}));
   await page.route('**/scroll-firebase.js',route=>route.fulfill({contentType:'application/javascript',body:authJS}));
@@ -30,6 +30,12 @@ async function run(){
    const key=route.request().url().split('/').at(-1),body=JSON.parse(route.request().postData()||'{}');
    commands.push({key,body});
    if(delayFirstStudioReads&&['mog-recover','mog-list'].includes(key))await delay(1800);
+   if(key==='wallet-summary'){
+    // An untouched user is at 0 until the server grants the idempotent bonuses.
+    await delay(2600);
+    if(coins===0)coins=102;
+   }
+   if(key==='mog-status')assert.ok(coins>=50,'Studio priced the game before welcome coins were initialized');
    if(key==='mog-recover'&&failRecovery){failRecovery=false;return route.fulfill({status:503,json:{error:'Temporary recovery error'}});}
    if(key==='mog-build'){
     if(dropBuild){dropBuild=false;return route.abort('failed');}
@@ -100,12 +106,14 @@ async function run(){
   await version.waitFor();
   await button('Inspect generated source').click();
   await page.waitForFunction(expected=>document.querySelector('.source-code')?.textContent===expected,SOURCE);
-  assert.equal(coins,50);
+  assert.equal(coins,52);
+  assert.equal(commands.filter(x=>x.key==='wallet-summary').length,1,'Home and Studio should share wallet initialization');
   assert.equal(commands.filter(x=>x.key==='mog-build').length,2);
 
   await page.reload();await page.getByRole('heading',{name:'Play something'}).waitFor();
   await add();await button('Open generated game').click();
   await page.getByLabel('Source version').waitFor();
+  assert.equal(commands.filter(x=>x.key==='wallet-summary').length,1,'Same-day reload must reuse server-day cache');
   assert.deepEqual(errors,[]);
   console.log('PASS: cold/repeat Studio, uninterrupted typing, safe retry ID, pending route return, and saved source after reload');
  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
