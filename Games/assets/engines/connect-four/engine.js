@@ -13,6 +13,7 @@
 
   .cf{grid-template-areas:"header" "board" "message" "controls"}
   .cf-top{grid-area:header;display:grid;gap:5px;width:100%;min-width:0;grid-template-columns:minmax(0,1fr);justify-items:center}
+  .cf-verified{color:#ffe6b1;font:800 10px/1.1 system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;text-align:center}
   .cf-turn{display:flex;align-items:center;gap:6px;border:1px solid #c28b57;border-radius:99px;background:#352217;padding:3px 10px;color:#ffebc3;font:700 12px/1.2 system-ui,sans-serif;text-align:center;min-height:21px;max-width:100%;overflow-wrap:anywhere}
   .cf-disc{display:block;width:13px;min-width:13px;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 1px #ffebca,0 1px 2px #27170d}
   .cf .p1{--disc-shade:#953d2b;--disc-light:#f39978;--disc-mid:#cd583f}.cf .p2{--disc-shade:#a57238;--disc-light:#fff2bb;--disc-mid:#e7b96b}
@@ -47,13 +48,31 @@
       { id: 'hard', label: 'Hard computer' }
     ],
     create(ctx) {
+      const challenge = ctx.verified;
+      const verified = challenge != null && challenge !== false;
+      if (verified && (challenge.gameId !== 'connect-four' ||
+          (challenge.version != null && challenge.version !== 1) ||
+          !['easy', 'medium'].includes(challenge.difficulty) ||
+          typeof challenge.seed !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(challenge.seed) ||
+          (challenge.maxActions != null && challenge.maxActions !== 21))) {
+        throw new TypeError('Invalid verified Connect Four challenge');
+      }
+      const difficulty = verified ? challenge.difficulty : ctx.difficulty;
+      // Same namespaced KiroShared RNG as the server replay. Animation and other
+      // presentation must not consume or reseed this opponent-only stream.
+      const opponentRandom = verified
+        ? K.rng('connect-four:verified-v1:' + difficulty + ':' + challenge.seed)
+        : Math.random;
+      const columns = [];
+      let verifiedStarted = false;
+      const save = () => { if (!verified) ctx.save(); };
       let board = R.empty();
       let mode = 'computer';
       let turn = 1;
       let over = false, active = false, destroyed = false, won = false;
       let winLine = [];
       let history = [];
-      let aiTimer = 0;
+      let aiTimer = 0, finishTimer = 0;
       let level = 1;
       let lastDrop = null;
 
@@ -69,7 +88,11 @@
       const turnDisc = K.el('span', 'cf-disc p1');
       const turnText = K.el('span', '', 'Red to move');
       turnEl.append(turnDisc, turnText);
-      top.append(modes, turnEl);
+      if (verified) {
+        top.append(K.el('span', 'cf-verified', 'Verified round · Solo vs Kiro'), turnEl);
+      } else {
+        top.append(modes, turnEl);
+      }
       const boardEl = K.el('div', 'cf-board');
       boardEl.setAttribute('role', 'grid');
       boardEl.setAttribute('aria-label', 'Connect Four board');
@@ -94,7 +117,8 @@
       const undoBtn = K.button('Undo', '');
       const resetBtn = K.button('New game', '');
       ctrls.append(undoBtn, resetBtn);
-      wrap.append(top, boardEl, msg, ctrls);
+      wrap.append(top, boardEl, msg);
+      if (!verified) wrap.append(ctrls);
       ctx.root.append(wrap);
 
       function render(dropRow) {
@@ -116,7 +140,7 @@
         if (over) {
           turnText.textContent = won ? (turn === 1 ? 'Yellow wins' : 'Red wins') : 'Draw';
         } else {
-          turnText.textContent = mode === 'computer' ? (turn === 1 ? 'Your move · Red' : 'Computer thinking…') : (turn === 1 ? 'Red to move' : 'Yellow to move');
+          turnText.textContent = mode === 'computer' ? (turn === 1 ? 'Your move · Red' : (verified ? 'Kiro thinking…' : 'Computer thinking…')) : (turn === 1 ? 'Red to move' : 'Yellow to move');
         }
         vs.setAttribute('aria-pressed', String(mode === 'computer'));
         local.setAttribute('aria-pressed', String(mode === 'local'));
@@ -132,8 +156,8 @@
         let label, win = false, score = 0;
         if (state.draw) { label = 'The board is full. It is a draw.'; score = 60; }
         else if (mode === 'computer') {
-          if (state.winner === 1) { label = 'You win! Four connected.'; win = true; score = ctx.difficulty === 'hard' ? 320 : 240; }
-          else { label = 'The computer wins this round.'; }
+          if (state.winner === 1) { label = 'You win! Four connected.'; win = true; score = difficulty === 'hard' ? 320 : 240; }
+          else { label = verified ? 'Kiro wins this round.' : 'The computer wins this round.'; }
         } else {
           label = (state.winner === 1 ? 'Red' : 'Yellow') + ' wins with four connected.';
           win = true; score = 200;
@@ -142,9 +166,11 @@
         ctx.setStatus(label);
         ctx.sfx[win ? 'win' : 'bad']();
         ctx.setScore(score);
-        setTimeout(() => {
+        finishTimer = setTimeout(() => {
           if (destroyed) return;
-          ctx.finish({ win, score, level, detail: label });
+          const result = { win, score, level, detail: label };
+          if (verified) result.proof = { actions: columns.slice() };
+          ctx.finish(result);
         }, 520);
       }
 
@@ -157,20 +183,24 @@
       function place(col, player) {
         const moved = R.drop(board, col, player);
         if (!moved.ok) return false;
-        history.push({ board: board.slice(), turn, over, winLine: winLine.slice() });
-        if (history.length > 50) history.shift();
+        if (!verified) {
+          history.push({ board: board.slice(), turn, over, winLine: winLine.slice() });
+          if (history.length > 50) history.shift();
+        } else if (player === 1) {
+          columns.push(col);
+        }
         board = moved.board;
         lastDrop = { row: moved.row, col: moved.col };
         turn = player === 1 ? 2 : 1;
         render(lastDrop);
-        ctx.save();
+        save();
         if (check()) return true;
         if (mode === 'computer' && turn === 2) scheduleAI();
         return true;
       }
 
       function playColumn(col) {
-        if (!active || over) return;
+        if (!active || over || (verified && columns.length >= 21)) return;
         if (mode === 'computer' && turn !== 1) return;
         if (!R.legal(board).includes(col)) { ctx.sfx.bad(); return; }
         ctx.sfx.click(); K.haptic(5);
@@ -180,16 +210,16 @@
       function scheduleAI() {
         if (mode !== 'computer' || over || turn !== 2) return;
         clearTimeout(aiTimer);
-        msg.textContent = 'Computer is thinking…';
+        msg.textContent = verified ? 'Kiro is thinking…' : 'Computer is thinking…';
         aiTimer = setTimeout(() => {
           if (destroyed || !active || over || mode !== 'computer' || turn !== 2) return;
-          const col = R.chooseMove(board, 2, ctx.difficulty, Math.random);
+          const col = R.chooseMove(board, 2, difficulty, opponentRandom);
           if (col >= 0) place(col, 2);
         }, 240);
       }
 
       function setMode(next) {
-        if (over) return;
+        if (verified || over) return;
         mode = next;
         clearTimeout(aiTimer);
         resetBoard();
@@ -204,14 +234,14 @@
         msg.textContent = 'Tap a column to drop your disc.';
         ctx.setScore(0);
         ctx.setLevel(level);
-        ctx.save();
+        save();
       }
 
       vs.addEventListener('click', () => setMode('computer'));
       local.addEventListener('click', () => setMode('local'));
 
       undoBtn.addEventListener('click', () => {
-        if (!active || !history.length) return;
+        if (verified || !active || !history.length) return;
         clearTimeout(aiTimer);
         let snapshot = history.pop();
         if (mode === 'computer' && snapshot.turn === 2 && history.length) snapshot = history.pop();
@@ -219,12 +249,12 @@
         render();
         msg.textContent = 'Last move undone.';
         ctx.setStatus('Move undone.', 1200);
-        ctx.save();
+        save();
         if (mode === 'computer' && turn === 2) scheduleAI();
       });
 
       resetBtn.addEventListener('click', () => {
-        if (!active) return;
+        if (verified || !active) return;
         resetBoard();
         ctx.setStatus('New board. Red starts.', 1400);
       });
@@ -244,6 +274,14 @@
 
       const engine = {
         start() {
+          if (verified) {
+            if (verifiedStarted) return;
+            verifiedStarted = true;
+            active = true;
+            resetBoard();
+            ctx.setStatus('Drop a red disc to start your solo round against Kiro.', 2200);
+            return;
+          }
           if (hydrate(ctx.saved)) {
             render();
             if (over) { msg.textContent = 'Saved finished game. Replay from the results screen.'; }
@@ -255,14 +293,15 @@
           ctx.setLevel(level);
           if (!ctx.saved) ctx.setStatus(mode === 'computer' ? 'You play red. Tap a column to begin.' : 'Two players share this device.', 2200);
         },
-        pause() { active = false; clearTimeout(aiTimer); ctx.save(); },
+        pause() { active = false; clearTimeout(aiTimer); save(); },
         resume() { active = true; if (!over && mode === 'computer' && turn === 2) scheduleAI(); },
-        reset() { resetBoard(); active = true; },
-        nextLevel() { level++; resetBoard(); active = true; return true; },
-        serialize() { return { board: board.slice(), mode, turn, over, won, winLine: winLine.slice(), level }; },
+        reset() { if (verified) return false; resetBoard(); active = true; },
+        nextLevel() { if (verified) return false; level++; resetBoard(); active = true; return true; },
+        serialize() { if (verified) return null; return { board: board.slice(), mode, turn, over, won, winLine: winLine.slice(), level }; },
         destroy() {
           destroyed = true; active = false;
           clearTimeout(aiTimer);
+          clearTimeout(finishTimer);
           wrap.remove();
         }
       };
