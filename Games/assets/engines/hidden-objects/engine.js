@@ -14,7 +14,7 @@
   .ho-tools{display:flex;gap:4px}
   .ho-tools button{min-height:44px;padding:3px 8px;background:#123958;border:1px solid #abd9ec;color:white;white-space:nowrap}
   .ho-tools button[aria-pressed=true]{border-color:#f4cd65;color:#fff1b3;background:#413513}
-  .ho-viewport{position:relative;justify-self:center;width:min(100%,max(200px,54dvh));aspect-ratio:4/5;overflow:hidden;border-radius:10px;border:2px solid #71b5d5;background:#10130d;touch-action:none;cursor:crosshair}
+  .ho-viewport{position:relative;justify-self:center;width:min(94%,max(200px,54dvh));aspect-ratio:4/5;overflow:hidden;border-radius:10px;border:2px solid #71b5d5;background:#10130d;touch-action:none;cursor:crosshair}
   .ho-viewport canvas{display:block;width:100%;height:100%;transform-origin:50% 50%}
   .ho-viewport.flash{animation:ho-flash .35s}
   @keyframes ho-flash{30%{border-color:#ff718f}}
@@ -24,6 +24,9 @@
   .ho-chip.done{background:#c5ebd5;text-decoration:line-through}
   .ho-chip.done:after{content:"✓";position:absolute;top:1px;right:2px;color:#154d28;font-size:12px;font-weight:900}
   .ho-note{margin:0;font-size:11px;color:#def5ff;text-align:center;min-height:1.2em}
+  @media (orientation:portrait) and (max-height:680px){
+    .ho-viewport{width:min(94%,max(134px,33dvh))}
+  }
   @media (orientation:landscape) and (max-height:520px){
     .ho{grid-template-columns:minmax(140px,1fr) minmax(145px,.95fr);align-items:center}
     .ho-bar{grid-column:1/-1}
