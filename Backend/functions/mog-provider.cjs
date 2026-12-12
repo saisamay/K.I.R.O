@@ -1,5 +1,6 @@
 'use strict';
 const {Script}=require('node:vm');
+const {buildGameInstruction}=require('./mog-game-contract.cjs');
 const {deny,RequestError}=require('./request.cjs');
 const PRICES=Object.freeze({gemini:{generate:50,refine:10,major:25,units:1},'janus-fast':{generate:100,refine:100,major:100,units:5},'janus-pro':{generate:300,refine:300,major:300,units:20}});
 function configured(env=process.env){
@@ -35,7 +36,7 @@ function validateGeneratedSource(value){
 }
 async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  if(!configured(env)[provider]||!cap(provider,env))deny('AI provider is not configured',503);
- const instruction='Create a compact complete self-contained HTML5 game with responsive mobile touch controls, instructions, restart and win/lose state. Use inline CSS and classic scripts (<script> without attributes) only, simple procedural visuals, and no external resources or credentials. Fit the visible game area after resize. The Kiro player provides Close and Restart around your page. Initialize from a fresh page without account APIs, persistent storage, popups, or network. Prefer under 12000 characters; preserve all requested core mechanics. Return raw HTML only. User game request: '+prompt;
+ const instruction=buildGameInstruction(prompt);
  const geminiTimeout=Math.min(28000,Math.max(8000,Number(env.MOG_GEMINI_REQUEST_TIMEOUT_MS)||26000));
  let response;
  try{
