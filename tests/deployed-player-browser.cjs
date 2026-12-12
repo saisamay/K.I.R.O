@@ -420,6 +420,27 @@ async function run() {
       await player.waitFor({state:'hidden'});
       assert.equal(await page.locator('#shell').evaluate(node=>node.inert),false);
       console.log('BROWSER (not WebView), mock native bridge: community Play to Start, isolated open, retry, and return.');
+      for(const [title,id] of [['Dino Run: Neon District','dino-run'],['Snakes & Ladders: Canopy Climb','snakes-ladders']]){
+        await tap(page.locator('#tabs'),'Game Scroll');
+        await tap(page,'Create game');
+        await page.getByRole('button',{name:/^Kiro game starters/}).tap();
+        await page.getByRole('button',{name:new RegExp(title)}).tap();
+        await player.getByRole('heading',{name:'How to play',exact:true}).waitFor();
+        const n=await page.evaluate(()=>window.previewPackets.length);
+        await tap(player,'Start');
+        await page.waitForFunction(count=>window.previewPackets.length===count+1,n);
+        const packet=await page.evaluate(()=>window.previewPackets.at(-1));
+        assert.equal(packet.title,title);
+        const asset=fs.readFileSync(path.join(root,prefix,'templates',id+'.html'),'utf8');
+        assert.equal(packet.html,asset,'the native player receives the exact reviewed starter');
+        await page.evaluate(id=>{
+          window.KiroMogPreviewReturned(id,'opened');
+          window.KiroMogPreviewReturned(id,'closed');
+        },packet.requestId);
+        await player.waitFor({state:'hidden'});
+      }
+      console.log('BROWSER: both starter titles open the shared instructions and pass their reviewed local HTML into the isolated host.');
+
     }
     assert.ok(requests.includes('/' + prefix + 'console/console.js'));
     assert.ok(lines.some(line => /first-frame ok/.test(line)), 'first-frame diagnostic missing');

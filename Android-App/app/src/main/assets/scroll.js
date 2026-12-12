@@ -1809,8 +1809,10 @@ function showKiroStarters(){
   panel.append(actionRow('game',proto.title,proto.description,()=>{
    closeSocialSheet();
    return launch({...proto,starter:true,custom:true},'practice',async()=>{
-    const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'omit'});
-    if(!r.ok)throw Error('Starter unavailable');
+    // Keep the private-preview cookie on this exact, same-origin local asset
+    // fetch. Only its HTML text crosses into the separate opaque player.
+    const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'same-origin',redirect:'error'});
+    if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
     return r.text();
    });
   }));
