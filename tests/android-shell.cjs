@@ -9,16 +9,18 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await page.addInitScript(()=>{
    window.nativeEvents=[];
    window.gameHost={postMessage:x=>nativeEvents.push(JSON.parse(x))};
-   window.addEventListener('DOMContentLoaded',()=>window.KiroEnableNativeNavigation?.());
+   window.addEventListener('DOMContentLoaded',()=>{window.KiroEnableNativeNavigation?.();window.KiroSyncSystemBars?.()});
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
   const click=n=>page.getByRole('button',{name:n,exact:true}).click();
+  await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='immersive');
   await click('Sign up');
   await page.getByLabel('Display name').fill('Native Pilot');
   await page.getByLabel('Email address',{exact:true}).fill('native@example.test');
   await page.getByLabel('Password',{exact:true}).fill('PreviewOnly123!');
   await click('Sign up');
   await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});
+  await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='normal');
   await click('Game Scroll');
   await page.locator('.reel').first().waitFor({state:'visible'});
   assert.equal(await page.locator('.reel').count(),15);
@@ -54,6 +56,7 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await page.reload();await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});
   await page.evaluate(()=>window.KiroNavigate('profile'));await click('Settings');await page.getByRole('button',{name:/^Sign out/}).click();
   assert.ok(await page.getByRole('heading',{name:'Log in'}).isVisible());
+  await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='immersive');
   assert.deepEqual(errors,[]);
   console.log('PASS: simulated Compose bridge preserves a single navigation bar, shrinks safely, restores recent screens and feed scroll, and recovers a corrupt local profile.');
  }finally{await browser.close();server.close()}

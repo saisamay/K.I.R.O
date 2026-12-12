@@ -28,6 +28,9 @@ import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -72,6 +75,29 @@ class MainActivity : ComponentActivity() {
     )
     private var arcade: WebView? = null
     private var backInFlight = false
+    private var authImmersive = false
+
+    private fun setAuthImmersive(immersive: Boolean) {
+        if (authImmersive == immersive) return
+        authImmersive = immersive
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+        if (immersive) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+        } else {
+            controller.show(bars)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
+    }
+
+    private fun isTrustedShell(sourceOrigin: Uri): Boolean {
+        val page = Uri.parse(arcade?.url.orEmpty())
+        if (page.scheme != "https" || page.encodedAuthority != sourceOrigin.encodedAuthority) return false
+        return (page.encodedAuthority == LOCAL_HOST && page.path == "/assets/scroll.html") ||
+            (BuildConfig.CLUB_URL.isNotBlank() && page.encodedAuthority == Uri.parse(BuildConfig.CLUB_URL).encodedAuthority &&
+                page.path == "/scroll.html")
+    }
     private var previousAudioMode: Int? = null
     private var previousSpeaker = false
 
@@ -355,6 +381,7 @@ class MainActivity : ComponentActivity() {
                                 override fun onPageStarted(view: WebView, url: String?, icon: android.graphics.Bitmap?) {
                                     cancelPhoto(); cancelMedia(); runCatching { setCallAudioActive(false); setCallRingtone(false) }
                                     nativeTab.value = null
+                                    setAuthImmersive(false)
                                     pageError.value = false
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
@@ -367,14 +394,14 @@ class MainActivity : ComponentActivity() {
                                         if (isHosted && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                                             view.evaluateJavascript("window.KiroEnableNativePermissionSettings?.()", null)
                                         }
-                                        view.evaluateJavascript("if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28},1);window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();window.KiroEnableNativeCallLifecycle?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
+                                        view.evaluateJavascript("window.KiroSyncSystemBars?.();if(!window.KiroUsesWebNavigation)window.KiroEnableNativeNavigation?.();window.KiroEnableNativeGameShare?.();window.KiroEnableNativeMogPreview?.(${android.os.Build.VERSION.SDK_INT >= 28},1);window.KiroEnableNativeCalls?.();window.KiroEnableNativeSpeaker?.();window.KiroEnableNativeCallLifecycle?.();if(${packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)})window.KiroEnableNativePhoto?.()", null)
                                     }
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                                    if (request.isForMainFrame) pageError.value = true
+                                    if (request.isForMainFrame) { pageError.value = true; setAuthImmersive(false) }
                                 }
                                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                                    if (request.isForMainFrame) pageError.value = true
+                                    if (request.isForMainFrame) { pageError.value = true; setAuthImmersive(false) }
                                 }
                                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                                     handler.cancel()
@@ -478,6 +505,14 @@ class MainActivity : ComponentActivity() {
                                                                 takingAvatar = true
                                                                 if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openAvatarCamera()
                                                                 else avatarCameraPermission.launch(Manifest.permission.CAMERA)
+                                                            }
+                                                        }
+                                                    }
+                                                    "shell:system-bars" -> {
+                                                        if (!pageError.value && isTrustedShell(sourceOrigin)) {
+                                                            when (evt.optString("mode")) {
+                                                                "immersive" -> setAuthImmersive(true)
+                                                                "normal" -> setAuthImmersive(false)
                                                             }
                                                         }
                                                     }

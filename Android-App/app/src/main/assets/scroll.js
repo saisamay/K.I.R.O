@@ -49,11 +49,16 @@ function setStartupPresentation(mode){
  startup.querySelector('.startup-message').textContent=welcome?'Getting your feed ready…':'Loading essentials…';
  startup.querySelector('.startup-detail').textContent=welcome?'Just a moment.':'Getting everything ready for you.';
 }
+function reportSystemBars(){
+ try{window.gameHost?.postMessage(JSON.stringify({type:'shell:system-bars',mode:authState==='authenticated'?'normal':'immersive'}));}catch{}
+}
+window.KiroSyncSystemBars=reportSystemBars;
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
  const waiting=next==='initializing'||next==='restoring';
  if(!waiting)$('#startup-retry').hidden=true;
  $('#startup').hidden=!waiting;$('#login').hidden=waiting||next==='authenticated';$('#shell').hidden=next!=='authenticated';
+ reportSystemBars();
 }
 const mfaChoice=new Set();
 let games=auth.hosted?[]:[...built], user=null, verificationPane=null, d=null, route='home', authMode='login', selected='solo', group='', model=null, pending=null, liveView=0, playActive, playData, seq=0, playLeft=false, feedPos=0;
