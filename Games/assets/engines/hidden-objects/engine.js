@@ -8,22 +8,29 @@
   const W = 640, H = 800;
 
   K.styles('hidden-objects', `
-  .ho{display:flex;flex-direction:column;gap:7px;width:100%;max-width:520px;padding:8px}
-  .ho-bar{display:flex;gap:5px;align-items:center;justify-content:space-between;font-size:11px;color:#d8cdea}
-  .ho-bar strong{font-size:12px;color:#fff}
+  .ho{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;width:100%;max-width:520px;padding:7px;border:1px solid #3474a2;border-radius:17px;background:linear-gradient(160deg,#115586,#122f50 55%,#12243c);color:#fff}
+  .ho-bar{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:4px;border-radius:10px;background:linear-gradient(125deg,#72c4ed,#2873b5);color:#0a2b43}
+  .ho-bar strong{font-size:clamp(12px,3.4vw,16px);line-height:1.15}
   .ho-tools{display:flex;gap:4px}
-  .ho-tools button{min-height:36px;padding:5px 8px;font-size:10px}
-  .ho-tools button[aria-pressed=true]{border-color:#ffe08a;color:#ffe08a;background:#2e2818}
-  .ho-viewport{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden;border-radius:11px;border:1px solid #4a5436;background:#10130d;touch-action:none;cursor:crosshair}
-  .ho-viewport canvas{display:block;width:100%;height:100%;transform-origin:50% 50%;transition:transform .18s ease-out;will-change:transform}
+  .ho-tools button{min-height:44px;padding:3px 8px;background:#123958;border:1px solid #abd9ec;color:white;white-space:nowrap}
+  .ho-tools button[aria-pressed=true]{border-color:#f4cd65;color:#fff1b3;background:#413513}
+  .ho-viewport{position:relative;justify-self:center;width:min(100%,max(200px,54dvh));aspect-ratio:4/5;overflow:hidden;border-radius:10px;border:2px solid #71b5d5;background:#10130d;touch-action:none;cursor:crosshair}
+  .ho-viewport canvas{display:block;width:100%;height:100%;transform-origin:50% 50%}
   .ho-viewport.flash{animation:ho-flash .35s}
-  @keyframes ho-flash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px #ff6f8f inset}}
-  .ho-targets{display:flex;flex-wrap:wrap;gap:4px;min-height:28px}
-  .ho-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border:1px solid #4a5436;border-radius:20px;background:#191d12;color:#dbe6c2;font-size:10.5px;line-height:1}
-  .ho-chip.done{opacity:.5;text-decoration:line-through;border-color:#4c7a51;color:#9fd6a5}
-  .ho-chip:before{content:"⌕";font-size:12px;color:#d8c68a}
-  .ho-chip.done:before{content:"✓";color:#7ee29a}
-  .ho-note{font-size:10.5px;color:#aab59a;text-align:center;min-height:1.2em}
+  @keyframes ho-flash{30%{border-color:#ff718f}}
+  .ho-targets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  .ho-chip{position:relative;display:grid;justify-items:center;align-content:start;gap:1px;padding:2px 1px 4px;border:1px solid #c5dfeb;border-radius:7px;background:#f6fcff;color:#163448;font-size:10px;line-height:1.05;text-align:center;overflow-wrap:anywhere}
+  .ho-chip img{width:24px;height:24px}
+  .ho-chip.done{background:#c5ebd5;text-decoration:line-through}
+  .ho-chip.done:after{content:"✓";position:absolute;top:1px;right:2px;color:#154d28;font-size:12px;font-weight:900}
+  .ho-note{margin:0;font-size:11px;color:#def5ff;text-align:center;min-height:1.2em}
+  @media (orientation:landscape) and (max-height:520px){
+    .ho{grid-template-columns:minmax(140px,1fr) minmax(145px,.95fr);align-items:center}
+    .ho-bar{grid-column:1/-1}
+    .ho-viewport{grid-column:1;grid-row:2/4;width:min(100%,max(120px,41dvh))}
+    .ho-targets{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media (prefers-reduced-motion:reduce){.ho-viewport.flash{animation:none;border-color:#ff718f}}
   `);
 
   /* ---------- drawing helpers ---------- */
@@ -406,6 +413,8 @@
       viewport.append(canvas);
       const targets = K.el('div', 'ho-targets');
       const note = K.el('p', 'ho-note', 'Find all listed objects.');
+      note.setAttribute('role', 'status');
+      const chips = new Map();
       wrap.append(bar, viewport, targets, note);
       ctx.root.append(wrap);
       const g = canvas.getContext('2d', { alpha: false });
@@ -428,13 +437,27 @@
           };
         });
         found = new Set();
+        chips.clear();
+        targets.replaceChildren();
       }
 
       function renderTargets() {
-        targets.replaceChildren();
         placements.forEach((item) => {
-          const chip = K.el('span', 'ho-chip' + (found.has(item.id) ? ' done' : ''), item.label);
-          targets.append(chip);
+          let chip = chips.get(item.id);
+          if (!chip) {
+            chip = K.el('div', 'ho-chip');
+            const icon = document.createElement('canvas');
+            icon.width = 56; icon.height = 56;
+            drawObject(icon.getContext('2d'), item.id, 28, 28, .84, 0);
+            const picture = K.el('img', '');
+            picture.alt = '';
+            picture.src = icon.toDataURL();
+            chip.append(picture, K.el('span', '', item.label));
+            chips.set(item.id, chip);
+            targets.append(chip);
+          }
+          chip.classList.toggle('done', found.has(item.id));
+          chip.setAttribute('aria-label', item.label + (found.has(item.id) ? ' found' : ' not yet found'));
         });
         hintBtn.textContent = 'Hint ' + hints;
         hintBtn.disabled = hints <= 0 || done;
@@ -584,24 +607,25 @@
 
       /* Pointer interaction: tap to find, drag to pan while zoomed. */
       viewport.addEventListener('pointerdown', (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
         viewport.setPointerCapture(event.pointerId);
-        pointer = { x: event.clientX, y: event.clientY, moved: false, panX, panY };
+        pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, panX, panY };
       });
       viewport.addEventListener('pointermove', (event) => {
-        if (!pointer) return;
+        if (!pointer || pointer.id !== event.pointerId) return;
         const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
         if (Math.abs(dx) + Math.abs(dy) > 7) pointer.moved = true;
         if (pointer.moved && zoom > 1) {
           const rect = viewport.getBoundingClientRect();
-          const limitX = (zoom - 1) * rect.width * .42;
-          const limitY = (zoom - 1) * rect.height * .42;
+          const limitX = (zoom - 1) * rect.width * .5;
+          const limitY = (zoom - 1) * rect.height * .5;
           panX = K.clamp(pointer.panX + dx, -limitX, limitX);
           panY = K.clamp(pointer.panY + dy, -limitY, limitY);
           applyTransform();
         }
       });
       viewport.addEventListener('pointerup', (event) => {
-        if (!pointer) return;
+        if (!pointer || pointer.id !== event.pointerId) return;
         const wasDrag = pointer.moved;
         pointer = null;
         if (wasDrag) return;
@@ -611,7 +635,7 @@
         const y = (event.clientY - rect.top) / rect.height * H;
         tapLogical(x, y);
       });
-      viewport.addEventListener('pointercancel', () => { pointer = null; });
+      viewport.addEventListener('pointercancel', (event) => { if (pointer?.id === event.pointerId) pointer = null; });
 
       loop = K.createLoop((dt, now) => draw(now));
 

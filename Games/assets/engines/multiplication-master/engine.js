@@ -7,24 +7,28 @@
   const SECONDS = { easy: 75, medium: 60, hard: 50, expert: 45 };
 
   K.styles('multiplication-master', `
-  .mm{display:flex;flex-direction:column;gap:9px;width:100%;max-width:420px;padding:11px;align-items:stretch}
-  .mm-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#d6c19a}
-  .mm-streak{color:#ffd88a;font-weight:800}
-  .mm-prompt{position:relative;text-align:center;padding:14px 8px 12px;border-radius:13px;border:1px solid #5a4a2c;background:radial-gradient(circle at 50% 20%,#3a2a12,#17120a);font:800 clamp(30px,10vw,46px)/1.1 system-ui,sans-serif;letter-spacing:.02em;color:#fff4d2;text-shadow:0 0 24px #ffbc4a44}
-  .mm-prompt.correct{animation:mm-good .5s}
-  .mm-prompt.wrong{animation:mm-bad .5s}
-  @keyframes mm-good{0%,100%{background:#17120a}40%{background:#1f4a2e;box-shadow:0 0 0 3px #6ee29a inset}}
-  @keyframes mm-bad{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
-  .mm-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .mm-opt{min-height:62px;border-radius:12px;border:1px solid #5a4a2c;background:linear-gradient(160deg,#2a2113,#171109);color:#fff1c8;font:800 clamp(20px,6vw,26px)/1 system-ui,sans-serif}
+  .mm{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;max-width:460px;padding:clamp(8px,3vw,16px);border:1px solid #6d5529;border-radius:18px;background:radial-gradient(ellipse at 50% 0%,#59431e 0%,#2e2518 46%,#171411 100%);color:#fff4d2}
+  .mm-head{display:flex;justify-content:space-between;align-items:center;gap:4px;color:#f1dcab;font-size:12px}
+  .mm-streak{padding:5px 8px;border:1px solid #dbad62;border-radius:8px;color:#ffe4a4;background:#392911;font-weight:800;white-space:nowrap}
+  .mm-prompt{display:grid;place-items:center;min-height:clamp(72px,14dvh,125px);border-radius:12px;border:1px solid #80683c;background:#241e15;font:850 clamp(28px,9vw,48px)/1 system-ui,sans-serif;color:#fff4d2;text-shadow:0 0 24px #ffbc4a44}
+  .mm-equation{display:flex;align-items:center;gap:.18em;text-align:center;font-variant-numeric:tabular-nums}
+  .mm-factor:first-child{color:#ffac94}.mm-factor:nth-child(3){color:#fff39f}
+  .mm-operator{color:#d7c9a7;font-size:.76em}
+  .mm-prompt.correct{border-color:#82da9d}.mm-prompt.wrong{border-color:#ff9da9}
+  .mm-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .mm-opt{min-height:clamp(49px,8dvh,67px);border-radius:10px;border:1px solid #92794f;background:linear-gradient(160deg,#453a29,#292319);color:#fff2ce;font:800 clamp(20px,6vw,28px)/1 system-ui,sans-serif}
   .mm-opt.ok{border-color:#6ee29a;background:#173a28;color:#b7ffd4}
   .mm-opt.no{border-color:#ff7b93;background:#3a1720;color:#ffc2ce}
-  .mm-foot{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:#c4b48e;flex-wrap:wrap}
-  .mm-foot b{color:#ffe2a0}
-  .mm-bar{height:4px;border-radius:2px;background:#2a2113;overflow:hidden}
-  .mm-bar i{display:block;height:100%;background:linear-gradient(90deg,#ffb84d,#ffe08a);width:0;transition:width .2s}
-  .mm-msg{font-size:12px;min-height:1.3em;text-align:center;color:#e8d7b0}
+  .mm-foot{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:#f0dbb1;flex-wrap:wrap}
+  .mm-bar{height:6px;border-radius:4px;background:#12100d;overflow:hidden}
+  .mm-bar i{display:block;height:100%;background:linear-gradient(90deg,#ffbc4d,#fff294);width:0;transition:width .25s linear}
+  .mm-msg{margin:0;font-size:12px;min-height:1.3em;text-align:center;color:#f1ddb1}
   .mm-msg.good{color:#9ff0c8}.mm-msg.bad{color:#ffb4c3}
+  @media (orientation:landscape) and (max-height:520px){
+    .mm{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}
+    .mm-head,.mm-bar,.mm-msg,.mm-foot{grid-column:1/-1}
+  }
+  @media (prefers-reduced-motion:reduce){.mm-bar i{transition:none}}
   `);
 
   globalThis.KiroEngines.register('multiplication-master', {
@@ -62,10 +66,28 @@
       const best = K.el('span', '', 'Best streak 0');
       foot.append(acc, best);
       const msg = K.el('p', 'mm-msg', 'Choose the correct answer.');
-      wrap.append(head, prompt, bar, optionsEl, foot, msg);
+      msg.setAttribute('role', 'status');
+      bar.setAttribute('aria-hidden', 'true');
+      wrap.append(head, bar, prompt, optionsEl, foot, msg);
       ctx.root.append(wrap);
 
+      function renderEquation() {
+        const pieces = current.text.split('×');
+        const title = K.el('div', 'mm-equation');
+        title.append(K.el('span', 'mm-factor', pieces[0].trim()),
+          K.el('span', 'mm-operator', '×'), K.el('span', 'mm-factor', (pieces[1] || '').trim()),
+          K.el('span', 'mm-operator', '= ?'));
+        prompt.replaceChildren(title);
+        prompt.setAttribute('aria-label', current.text + ' equals what?');
+      }
+
+      function updateMeter() {
+        const fraction = practice ? attempts / 10 : remaining / (SECONDS[ctx.difficulty] || 60);
+        fill.style.width = Math.min(100, Math.max(0, fraction * 100)) + '%';
+      }
+
       function updateStats() {
+        updateMeter();
         const percent = attempts ? Math.round(correct / attempts * 100) : 100;
         acc.textContent = correct + ' / ' + attempts + ' correct · ' + percent + '%';
         best.firstChild.textContent = 'Best streak ' + bestStreak;
@@ -78,10 +100,10 @@
         locked = false;
         current = M.question(practice ? 'medium' : ctx.difficulty, stage, Math.random);
         options = M.choices(current, ctx.difficulty, Math.random);
-        prompt.textContent = current.text + ' = ?';
+        renderEquation();
         prompt.classList.remove('correct', 'wrong');
         optionsEl.replaceChildren();
-        options.forEach((value, index) => {
+        options.forEach((value) => {
           const btn = K.button('', 'mm-opt');
           btn.textContent = String(value);
           btn.dataset.value = String(value);
@@ -154,7 +176,7 @@
         ctx.setScore(0); ctx.setLevel(level);
         ctx.setTimer(remaining);
         if (!practice) {
-          countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); }, () => finishRun());
+          countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); updateMeter(); }, () => finishRun());
           countdown.start();
         }
         newQuestion();
@@ -185,7 +207,7 @@
             options = Array.isArray(saved.options) ? saved.options : M.choices(current, ctx.difficulty, Math.random);
             remaining = practice ? null : Math.max(1, Number(saved.remaining) || 30);
             locked = false; done = false;
-            prompt.textContent = current.text + ' = ?';
+            renderEquation();
             optionsEl.replaceChildren();
             options.forEach((value) => {
               const btn = K.button(String(value), 'mm-opt');
@@ -197,7 +219,7 @@
             updateStats();
             ctx.setScore(score); ctx.setLevel(level); ctx.setTimer(remaining);
             if (!practice) {
-              countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); }, () => finishRun());
+              countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); updateMeter(); }, () => finishRun());
               countdown.start();
             }
           } else {
@@ -207,7 +229,14 @@
           ctx.setStatus(practice ? 'Practice mode · ten questions, no clock.' : 'Answer as many as you can. Combos multiply your score.', 2400);
         },
         pause() { active = false; if (countdown) countdown.pause(); clearTimeout(nextTimer); ctx.save(); },
-        resume() { active = true; if (countdown) countdown.resume(); },
+        resume() {
+          active = true;
+          if (countdown) countdown.resume();
+          if (locked && !done) {
+            if (practice && attempts >= 10) finishRun();
+            else newQuestion();
+          }
+        },
         reset() { resetRun(level); active = true; },
         nextLevel() { resetRun(level + 1); active = true; return true; },
         serialize() {

@@ -5,29 +5,36 @@
   if (!K || !R || !globalThis.KiroEngines) return;
 
   K.styles('word-connect', `
-  .wc{display:flex;flex-direction:column;gap:7px;width:100%;max-width:430px;padding:9px;align-items:center}
-  .wc-head{display:flex;justify-content:space-between;width:100%;font-size:11px;color:#dccfeb}
-  .wc-head b{color:#e3c4ff}
-  .wc-preview{position:relative;display:flex;justify-content:center;align-items:center;gap:5px;min-height:52px;width:100%;padding:6px 10px;border-radius:12px;border:1px solid #4a3a63;background:linear-gradient(160deg,#241a38,#140e22);font:800 clamp(20px,6.4vw,28px)/1 system-ui,sans-serif;letter-spacing:.12em;color:#f4e9ff}
-  .wc-preview .slot{min-width:22px;border-bottom:2px solid #6a5585;text-align:center;color:#c9b4e2}
-  .wc-preview.bad{animation:wc-bad .36s;border-color:#ff7b93}
-  .wc-preview.good{border-color:#7ee29a;box-shadow:0 0 16px #7ee29a44}
-  @keyframes wc-bad{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-  .wc-wheel{position:relative;width:min(88vw,310px);max-width:310px;aspect-ratio:1;margin:2px auto;touch-action:none;user-select:none;-webkit-user-select:none}
-  .wc-letter{position:absolute;width:23%;height:23%;min-width:46px;min-height:46px;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #6a5585;background:radial-gradient(circle at 34% 28%,#4a3568,#241a38);color:#f6ecff;font:800 clamp(18px,5vw,24px)/1 system-ui,sans-serif;cursor:pointer;display:grid;place-items:center;transition:transform .12s,background .12s,opacity .12s}
-  .wc-letter:active,.wc-letter.sel{background:radial-gradient(circle at 34% 28%,#8a64b8,#4a3568);transform:translate(-50%,-50%) scale(1.07);border-color:#e3c4ff}
-  .wc-letter.used{opacity:.28}
+  .wc{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;max-width:490px;padding:clamp(8px,3vw,16px);justify-items:center;isolation:isolate;border:1px solid #536942;border-radius:20px;background:radial-gradient(ellipse at 53% 29%,#e5c36365,transparent 52%),repeating-linear-gradient(94deg,transparent 0 8%,#192219aa 9% 11%,#d8ad5a3a 11.5%,transparent 12% 19%),radial-gradient(ellipse at 40% 0%,#677644,#283f31 53%,#10251c);color:#f4f3de}
+  .wc p{margin:0}
+  .wc-head,.wc-actions,.wc-preview,.wc-words{width:100%}
+  .wc-head{display:flex;justify-content:space-between;gap:6px}
+  .wc-head span{padding:5px 9px;border:1px solid #899263;border-radius:20px;background:#172c20;color:#f4f3de;font-size:12px;font-weight:750}
+  .wc-head span+span{background:#3b351e;color:#ffe4a3}
+  .wc-preview{display:flex;justify-content:center;align-items:center;gap:4px;min-height:36px;border-radius:9px;background:#172c20;color:#fcffe8;font:800 clamp(18px,6vw,27px)/1 system-ui,sans-serif}
+  .wc-preview .slot{min-width:min(9%,27px);border-bottom:2px solid #aebc80;text-align:center}
+  .wc-preview.bad{animation:wc-bad .36s;box-shadow:0 0 0 2px #ff7b93 inset}
+  .wc-preview.good{box-shadow:0 0 0 2px #9effa6 inset}
+  @keyframes wc-bad{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  .wc-wheel{position:relative;width:min(100%,225px,clamp(148px,28dvh,225px));aspect-ratio:1;border-radius:50%;border:2px solid #f0e8b6;background:radial-gradient(circle,#fff9d9 0%,#e1ddb2 82%,#afab75);box-shadow:0 6px 24px #091a13aa;touch-action:none;user-select:none;-webkit-user-select:none}
+  .wc-trace{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .wc-letter{position:absolute;width:max(44px,23%);height:max(44px,23%);min-width:0;min-height:0;padding:0;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #848657;background:#fff9dc;color:#263e29;font:900 clamp(18px,6vw,27px)/1 system-ui,sans-serif;cursor:pointer;display:grid;place-items:center}
+  .wc-letter:active,.wc-letter.sel{background:#397844;color:white;border-color:#23532f}
   .wc-letter.hint{border-color:#ffe08a;box-shadow:0 0 14px #ffe08a66}
-  .wc-actions{display:flex;gap:6px;width:100%}
-  .wc-actions button{flex:1;min-height:40px;font-size:11px}
-  .wc-msg{font-size:11.5px;color:#cdbfdd;min-height:1.3em;text-align:center}
-  .wc-msg.good{color:#9ff0c8}.wc-msg.bad{color:#ffb4c3}
-  .wc-words{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;width:100%;min-height:58px}
-  .wc-word{padding:4px 8px;border-radius:8px;border:1px solid #4a3a63;background:#1a1226;color:#8f7fab;font:600 11px/1.1 ui-monospace,monospace;letter-spacing:.14em}
-  .wc-word.found{border-color:#6f9f78;background:#18291d;color:#b7f0c4;letter-spacing:.04em}
-  .wc-bonus{font-size:10.5px;color:#c7b3e6;min-height:1.2em;text-align:center}
-  .wc-bonus b{color:#ffe08a}
-  .wc-win{font-size:12px;color:#9ff0c8;text-align:center;min-height:1.3em}
+  .wc-actions{display:flex;gap:6px}
+  .wc-actions button{flex:1;min-width:0;min-height:44px;padding:4px;font-size:12px;background:#172c20;color:#f4f3de;border:1px solid #819466}
+  .wc-actions button.kc-primary{background:#d5e9ab;color:#1c381d}
+  .wc-msg,.wc-bonus,.wc-win{font-size:12px;color:#fcffe1;background:#172c20;border-radius:8px;padding:3px 7px;text-align:center;overflow-wrap:anywhere}
+  .wc-msg.good,.wc-win{color:#c8ffc8}.wc-msg.bad{color:#ffbec6}
+  .wc-words{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+  .wc-word{display:inline-flex;gap:2px;padding:2px;background:#1b2d20b5;border-radius:5px}
+  .wc-word span{display:grid;place-items:center;min-width:clamp(14px,4vw,23px);min-height:23px;border-radius:3px;background:#ece8ca;color:#5e613e;font:800 13px/1 ui-monospace,monospace}
+  .wc-word.found span{background:#418446;color:white}
+  @media (orientation:landscape) and (max-height:520px){
+    .wc{grid-template-columns:minmax(140px,.85fr) minmax(0,1fr);align-items:center;gap:5px 9px}
+    .wc-head{grid-column:1/-1}.wc-wheel{grid-column:1;grid-row:2/6}.wc-words,.wc-preview,.wc-actions,.wc-msg{grid-column:2}.wc-bonus,.wc-win{grid-column:1/-1}
+  }
+  @media (prefers-reduced-motion:reduce){.wc-preview.bad{animation:none}}
   `);
 
   const HINT_LIMIT = { easy: 3, medium: 2, hard: 1, normal: 2 };
@@ -71,7 +78,8 @@
       const msg = K.el('p', 'wc-msg', 'Build a word using the letters.');
       const wordsEl = K.el('div', 'wc-words');
       const bonusLine = K.el('p', 'wc-bonus', 'Bonus words: none yet');
-      wrap.append(head, preview, wheelEl, actions, msg, wordsEl, bonusLine);
+      msg.setAttribute('role', 'status');
+      wrap.append(head, wordsEl, preview, wheelEl, actions, msg, bonusLine);
       ctx.root.append(wrap);
 
       function setMsg(text, tone, ms) {
@@ -97,13 +105,31 @@
       }
 
       function renderWheel() {
-        wheelEl.replaceChildren();
         const count = wheel.length;
-        const radius = 38;
+        const radius = 35;
+        if (wheelEl.querySelectorAll('.wc-letter').length !== count ||
+          [...wheelEl.querySelectorAll('.wc-letter')].some((btn, index) => btn.textContent !== wheel[index].toUpperCase())) {
+          wheelEl.replaceChildren();
+        }
+        let trace = wheelEl.querySelector('.wc-trace');
+        if (!trace) {
+          trace = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          trace.setAttribute('class', 'wc-trace');
+          trace.setAttribute('viewBox', '0 0 100 100');
+          trace.setAttribute('aria-hidden', 'true');
+          const line = document.createElementNS(trace.namespaceURI, 'polyline');
+          line.setAttribute('fill', 'none'); line.setAttribute('stroke', '#438348');
+          line.setAttribute('stroke-width', '2.75'); line.setAttribute('stroke-linejoin', 'round');
+          trace.append(line); wheelEl.append(trace);
+        }
+        const positions = [];
         wheel.forEach((letter, index) => {
           const angle = -Math.PI / 2 + index * Math.PI * 2 / count;
           const x = 50 + Math.cos(angle) * radius;
           const y = 50 + Math.sin(angle) * radius;
+          positions.push(x + ',' + y);
+          const existing = wheelEl.querySelector('.wc-letter[data-index="' + index + '"]');
+          if (existing) { existing.classList.toggle('sel', picked.includes(index)); return; }
           const btn = K.button(letter.toUpperCase(), 'wc-letter' + (picked.includes(index) ? ' sel' : ''));
           btn.style.left = x + '%';
           btn.style.top = y + '%';
@@ -114,13 +140,19 @@
           btn.addEventListener('click', () => { if (Date.now() >= suppressClick) tapLetter(index); });
           wheelEl.append(btn);
         });
+        trace.firstChild.setAttribute('points', picked.map((index) => positions[index]).join(' '));
       }
 
       function renderWords() {
         wordsEl.replaceChildren();
         puzzle.words.forEach((word) => {
           const solved = found.has(word);
-          const chip = K.el('span', 'wc-word' + (solved ? ' found' : ''), solved ? word : word.replace(/[a-z]/g, '•'));
+          const chip = K.el('span', 'wc-word' + (solved ? ' found' : ''));
+          for (const letter of word) {
+            const tile = K.el('span', '', solved ? letter.toUpperCase() : '·');
+            tile.setAttribute('aria-hidden', 'true');
+            chip.append(tile);
+          }
           chip.setAttribute('aria-label', solved ? word : word.length + ' letter word');
           wordsEl.append(chip);
         });
@@ -269,7 +301,7 @@
         setMsg('Hint revealed “' + word + '”.', 'good', 2000);
         const hintIndex = wheel.findIndex((letter) => letter === word[0]);
         if (hintIndex >= 0) {
-          const button = wheelEl.children[hintIndex];
+          const button = wheelEl.querySelector('.wc-letter[data-index="' + hintIndex + '"]');
           if (button) { button.classList.add('hint'); setTimeout(() => button.classList.remove('hint'), 1200); }
         }
         render();
