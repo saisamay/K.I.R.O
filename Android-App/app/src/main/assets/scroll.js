@@ -131,6 +131,16 @@ function visibility(){
  setAuthState(user?'authenticated':'signed-out');
  $('#auth-mode').textContent=auth.hosted?'Sign in with your Kiro account.':'Offline preview account. Use a test password, not one you use elsewhere.';
 }
+function sizeAuthViewport(){
+ const login=$('#login');
+ const height=window.visualViewport?.height||window.innerHeight;
+ if(height>0){
+  login.style.setProperty('--auth-viewport',height+'px');
+  login.toggleAttribute('data-short',height<=600);
+ }
+}
+window.visualViewport?.addEventListener('resize',sizeAuthViewport);
+window.addEventListener('resize',sizeAuthViewport);
 function setPasswordVisibility(visible){
  const password=$('#password'),toggle=$('#auth-visibility');
  password.type=visible?'text':'password';
@@ -145,6 +155,7 @@ $('#password').addEventListener('input',()=>{
 });
 $('#auth-visibility').onclick=()=>setPasswordVisibility($('#password').type==='password');
 function authForm(){
+ sizeAuthViewport();
  setPasswordVisibility(false);
  $('#auth-form').dataset.mode=authMode;
  $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';

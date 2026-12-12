@@ -177,7 +177,7 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .kiro-share-message { background:var(--surface); border-radius:13px; padding:10px; }
 #game-action-notice:empty { display:none; }
 .playbody { background:var(--canvas); border-color:var(--line); }
-#login { background:var(--auth-canvas); padding:0; }
+#login { background:var(--auth-canvas); padding:0; min-height:var(--auth-viewport,100vh); }
 .ke-balance { background:var(--surface); border-color:var(--line); }
 .ke-balance h1, .ke-balance h2 { color:var(--blue); }
 .authgate { background:var(--surface); }
@@ -280,8 +280,8 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .dm-game-card-art > .kiro-generated-cover { width:100%; height:100px; border-radius:10px; }
 .dm-game-card-art .kiro-cover-initial { font-size:30px; }
 
-#auth-form { width:min(100%,540px); min-height:100dvh; padding:env(safe-area-inset-top) 16px max(6dvh,env(safe-area-inset-bottom)); border:0; border-radius:0; background:var(--auth-canvas); color:var(--auth-text); display:flex; flex-direction:column; }
-.auth-brand { min-height:40dvh; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; }
+#auth-form { width:min(100%,540px); min-height:var(--auth-viewport,100vh); padding:env(safe-area-inset-top) 16px max(calc(var(--auth-viewport,100vh) * .06),env(safe-area-inset-bottom)); border:0; border-radius:0; background:var(--auth-canvas); color:var(--auth-text); display:flex; flex-direction:column; }
+.auth-brand { min-height:calc(var(--auth-viewport,100vh) * .4); display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; }
 #auth-form .wordmark { color:var(--auth-text); }
 #auth-form .auth-brand p, #auth-form .auth-brand h1 { margin:0; }
 #auth-form .auth-brand #auth-mode { color:var(--auth-hint); }
@@ -298,8 +298,6 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 #auth-form #auth-toggle { margin-top:auto; border:1px solid var(--auth-outline); color:var(--auth-outline); background:var(--auth-field); }
 #auth-form #auth-error { margin:0; }
 #auth-form #auth-error:empty { display:none; }
-#auth-form[data-mode=signup] .auth-brand { align-items:flex-start; text-align:start; min-height:18dvh; }
-@media (max-height:600px) {
- #auth-form { gap:12px; padding-block:12px; }
- .auth-brand { min-height:80px; }
-}
+#auth-form[data-mode=signup] .auth-brand { align-items:flex-start; text-align:start; min-height:calc(var(--auth-viewport,100vh) * .18); }
+#login[data-short] #auth-form { gap:12px; padding-block:12px; }
+#login[data-short] .auth-brand { min-height:80px; }

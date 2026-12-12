@@ -1,9 +1,9 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0d0c17</item>
+        <item name="android:windowBackground">@color/kiro_chrome_header</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:statusBarColor">#0d0c17</item>
-        <item name="android:navigationBarColor">#0d0c17</item>
+        <item name="android:statusBarColor">@color/kiro_chrome_header</item>
+        <item name="android:navigationBarColor">@color/kiro_chrome_header</item>
     </style>
 </resources>

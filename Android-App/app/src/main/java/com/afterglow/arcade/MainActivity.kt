@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             BackHandler { goBack() }
-            Column(Modifier.fillMaxSize().background(Color(0xFF14131B)).safeDrawingPadding().imePadding()) {
+            Column(Modifier.fillMaxSize().background(Color(getColor(R.color.kiro_chrome_header))).safeDrawingPadding().imePadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = {
@@ -299,7 +299,7 @@ class MainActivity : ComponentActivity() {
                             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(it)).build()
                         WebView(it).apply {
                             arcade = this
-                            setBackgroundColor(android.graphics.Color.rgb(20, 19, 27))
+                            setBackgroundColor(getColor(R.color.kiro_chrome_header))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -509,15 +509,15 @@ class MainActivity : ComponentActivity() {
                     onRelease = { if (arcade === it) { cancelPhoto(); arcade = null }; it.destroy() }
                 )
                 if (pageError.value) {
-                    Column(Modifier.fillMaxWidth().background(Color(0xFF29233E)).padding(16.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Color(getColor(R.color.kiro_settings_field))).padding(16.dp)) {
                         BasicText("Kiro couldn’t load. Check your connection and try again.",
                             style = TextStyle(color = Color.White, fontSize = 16.sp))
                         BasicText("Retry", Modifier.clickable { arcade?.loadUrl(entry(intent)) }.padding(vertical = 12.dp),
-                            style = TextStyle(color = Color(0xFFB8D8FF), fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                            style = TextStyle(color = Color(getColor(R.color.kiro_auth_outline)), fontSize = 16.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 if (nativeTab.value != null) {
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF1B162C))) {
+                    Row(Modifier.fillMaxWidth().background(Color(getColor(R.color.kiro_chrome_bar)))) {
                         for ((tab, icon, label) in tabs) {
                             Box(
                                 Modifier.weight(1f).clickable {
@@ -527,7 +527,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                                     val selected = tab == nativeTab.value || (tab == "profile" && nativeTab.value == "mog")
-                                    val tint = if (selected) Color(0xFFB8D8FF) else Color(0xFFC6C2CF)
+                                    val tint = if (selected) Color(getColor(R.color.kiro_auth_outline)) else Color(0xFFC6C2CF)
                                     BasicText(icon, style = TextStyle(color = tint, fontSize = 18.sp))
                                     BasicText(label, style = TextStyle(
                                         color = tint, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
