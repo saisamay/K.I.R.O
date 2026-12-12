@@ -46,10 +46,10 @@ const serve=http.createServer((req,res)=>{
   await page.locator('.home-feed').waitFor();
   await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
   for(const [title,id] of [['Snakes & Ladders: Canopy Climb','canopy-climb'],['Dino Run: Neon District','dino-run-starter']]){
-   await page.locator('#tabs').getByRole('button',{name:'Game Scroll',exact:true}).tap();
-   await page.getByRole('button',{name:'Create game',exact:true}).tap();
-   await page.getByRole('button',{name:/^Kiro game starters/}).tap();
-   await page.getByRole('button',{name:new RegExp(title+' Verified play')}).tap();
+   await page.locator('#tabs').getByRole('button',{name:'Discover',exact:true}).tap();
+   await page.getByLabel('Search games or players').fill(id==='canopy-climb'?'snake and ladder':'dino');
+   const edition=page.locator('.kiro-reviewed-discover').getByRole('button',{name:new RegExp(title+' Reviewed Kiro game')});
+   await edition.tap();
    const dialog=page.locator('#game-dialog');
    await dialog.getByRole('heading',{name:'How to play',exact:true}).waitFor();
    await dialog.getByRole('button',{name:'Start',exact:true}).tap();
