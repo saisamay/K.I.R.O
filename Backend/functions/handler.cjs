@@ -173,6 +173,8 @@ return async(req,res)=>{
   if(path==='wallet-summary')return res.json(await economy.summary(uid));
   if(path==='referral-register')return res.json(await economy.refer(uid,b.code));
   if(path==='referral-qualify')return res.json(await economy.qualify(uid));
+  if((path==='math-start'||path==='math-claim')&&verifiedGames.status(uid).games.some(g=>g.gameId==='multiplication-master'&&g.builtin))
+   deny('Use the shared verified game for Multiplication Master',409);
   if(path==='math-start')return res.json(await economy.startMath(uid,b.difficulty));
   if(path==='math-claim')return res.json(await economy.claimMath(uid,b.sessionId,b.answers));
   if(path==='mog-diagnostics')return res.json(await mog.diagnostics(uid,auth.admin===true));
