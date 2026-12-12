@@ -33,6 +33,18 @@
       { id: 'hard', label: 'Hard · faster' }
     ],
     create(ctx) {
+      const verified = ctx.verified?.gameId === 'snake' ? ctx.verified : null;
+      if (verified && (verified.verifierId !== 'snake-arcade-v1' ||
+        !Number.isSafeInteger(verified.seed) || verified.seed < 0 || verified.seed > 0xffffffff ||
+        !['easy', 'normal', 'hard'].includes(verified.difficulty) ||
+        !Number.isSafeInteger(verified.maxTicks) || verified.maxTicks < 1 || verified.maxTicks > 4096 ||
+        !Number.isSafeInteger(verified.maxTurns) || verified.maxTurns < 1 || verified.maxTurns > 2048)) {
+        throw new Error('Invalid verified Snake challenge');
+      }
+      const savePractice = () => { if (!verified) ctx.save(); };
+      let roundRandom = Math.random;
+      let ticks = 0;
+      const turns = [];
       let snake = [];
       let direction = { x: 1, y: 0 };
       let queued = [];
@@ -42,9 +54,8 @@
       let accumulator = 0;
       let loop = null;
       let overlay = null;
-      let lastStep = 0;
-
-      const baseSpeed = ctx.difficulty === 'easy' ? 175 : ctx.difficulty === 'hard' ? 105 : 140;
+      const difficulty = verified ? verified.difficulty : ctx.difficulty;
+      const baseSpeed = difficulty === 'easy' ? 175 : difficulty === 'hard' ? 105 : 140;
       const speed = () => Math.max(62, baseSpeed - (level - 1) * 12 - eaten * 1.6);
 
       const wrap = K.el('div', 'sn');
@@ -85,13 +96,16 @@
       }
 
       function newRun(nextLevel) {
-        level = nextLevel;
+        level = verified ? 1 : nextLevel;
+        if (verified) roundRandom = K.rng(verified.seed);
+        ticks = 0;
+        turns.length = 0;
         snake = [{ x: 9, y: 10 }, { x: 8, y: 10 }, { x: 7, y: 10 }];
         direction = { x: 1, y: 0 };
         queued = [];
         score = 0; eaten = 0; alive = true; won = false;
-        accumulator = 0; lastStep = 0;
-        placeFood(Math.random);
+        accumulator = 0;
+        placeFood(roundRandom);
         removeOverlay();
         updateHud();
         draw();
@@ -125,7 +139,12 @@
 
       function step() {
         if (!active || !alive || won) return;
-        if (queued.length) direction = queued.shift();
+        if (verified) ticks++;
+        if (queued.length) {
+          if (verified && turns.length >= verified.maxTurns) { stopAtProofLimit(); return; }
+          direction = queued.shift();
+          if (verified) turns.push([ticks, direction.x < 0 ? 'l' : direction.x > 0 ? 'r' : direction.y < 0 ? 'u' : 'd']);
+        }
         const headPart = snake[0];
         const next = { x: headPart.x + direction.x, y: headPart.y + direction.y };
         if (next.x < 0 || next.x >= N || next.y < 0 || next.y >= N) { end(false, 'You hit the wall.'); return; }
@@ -146,24 +165,31 @@
             ctx.sfx.win();
             msg.textContent = 'Level ' + level + ' · the snake speeds up.';
           }
-          placeFood(Math.random);
+          placeFood(roundRandom);
           updateHud();
-          ctx.save();
+          savePractice();
         } else {
           snake.pop();
         }
         draw();
+        if (verified && ticks >= verified.maxTicks) stopAtProofLimit();
       }
 
-      function end(win, detail) {
+      function stopAtProofLimit() {
+        end(false, 'The verified run reached its move limit. No points were submitted.', false);
+      }
+
+      function end(win, detail, canVerify = true) {
         if (!alive || destroyed) return;
         alive = false; won = win;
-        ctx.save();
+        updateHud();
+        savePractice();
         showOverlay(win ? 'Level complete' : 'Run over', detail + ' Score ' + score + '.');
         ctx.setStatus(detail);
         ctx.finish({
           win, score, level,
-          detail: detail + ' Ate ' + eaten + ' fruit and reached level ' + level + '.'
+          detail: detail + ' Ate ' + eaten + ' fruit and reached level ' + level + '.',
+          ...(verified && canVerify ? { proof: { actions: [ticks, ...turns] } } : {})
         });
       }
 
@@ -259,7 +285,7 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && Array.isArray(saved.snake) && saved.snake.length && !saved.dead) {
             snake = saved.snake
               .filter((part) => part && Number.isInteger(part.x) && Number.isInteger(part.y) && part.x >= 0 && part.x < N && part.y >= 0 && part.y < N)
@@ -284,13 +310,14 @@
           ctx.setLevel(level);
           ctx.setScore(score);
           loop.start();
-          if (!ctx.saved) ctx.setStatus('Eat fruit, avoid the walls and your tail.', 2400);
+          if (!saved) ctx.setStatus('Eat fruit, avoid the walls and your tail.', 2400);
         },
-        pause() { active = false; if (loop) loop.pause(); ctx.save(); },
+        pause() { active = false; if (loop) loop.pause(); savePractice(); },
         resume() { active = true; accumulator = 0; if (loop) loop.resume(); },
         reset() { newRun(level); active = true; loop.start(); },
-        nextLevel() { newRun(level + 1); active = true; loop.start(); return true; },
+        nextLevel() { if (verified) return false; newRun(level + 1); active = true; loop.start(); return true; },
         serialize() {
+          if (verified) return null;
           return { snake: snake.map((part) => ({ x: part.x, y: part.y })), direction: { ...direction }, food: { ...food }, score, eaten, level, dead: !alive, won };
         },
         destroy() {
