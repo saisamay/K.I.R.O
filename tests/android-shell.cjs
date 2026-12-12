@@ -21,9 +21,25 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   await click('Sign up');
   await page.getByRole('heading',{name:'Play something',exact:true}).waitFor({state:'visible'});
   await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='normal');
+  assert.equal(await page.locator('.home-feed').getByRole('button',{name:'Stories',exact:true}).count(),0);
+  assert.equal(await page.locator('.home-feed').getByRole('button',{name:/^Save(?:d games)?$/}).count(),0);
   await click('Game Scroll');
   await page.locator('.reel').first().waitFor({state:'visible'});
   assert.equal(await page.locator('.reel').count(),15);
+  await page.locator('.reel[data-game="water-sort"]').getByRole('button',{name:'Play game',exact:true}).click();
+  await page.getByRole('heading',{name:'How to play',exact:true}).waitFor();
+  await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='immersive');
+  await click('Start');
+  await page.getByRole('button',{name:'Pause',exact:true}).waitFor();
+  const full=await page.evaluate(()=>{
+   const dialog=document.querySelector('#game-dialog').getBoundingClientRect(), board=document.querySelector('.kc-stage').getBoundingClientRect();
+   return {stageColor:getComputedStyle(document.querySelector('.kc-stage')).backgroundColor, dialog:[dialog.width,dialog.height],stageWidth:board.width,viewport:[innerWidth,innerHeight]};
+  });
+  assert.equal(full.stageColor,'rgb(0, 0, 0)');
+  assert.deepEqual(full.dialog, full.viewport);
+  assert.equal(full.stageWidth,full.viewport[0]);
+  await click('Close game');
+  await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='normal');
   const screen=page.locator('#screen');
   assert.ok((await screen.boundingBox()).height>650);
   assert.equal(await page.locator('#tabs').isVisible(),true);

@@ -52,7 +52,7 @@ function setStartupPresentation(mode){
 function reportSystemBars(){
  try{
   if(typeof window.gameHost?.postMessage!=='function')return;
-  window.gameHost.postMessage(JSON.stringify({type:'shell:system-bars',mode:authState==='authenticated'&&(userDialog.hidden||userDialog.dataset.phase!=='playing')?'normal':'immersive'}));
+  window.gameHost.postMessage(JSON.stringify({type:'shell:system-bars',mode:authState==='authenticated'&&userDialog.hidden?'normal':'immersive'}));
   // MainActivity is the only host injecting gameHost. Keep older installed
   // shells on the same spacing when their hosted content updates.
   document.documentElement.dataset.kiroShellInsets='native';
@@ -755,27 +755,7 @@ function grid(list,actions=false){
  g.append(...list.map(game=>{if(!actions)return tile(game);const card=el('article','','kc-discover-card');card.append(tile(game),gameActions(game,'kc-card-actions'));return card}));return g;
 }
 function syncGameActions(id){if(!d)return;for(const button of document.querySelectorAll('[data-action-game]')){if(button.dataset.actionGame!==id)continue;const key=button.dataset.actionKey;if(key==='share')continue;const active=d[key].includes(id);button.setAttribute('aria-pressed',String(active));button.disabled=key==='saved'&&(gameActionLocks.has(id)||(auth.hosted&&!model?.homeReady));}}
-function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','send']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
-function homeStories(){
- const {panel,sheet}=openSheet('Stories');
- const body=el('div','','home-stories');panel.append(body);
- const load=async()=>{
-  body.replaceChildren(el('p','Loading stories…'));
-  try{
-   const result=await api('stories',{});
-   if(!sheet.isConnected)return;
-   body.replaceChildren();
-   for(const story of result.stories){
-    const game=games.find(item=>item.id===story.gameId);
-    if(!game){body.append(el('p',story.text));continue;}
-    const item=b('',()=>{closeSocialSheet();launch(game)});
-    item.append(gameArt(game),el('span',story.text||game.title));body.append(item);
-   }
-   if(!body.childElementCount)body.append(el('p','No current stories.'));
-  }catch{if(sheet.isConnected)body.replaceChildren(el('p','Could not load stories.'),b('Retry',load));}
- };
- load();
-}
+function gameActions(g,cls,{save=true}={}){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','send']]){if(key==='saved'&&!save)continue;const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
 function openCreatorProfile(ownerUid){
  if(!auth.hosted||!ownerUid)return;
  go('profile');
@@ -787,10 +767,6 @@ function showHome(){
  const root=wrap(),feed=ranked();
  root.classList.add('home-feed');
  root.append(el('h1','Play something','kiro-visually-hidden'));
- const toolbar=el('div','','home-links');
- if(auth.hosted)toolbar.append(b('Stories',homeStories));
- toolbar.append(iconButton('bookmark','Saved games',()=>go('saved')));
- root.append(toolbar);
  for(const [index,game] of feed.entries()){
   const card=el('article','','home-game');
   const creator=game.creator||'kiro';
@@ -807,7 +783,7 @@ function showHome(){
   const play=b('Play '+game.title,()=>launch(game),'brand-button home-play');
   play.setAttribute('aria-label','Start '+game.title);
   caption.append(play,el('p',game.description));
-  card.append(author,cover,gameActions(game,'home-actions'),caption);
+  card.append(author,cover,gameActions(game,'home-actions',{save:false}),caption);
   root.append(card);
  }
  const more=catalogueMore();if(more)root.append(more);
@@ -1349,7 +1325,17 @@ function showDiscover(){
   }
   const query=q.value.trim().toLowerCase();
   const list=ranked().filter(game=>(!cats.value||game.genre===cats.value)&&(game.title+' '+game.genre+' '+game.description).toLowerCase().includes(query));
-  body.replaceChildren(list.length?grid(list,true):el('p','No loaded games match.'));
+  const starters=auth.hosted?kiroStarters.filter(game=>(!cats.value||game.genre===cats.value)&&
+   [game.title,game.genre,game.description].join(' ').toLowerCase().replaceAll('&','and').includes(query.replaceAll('&','and'))):[];
+  body.replaceChildren();
+  if(starters.length){
+   const reviewed=el('section','','kiro-reviewed-discover');
+   reviewed.append(el('h2','Kiro starter editions'));
+   for(const game of starters)reviewed.append(actionRow('game',game.title,'Reviewed Kiro game',()=>openReviewedStarter(game)));
+   body.append(reviewed);
+  }
+  if(list.length)body.append(grid(list,true));
+  else if(!starters.length)body.append(el('p','No loaded games match.'));
   const more=catalogueMore();if(more)body.append(more);
  };
  const findPlayer=async()=>{
@@ -1880,6 +1866,14 @@ async function starterSource(proto){
  if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
  return r.text();
 }
+async function openReviewedStarter(proto){
+ const epoch=accessEpoch, view=liveView;
+ const result=auth.hosted?await api('verified-game-status',{}).catch(()=>null):null;
+ if(epoch!==accessEpoch||view!==liveView||!user)return;
+ const eligible=result?.games?.some?.(item=>item.gameId===proto.verifiedId)===true;
+ const game={...proto,starter:true,verifiedStarter:eligible,custom:true};
+ return launch(game,'practice',()=>starterSource(proto));
+}
 function showKiroStarters(){
  const {panel,sheet}=openSheet('Kiro game starters');
  const note=el('p','Loading game availability…','fine'),rows=el('div','','ke-studio');
@@ -1904,7 +1898,7 @@ const validStarterSession=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(
 async function runVerifiedStarter(game,current){
  const stage=$('#stage'),status=$('#game-state');
  const creator=Boolean(game.mogPublication&&game.mogVerified),verifiedId=creator?game.id:game.verifiedId;
- const fail=m=>{if(!current())return;status.textContent=m;delete userDialog.dataset.phase;reportSystemBars();stage.replaceChildren(b('Try again',()=>launch(game,'practice',null),'brand-button'));};
+ const fail=m=>{if(!current())return;status.textContent=m;delete userDialog.dataset.phase;reportSystemBars();stage.replaceChildren(b('Try again',()=>game.starter?openReviewedStarter(game):launch(game,'practice',null),'brand-button'));};
  try{
   status.textContent='Opening a verified round…';
   const op=crypto.randomUUID();
@@ -1925,7 +1919,7 @@ async function runVerifiedStarter(game,current){
   let busy=false,claimed=false,nextIndex=Number.isSafeInteger(challenge.nextIndex)?challenge.nextIndex:0;
   const packet=(type,fields={})=>{if(current())frame.contentWindow?.postMessage({type,...fields},'*')};
   const identity={gameId:verifiedId,sessionId:challenge.sessionId};
-  const replay=b('New verified round',()=>launch(game,'practice',null),'brand-button');
+  const replay=b('New verified round',()=>game.starter?openReviewedStarter(game):launch(game,'practice',null),'brand-button');
   replay.style.minHeight='44px';
   const allowReplay=()=>{if(!replay.isConnected)stage.append(replay);};
   const listener=async e=>{
@@ -2710,7 +2704,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   userDialog.dataset.runtime=isolated?'isolated':mode==='verified'?'verified':g.genre==='Runner'?'runner':'official';
   userDialog.dataset.capabilities=playerCapabilities[userDialog.dataset.runtime];
   userDialog.hidden=false;
-  calls.place();
+  reportSystemBars();calls.place();
   notifyNative();$('#close-game').focus({preventScroll:true});
   try{
   if(auth.hosted&&g.canonical){
@@ -2748,7 +2742,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
    return;
   }
   if(isolated){
-   if(loadSource&&!g.starter||skipIsolatedIntro){await openIsolated(g,loadSource,openingSeq,current,report);return;}
+   if((loadSource&&!g.starter)||skipIsolatedIntro){userDialog.dataset.phase='playing';await openIsolated(g,loadSource,openingSeq,current,report);return;}
    const creatorVerified=g.mogVerified&&auth.hosted&&await api('verified-game-status',{}).then(r=>r.verifiedCreator===true,()=>false);
    if(!current())return;
    showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report),[],
