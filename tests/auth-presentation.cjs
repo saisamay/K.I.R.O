@@ -29,7 +29,7 @@ async function authPage(browser, flow) {
       const log=(name,value)=>{window.authCalls.push(name);window.__last=value;return value};
       const account={uid:'fixture',name:'Fixture',email:'owner@example.test',verified:true,totp:true};
       export const cloudAuth={
-        ready:()=>${flow === 'startup' ? 'new Promise(resolve=>{window.finishRestore=resolve})' : flow === 'verify'
+        ready:()=>${flow === 'startup' ? 'new Promise(resolve=>{window.finishRestore=resolve})' : flow === 'welcome' ? 'account' : flow === 'verify'
           ? "({...account,verified:false,verificationSent:false})"
           : flow === 'challenge'
             ? "({challenge:true,factors:[{uid:'demo',name:'Authenticator app'}]})"
@@ -46,7 +46,7 @@ async function authPage(browser, flow) {
         finishTotp:async code=>log('finishTotp',code),
         async api(path){
           window.authCalls.push(path);
-          if(path==='session-bootstrap') return {complete:false,uid:'fixture'};
+          if(path==='session-bootstrap') return ${flow === 'welcome' ? 'new Promise(resolve=>{window.finishBootstrap=resolve})' : "{complete:false,uid:'fixture'}"};
           if(path==='home-data') return {uid:'fixture',saved:{items:[],nextCursor:null},published:[]};
           if(path==='call-current') return {enabled:false};
           if(path==='wallet-summary') return {coins:0};
@@ -217,9 +217,11 @@ async function run() {
     {
       const {page} = await authPage(browser, 'startup');
       await page.locator('#startup').waitFor();
-      assert.equal(await css(page, '#startup', 'background-color'), CANVAS);
-      assert.equal(await css(page, '#startup .wordmark', 'color'), TEXT);
-      assert.equal(await css(page, '#startup p:nth-of-type(2)', 'color'), HINT);
+      assert.equal(await css(page, '#startup', 'background-color'), 'rgb(0, 0, 0)');
+      assert.equal(await css(page, '#startup .wordmark', 'color'), 'rgb(245, 245, 245)');
+      assert.equal(await css(page, '#startup .startup-tagline', 'color'), 'rgb(168, 168, 168)');
+      assert.equal(await page.locator('.startup-message').textContent(), 'Loading essentials…');
+      await page.waitForFunction(()=>document.querySelector('.startup-indicator')?.naturalWidth>0);
       assert.equal(await page.locator('#startup-retry').isVisible(), false);
       await assertNoOverflow(page, 'startup');
       await page.evaluate(() => window.finishRestore(null));
@@ -228,6 +230,21 @@ async function run() {
       await page.close();
     }
 
+    // A restored, verified Firebase identity shows the welcome state during the existing bootstrap.
+    {
+      const {page}=await authPage(browser,'welcome');
+      await page.waitForFunction(()=>typeof window.finishBootstrap==='function');
+      assert.equal(await page.locator('#startup').getAttribute('data-presentation'),'welcome');
+      assert.equal(await page.locator('.startup-tagline').textContent(),'Welcome back');
+      assert.equal(await page.locator('.startup-message').textContent(),'Getting your feed ready…');
+      assert.equal(await page.locator('#shell').isVisible(),false);
+      assert.equal(await page.locator('#startup-retry').isVisible(),false);
+      await assertNoOverflow(page,'welcome');
+      await page.evaluate(()=>window.finishBootstrap({complete:false,uid:'fixture'}));
+      await page.locator('#login').waitFor({state:'visible'});
+      assert.equal(await page.locator('#startup').isVisible(),false);
+      await page.close();
+    }
     console.log('PASS auth palette, recovery, verification, TOTP geometry, overflow, keyboard safety, hierarchy and startup');
   } finally {
     await browser.close();

@@ -42,6 +42,13 @@ const cache=window.KiroContentCache;
 const deferStartupContent=true;
 const compactHomeSync=true;
 let authState='initializing',sessionUid=null,interactiveFrom=0;
+function setStartupPresentation(mode){
+ const startup=$('#startup'),welcome=mode==='welcome';
+ startup.dataset.presentation=welcome?'welcome':'loading';
+ startup.querySelector('.startup-tagline').textContent=welcome?'Welcome back':'Your world of play, getting ready.';
+ startup.querySelector('.startup-message').textContent=welcome?'Getting your feed ready…':'Loading essentials…';
+ startup.querySelector('.startup-detail').textContent=welcome?'Just a moment.':'Getting everything ready for you.';
+}
 function setAuthState(next){
  authState=next;document.documentElement.dataset.authState=next;
  const waiting=next==='initializing'||next==='restoring';
@@ -337,7 +344,7 @@ function connectionGate(next){
  const g=gate('Connection unavailable','We could not verify your account with the Kiro backend. Your account and data have not been deleted.');
  g.action('Retry',()=>next?access(next):restoreSession());g.cancel();
 }
-async function access(next){
+async function access(next,{returning=false}={}){
  const started=performance.now(),epoch=++accessEpoch,prior=sessionUid;
  homePromise=null;
  if(auth.hosted&&(!next||prior&&prior!==next.uid)){
@@ -349,6 +356,7 @@ async function access(next){
  clearVerificationPane();$('#auth-form').style.removeProperty('display');
  if(!auth.hosted||!next||user||model||(prior&&prior!==sessionUid))gateReset();
  user=null;model=null;d=null;pending=null;screen.replaceChildren();
+ setStartupPresentation(returning&&auth.hosted&&next?.verified&&!next.challenge?'welcome':'loading');
  setAuthState('restoring');notifyNative();
  if(auth.hosted&&next?.challenge){challengeGate(next);return}
  if(auth.hosted&&next&&!next.verified){status();verifyEmailPane(next);return}
@@ -2098,14 +2106,14 @@ document.addEventListener('keydown',e=>{
  }
 });
 async function restoreSession(){
- setAuthState('restoring');authBusy=true;
+ setStartupPresentation('loading');setAuthState('restoring');authBusy=true;
  const started=performance.now(),epoch=accessEpoch;
  let timer;
  try{
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Session restoration timed out.')),15000)});
   const next=await Promise.race([auth.init(),timeout]);
   if(accessEpoch!==epoch)return;
-  measure('restoreMs',started);await access(next);
+  measure('restoreMs',started);await access(next,{returning:true});
  }catch{if(accessEpoch===epoch)connectionGate(null)}
  finally{clearTimeout(timer);authBusy=false}
 }

@@ -1,7 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' wss://*.livekit.cloud https://*.livekit.cloud https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>Kiro</title><link rel="stylesheet" href="scroll.css"><link rel="stylesheet" href="email-verification.css"><link rel="stylesheet" href="auth-gate.css"><link rel="stylesheet" href="console/console.css"><link rel="stylesheet" href="kiro-ui.css"><link rel="stylesheet" href="call.css"></head><body>
-<section id="startup" aria-live="polite"><p class="wordmark">Kiro</p><p>Opening Kiro…</p><button id="startup-retry" hidden>Reload Kiro</button></section>
+<section id="startup" data-presentation="loading" aria-live="polite">
+ <div class="startup-brand"><p class="wordmark">Kiro</p><p class="startup-tagline">Your world of play, getting ready.</p></div>
+ <div class="startup-status"><img class="startup-indicator" src="ui/figma-loading-indicator.svg" width="35" height="7" alt=""><p class="startup-message">Loading essentials…</p><p class="startup-detail">Getting everything ready for you.</p><button id="startup-retry" hidden>Reload Kiro</button></div>
+</section>
 <section id="login" hidden aria-labelledby="login-title"><form id="auth-form">
 <button type="button" id="auth-back" class="auth-back" aria-label="Back to login" hidden>←</button>
 <header class="auth-brand"><p class="wordmark">Kiro</p><h1 id="login-title">Log in</h1><p id="auth-mode"></p></header>

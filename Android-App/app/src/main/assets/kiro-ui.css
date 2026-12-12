@@ -350,15 +350,33 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 .auth-pane select:focus { border-color:var(--auth-outline); outline:0; }
 .auth-pane select option { color:var(--auth-text); background:var(--auth-field); }
 
-/* Startup uses the same canvas and never sizes from the WebView layout viewport. */
-#startup { position:fixed; inset:0; min-height:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px; padding:24px; background:var(--auth-canvas); color:var(--auth-text); text-align:center; }
-#startup .wordmark { margin:0; color:var(--auth-text); font-size:36px; }
-#startup p { margin:0; color:var(--auth-hint); font-size:14px; line-height:1.4; }
-#startup p:nth-of-type(2)::after { content:""; display:inline-block; width:10px; height:10px; margin-left:8px; border:2px solid var(--auth-hint); border-top-color:var(--auth-text); border-radius:50%; vertical-align:-1px; animation:auth-spin .9s linear infinite; }
-#startup button { width:auto; min-height:44px; margin:4px 0 0; padding:0 22px; border-radius:999px; background:transparent; border:1px solid var(--auth-outline); color:var(--auth-outline); font:600 14px system-ui,sans-serif; }
+/* Locked Figma frames 27:60 and 27:97. The Android host owns actual system bars.
+   Use the content region (775 logical px), not a fixed 390x844 screenshot. */
+#startup {
+ position:fixed; inset:0; min-height:0; display:block; padding:0;
+ overflow:auto; background:#000; color:#f5f5f5; text-align:center;
+ font-family:Inter,system-ui,sans-serif;
+}
+#startup .startup-brand, #startup .startup-status {
+ position:absolute; left:50%; transform:translateX(-50%); width:min(calc(100% - 52px),338px);
+ display:flex; flex-direction:column; align-items:center; min-width:0;
+}
+#startup .startup-brand { top:31.741935%; gap:12px; }
+#startup .startup-status { top:74.580645%; gap:14px; }
+#startup p { margin:0; line-height:1.2; overflow-wrap:anywhere; }
+#startup .wordmark { color:#f5f5f5; font:700 42px/1.2 Inter,system-ui,sans-serif; letter-spacing:normal; }
+#startup .startup-tagline { color:#a8a8a8; font-size:15px; font-weight:400; }
+#startup[data-presentation="welcome"] .startup-tagline { font-size:20px; font-weight:600; }
+#startup .startup-indicator { display:block; width:35px; height:7px; flex:none; }
+#startup .startup-message { color:#f5f5f5; font-size:15px; font-weight:600; }
+#startup .startup-detail { color:#a8a8a8; font-size:13px; font-weight:400; }
+#startup button { min-height:44px; margin:0; padding:0 22px; border-radius:999px; background:transparent; border:1px solid var(--auth-outline); color:var(--auth-outline); font:600 14px Inter,system-ui,sans-serif; }
+@media (max-height:560px) {
+ #startup { display:flex; flex-direction:column; justify-content:space-evenly; align-items:center; gap:20px; padding:20px 0; }
+ #startup .startup-brand, #startup .startup-status { position:static; transform:none; flex:none; }
+}
 @keyframes auth-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) {
- #startup p:nth-of-type(2)::after { animation:none; }
  .auth-pane { animation:none; }
  .auth-field span { transition:none; }
 }

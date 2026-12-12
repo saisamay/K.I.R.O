@@ -3,7 +3,7 @@ const {createServer}=require('node:http'), fs=require('node:fs/promises'), path=
 const {makeDraft}=require('./AI-Game-Builder/studio.cjs');
 const assetFolders=['Android-App/app/src/main/assets','Games/assets','Game-SDK/assets','AI-Game-Builder/assets'].map(x=>path.resolve(__dirname,x));
 function send(res,code,data){res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))}
-const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
+const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1');
@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
   }
   if(req.method!=='GET'&&req.method!=='HEAD'){send(res,405,{error:'Method not allowed'});return}
   const name=url.pathname==='/'?'scroll.html':decodeURIComponent(url.pathname.slice(1));
-  if(!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9-]+\.(html|js|css|webp)$/.test(name)||name.includes('..')){send(res,404,{error:'Not found'});return}
+  if(!/^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9-]+\.(html|js|css|webp|svg)$/.test(name)||name.includes('..')){send(res,404,{error:'Not found'});return}
   let data, resolved;
   for(const assets of assetFolders){
     const candidate=path.resolve(assets,name);
