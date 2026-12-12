@@ -209,7 +209,7 @@ test('verified points settle to whole coins at 499/500/999/1000; no client score
   totals.push(preview.coins);
  }
  assert.deepEqual(totals,[0,1,1,2]);
- assert.throws(()=>parseRequest({body:{sessionId:'test-500',points:999999},get:()=> 'application/json'},'verified-points-claim'),{status:404});
+ assert.throws(()=>parseRequest({body:{sessionId:'test-500',points:999999},get:()=> 'application/json'},'verified-points-claim'),{status:400});
  assert.throws(()=>parseRequest({body:{sessionId:'test-500',answers:Array(10).fill(0),points:1000},get:()=> 'application/json'},'math-claim'),{status:400});
 });
 

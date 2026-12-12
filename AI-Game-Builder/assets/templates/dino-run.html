@@ -168,12 +168,21 @@ function createDinoSimulation(seed){
 // END FIXED DINO RUNTIME
 return {HZ,MAX_TICKS,createDinoSimulation};
 })();
-const parentOrigin=location.protocol==='https:'||location.protocol==='http:'?location.origin:null;
+// A sandboxed srcdoc has an opaque document origin but still resolves its
+// base URL against the app. Only that exact parent can configure this round.
+const parentOrigin=(()=>{try{const u=new URL(document.baseURI);return ['https:','http:'].includes(u.protocol)?u.origin:null;}catch{return null;}})();
 let verifiedConfig=null,verifiedRun=null,verifiedJumps=[],queuedJump=false,fixedAccumulator=0;
 window.addEventListener('message',event=>{
  const data=event.data, challenge=data?.challenge;
- if(!parentOrigin||event.origin!==parentOrigin||event.source!==parent||parent===window||
-    data?.type!=='kiro:verified-run-config'||running||verifiedRun||verifiedConfig||
+ if(!parentOrigin||event.origin!==parentOrigin||event.source!==parent||parent===window)return;
+ if(data?.type==='kiro:verified-run-result'&&verifiedRun&&verifiedRun.snapshot().finish){
+  const r=data.result;
+  if(r&&Number.isSafeInteger(r.points)&&r.points>=0&&Number.isSafeInteger(r.reward)&&r.reward>=0&&Number.isSafeInteger(r.pendingPoints)&&r.pendingPoints>=0)
+   say(r.points+' verified points saved. '+(r.reward?r.reward+' Kiro coins added. ':'')+r.pendingPoints+' points carried.');
+  else say(typeof data.error==='string'?data.error.slice(0,130):'Could not confirm the verified result.');
+  return;
+ }
+ if(data?.type!=='kiro:verified-run-config'||running||verifiedRun||verifiedConfig||
     challenge?.gameId!=='dino-run-starter'||challenge.versionId!=='v1'||challenge.verifierId!=='dino-fixed-v1'||
     challenge.tickRate!==fixedDino.HZ||challenge.maxTicks!==fixedDino.MAX_TICKS||
     !Number.isSafeInteger(challenge.seed)||challenge.seed<0||challenge.seed>0xffffffff||

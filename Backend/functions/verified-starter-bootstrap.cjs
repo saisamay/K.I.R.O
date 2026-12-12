@@ -1,0 +1,52 @@
+'use strict';
+
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const {createVerifiedStarterService,sourceHash}=require('./verified-starter-service.cjs');
+const {createCanopyRuntime}=require('./canopy-runtime.cjs');
+const {createDinoRewardVerifier}=require('./dino-proof.cjs');
+const {deny}=require('./request.cjs');
+
+const approved=Object.freeze({
+ 'dino-run-starter':Object.freeze({file:'dino-run.html',verifierId:'dino-fixed-v1',sourceHash:'b91b061bd1f3588126b1897b977640ca89b346f9eceae512ca3329a6dd4da1f1'}),
+ 'canopy-climb':Object.freeze({file:'snakes-ladders.html',verifierId:'canopy-v1',sourceHash:'b31149c9926790ed2af2fb41d438e4ec194c30563bcb84e2b8c6fabb27a23ba0'})
+});
+function reviewedAssets(dirs){
+ const result={};
+ for(const [id,item] of Object.entries(approved)){
+  for(const dir of dirs){
+   let body;
+   try{body=readFileSync(resolve(dir,item.file));}catch(e){if(e.code==='ENOENT')continue;throw e;}
+   if(body.length<=120000&&sourceHash(body)===item.sourceHash)result[id]=item.sourceHash;
+   break;
+  }
+ }
+ return result;
+}
+function createStarterFactory(env=process.env,dirs=[
+ resolve(__dirname,'../../AI-Game-Builder/assets/templates'),resolve(__dirname,'../public/templates')
+]){
+ const local=env.GCLOUD_PROJECT==='demo-kiro'&&/^127\.0\.0\.1:\d+$/.test(env.FIRESTORE_EMULATOR_HOST||'')&&/^127\.0\.0\.1:\d+$/.test(env.FIREBASE_AUTH_EMULATOR_HOST||'');
+ const preview=env.VERCEL_ENV==='preview'&&!env.FIRESTORE_EMULATOR_HOST&&!env.FIREBASE_AUTH_EMULATOR_HOST;
+ const allow=new Set(String(env.KIRO_VERIFIED_STARTER_TEST_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,128}$/.test(x)).slice(0,10));
+ const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&allow.size>0);
+ const assets=active?reviewedAssets(dirs):{};
+ return (db,economy,{clock=Date.now}={})=>{
+  const dino=assets['dino-run-starter']?createDinoRewardVerifier(db,{
+   trustedFirstParty:true,gameId:'dino-run-starter',versionId:'v1',verifierId:approved['dino-run-starter'].verifierId,
+   sourceHash:approved['dino-run-starter'].sourceHash
+  },{clock}):null;
+  const canopy=assets['canopy-climb']?createCanopyRuntime(db,economy,{clock}):null;
+  const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy),dino,canopy,economy,assets,clock});
+  const permitted=uid=>active&&(local||allow.has(uid));
+  function guard(fn,uid,b){if(!permitted(uid))deny('Verified play is unavailable for this account',404);return fn(uid,b);}
+  return {
+   status:uid=>permitted(uid)?service.status():{games:[],pointsPerCoin:500,carryAcrossRounds:true},
+   start:(uid,b)=>guard(service.start,uid,b),
+   input:(uid,b)=>guard(service.input,uid,b),
+   finish:(uid,b)=>guard(service.finish,uid,b),
+   claimBank:(uid,b)=>guard(service.claimBank,uid,b)
+  };
+ };
+}
+module.exports={createStarterFactory,reviewedAssets,approved};

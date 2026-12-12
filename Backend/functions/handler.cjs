@@ -154,7 +154,7 @@ return async(req,res)=>{
   }
   if(!profile?.onboardingComplete)deny('Complete your profile first',403);
   if(avatarGet){const image=await profiles.avatar(b.userId);if(!image)deny('Photo unavailable',404);res.set('Content-Type','image/jpeg');return res.status(200).send(Buffer.from(image,'base64'));}
-  if(path==='verified-game-status')return res.json(verifiedGames.status());
+  if(path==='verified-game-status')return res.json(verifiedGames.status(uid));
   if(path==='verified-play-start')return res.json(await verifiedGames.start(uid,b));
   if(path==='verified-play-input')return res.json(await verifiedGames.input(uid,b));
   if(path==='verified-play-finish')return res.json(await verifiedGames.finish(uid,b));

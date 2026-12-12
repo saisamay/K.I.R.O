@@ -29,6 +29,7 @@ function construct(s,getIdentity){
  const {Firestore}=require('@google-cloud/firestore');
  const {GoogleAuth,IdentityPoolClient}=require('google-auth-library');
  const {createHandler}=require('./handler.cjs');
+ const {createStarterFactory}=require('./verified-starter-bootstrap.cjs');
  const google=new IdentityPoolClient({
    type:'external_account',
    audience:'//iam.googleapis.com/projects/'+s.n+'/locations/global/workloadIdentityPools/'+s.pool+'/providers/'+s.provider,
@@ -44,7 +45,7 @@ function construct(s,getIdentity){
    return {access_token:token,expires_in:Number.isFinite(remaining)?Math.max(1,Math.min(3600,remaining)):60};
  }};
  const name='kiro-vercel-staging';const app=getApps().find(app=>app.name===name)||initializeApp({projectId:s.p,credential},name);
- return createHandler({db,auth:getAuth(app)});
+ return createHandler({db,auth:getAuth(app),verifiedFactory:createStarterFactory()});
 }
 let run;
 async function stagingHandler(req,res){

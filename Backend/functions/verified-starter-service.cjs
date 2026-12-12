@@ -9,8 +9,8 @@ const maxJumpTicks=5400;
 function makeProof(raw){
  if(!raw||Object.getPrototypeOf(raw)!==Object.prototype||Object.keys(raw).length!==2||
     !Number.isSafeInteger(raw.endTick)||raw.endTick<1||raw.endTick>maxJumpTicks||
-    !Array.isArray(raw.jumps)||raw.jumps.length>180||
-    raw.jumps.some((x,i)=>!Number.isSafeInteger(x)||x<0||x>=raw.endTick||(i>0&&x<=raw.jumps[i-1])))deny('Invalid runner actions');
+    !Array.isArray(raw.jumps)||raw.jumps.length>120||
+    raw.jumps.some((x,i)=>!Number.isSafeInteger(x)||x<1||x>raw.endTick||(i>0&&x<=raw.jumps[i-1])))deny('Invalid runner actions');
  return {endTick:raw.endTick,jumps:[...raw.jumps]};
 }
 
@@ -29,7 +29,7 @@ function createVerifiedStarterService({enabled=false,canopy=null,dino=null,econo
  const checkSession=(p,s)=>{if(!isId(s)||!p||p.sessionId!==s)deny('Round unavailable',409);return p;};
  function view(gameId,x){
   if(!x||!isId(x.sessionId)||!valid(x.expiresAt)||x.expiresAt<=clock())deny('Round unavailable',409);
-  const challenge={gameId,versionId:'v1',sessionId:x.sessionId,expiresAt:x.expiresAt,...(gameId===fixedCanopy&&valid(x.nextIndex)?{nextIndex:x.nextIndex}:{})};
+  const challenge={gameId,versionId:'v1',verifierId:schemas[gameId],sourceHash:assets[gameId],sessionId:x.sessionId,expiresAt:x.expiresAt,...(gameId===fixedCanopy&&valid(x.nextIndex)?{nextIndex:x.nextIndex}:{})};
   if(gameId===fixedDino){
    if(!Number.isSafeInteger(x.seed)||x.seed<0||x.seed>0xffffffff||x.tickRate!==60||!Number.isSafeInteger(x.maxTicks)||x.maxTicks<1||x.maxTicks>maxJumpTicks)deny('Round unavailable',409);
    return {...challenge,sourceHash:assets[gameId],seed:x.seed,tickRate:x.tickRate,maxTicks:x.maxTicks};

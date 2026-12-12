@@ -4,7 +4,7 @@ const {deny}=require('./request.cjs');
 const {RULESET,MAX_TURNS,MIN_TURN_MS,MAX_SESSION_MS,CanopyProofError,canopyTurn}=require('./canopy-proof.cjs');
 
 const GAME_ID='canopy-climb',VERSION_ID='v1',VERIFIER_ID='canopy-v1',POLICY='verified-points-v1';
-const PACE_MS=Math.max(700,MIN_TURN_MS),STARTS_PER_DAY=12,WIN_POINTS=100;
+const PACE_MS=Math.max(1000,MIN_TURN_MS),STARTS_PER_DAY=12,WIN_POINTS=100;
 const DAY_MS=86400000;
 const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const day=t=>Math.floor(t/DAY_MS);

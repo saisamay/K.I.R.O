@@ -1858,7 +1858,7 @@ async function runVerifiedStarter(game,current){
     try{const r=await api('verified-play-input',{...identity,index:nextIndex});
      if(!current())return;if(r.state?.sessionId!==identity.sessionId||r.state.nextIndex!==nextIndex+1)throw Error('Round changed');
      nextIndex=r.state.nextIndex;packet('kiro:verified-run-update',{state:r.state});
-    }catch(err){packet('kiro:verified-run-result',{error:err.status===429?'Slow down before rolling again.':'Could not verify that roll. Try again.'});}
+    }catch(err){packet('kiro:verified-run-update',{error:err.status===429?'Slow down before rolling again.':'Could not verify that roll. Try again.'});}
     finally{busy=false;}
     return;
    }
@@ -1866,8 +1866,8 @@ async function runVerifiedStarter(game,current){
    let proof={};
    if(game.verifiedId==='dino-run-starter'){
     const r=msg.proof;
-    if(!r||!Number.isSafeInteger(r.endTick)||r.endTick<1||r.endTick>5400||!Array.isArray(r.jumps)||r.jumps.length>180||
-        r.jumps.some(x=>!Number.isSafeInteger(x)||x<0||x>=r.endTick))return;
+    if(!r||!Number.isSafeInteger(r.endTick)||r.endTick<1||r.endTick>5400||!Array.isArray(r.jumps)||r.jumps.length>120||
+        r.jumps.some(x=>!Number.isSafeInteger(x)||x<1||x>r.endTick))return;
     proof={endTick:r.endTick,jumps:r.jumps};
    }
    busy=true;
