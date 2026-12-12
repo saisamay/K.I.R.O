@@ -294,3 +294,24 @@ test('cap defers banked points without discarding them; later bank claims only p
  assert.equal(old.pendingPoints,100);assert.equal(old.alreadyClaimed,true);assert.equal(old.coins,16);
  assert.throws(()=>parseRequest({body:{points:500000}},'claim-banked-verified-points'),{status:404});
 });
+
+test('MOG v2.1 stores prompt contract, reports advisory-only quality, and does not enable rewards',async()=>{
+ const {CONTRACT_VERSION}=require('./mog-game-contract.cjs');
+ const x=setup();x.add('alice',200);
+ const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request());
+ const path='users/alice/mogProjects/op1/versions/1',v=x.rows.get(path);
+ assert.equal(v.sourceContract,CONTRACT_VERSION);
+ const owned=await m.version('alice','op1',1);
+ assert.equal(owned.quality.contract,CONTRACT_VERSION);
+ assert.equal(owned.quality.runtimeVerified,false);
+ assert.equal(owned.quality.verifiedRewards,false);
+ await assert.rejects(m.version('bob','op1',1),{status:404});
+ const withForm=HTML.replace('<canvas>','<form><input></form><canvas>');
+ x.rows.set(path,{...v,html:withForm});
+ await assert.rejects(m.submit('alice',postDetails),{status:409});
+ x.rows.set(path,{...v,html:withForm,sourceContract:undefined});
+ const published=await m.submit('alice',postDetails);
+ assert.equal(published.status,'approved','previously saved valid games use the existing validation contract');
+ assert.equal(x.rows.get('users/alice').coins,150);
+});

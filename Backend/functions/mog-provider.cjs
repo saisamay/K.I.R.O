@@ -23,16 +23,38 @@ function validatePublicationSource(value){
  if(/\bwindow\.open\s*\(/i.test(html))deny('Published games cannot open external windows',409);
  return html;
 }
+// Advisory source signals only: presence cannot establish behavior at any viewport.
+function gameQualityDiagnostics(html){
+ if(typeof html!=='string')return {kind:'static-advisory',hints:['Source was unavailable for inspection.'],runtimeVerified:false,verifiedRewards:false};
+ const markup=html.replace(/<!--[\s\S]*?-->/g,'').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+ const styles=[...markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map(a=>a[1]).join('\n');
+ const viewport=[...markup.matchAll(/<meta\b[^>]*>/gi)].some(([tag])=>/\bname\s*=\s*(?:"viewport"|'viewport'|viewport(?=[\s/>]))/i.test(tag)&&/width\s*=\s*device-width/i.test(tag));
+ const responsive=/@media\b|@container\b|\b(?:dvh|svh|vmin)\b|\d(?:dvh|svh|vmin)\b|\b(?:clamp|minmax)\s*\(/i.test(styles);
+ const controls=/<button\b|<input\b|\brole\s*=\s*["']button["']/i.test(markup);
+ const hints=[];
+ if(!viewport)hints.push('Add a device-width viewport meta tag.');
+ if(!responsive)hints.push('Review layout at small portrait, tablet and short landscape sizes.');
+ if(!controls)hints.push('Review keyboard access and provide clearly labelled touch controls.');
+ return {kind:'static-advisory',hints,runtimeVerified:false,verifiedRewards:false};
+}
+function rejectEmbeddedNavigation(html,status){
+ const markup=html.replace(/<!--[\s\S]*?-->/g,'').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,'');
+ if(/<(?:base|iframe|frame|portal|object|embed|form)\b/i.test(markup)||/<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh(?=[\s/>]))/i.test(markup))deny('Use a self-contained game without embedded documents, forms, or page redirects',status);
+}
 function validateGeneratedSource(value){
  let html;
  try{html=validatePublicationSource(value)}
  catch(error){if(error.status===409)deny(error.message,502);throw error;}
+ rejectEmbeddedNavigation(html,502);
  const scripts=[...html.replace(/<!--[^]*?-->/g,'').matchAll(/<script\b([^>]*)>([^]*?)<\/script\s*>/gi)];
  const executable=scripts.filter(([,attrs,code])=>!attrs.trim()&&code.trim());
  if(!executable.length||executable.length!==scripts.length)deny('AI output must include self-contained inline game JavaScript',502);
  try{for(const [,,code] of executable)new Script(code)}
  catch{deny('AI output contains invalid JavaScript',502)}
  return html;
+}
+function validateNewPublicationSource(value){
+ try{return validateGeneratedSource(value)}catch(e){if(e?.status===502)deny(e.message,409);throw e;}
 }
 async function generate(provider,prompt,current,env=process.env,fetcher=fetch){
  if(!configured(env)[provider]||!cap(provider,env))deny('AI provider is not configured',503);
@@ -78,4 +100,4 @@ async function probeProviders(env=process.env,fetcher=fetch){
  const [g,j]=await Promise.all([probe('gemini',gemini,{'x-goog-api-key':env.MOG_GEMINI_API_KEY||''}),probe('janus',env.MOG_JANUS_API_KEY?'https://janusengine.com/api/v1/me':null,{Authorization:'Bearer '+(env.MOG_JANUS_API_KEY||'')})]);
  return {gemini:g,janus:j};
 }
-module.exports={PRICES,configured,cap,fallbackGeminiModel,validateSource,validatePublicationSource,validateGeneratedSource,generate,probeProviders};
+module.exports={PRICES,configured,cap,fallbackGeminiModel,validateSource,validatePublicationSource,validateGeneratedSource,validateNewPublicationSource,gameQualityDiagnostics,generate,probeProviders};
