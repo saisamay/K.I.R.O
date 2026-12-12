@@ -12,6 +12,27 @@ const TEMPLATE=Object.freeze({
  runtimeHash:'beb1b544159181d1b4a607cd8d6a7fc5f3c1ee82e94dee81499332ff24bf1dcc',
  levelPresets:Object.freeze(['district']),previewSeed:0x6d0b1a22
 });
+// This guided prompt accepts only presentation changes. Every result uses the
+// same reviewed simulation and reward rules as the catalog runner.
+const SPRITES=Object.freeze({
+ neon:['..0000..','.000001.','.000000.','..0000..','..000...','..00000.','..0..0..','.00..00.'],
+ forest:['...000..','..00010.','0100000.','..0000..','.0000...','0000000.','..0.0...','.00.00..'],
+ sunset:['...000..','..00010.','..00000.','...000..','110000..','.000000.','..0..0..','..00.00.']
+});
+const THEMES=Object.freeze({
+ neon:{title:'Neon Dash',level:'Neon District',inks:['#101632','#45ffe2','#ffdb64']},
+ forest:{title:'Forest Dash',level:'Forest Trail',inks:['#081e1e','#8ae58f','#ffc672']},
+ sunset:{title:'Sunset Dash',level:'Sunset Circuit',inks:['#31153c','#ff9b74','#ffe0a1']}
+});
+function guidedDinoDeclaration(prompt){
+ const m=typeof prompt==='string'&&prompt.trim().match(/^(?:make|create|build) (?:me )?(?:a |an )?(neon|forest|sunset) (?:dino |dinosaur )?(?:runner|run)(?: (?:called|named) "([\p{L}\p{N}][\p{L}\p{N} .!?&'_-]{0,69})"|[.!])?$/iu);
+ if(!m)return null;
+ const key=m[1].toLowerCase(),theme=THEMES[key],title=m[2]?.trim()||theme.title;
+ return {rulesetId:TEMPLATE.rulesetId,rulesetVersion:TEMPLATE.rulesetVersion,title,
+  instructions:'Tap Jump to clear barriers and collect energy orbs.',
+  art:{background:theme.inks[0],palette:theme.inks.slice(1),sprite:[...SPRITES[key]]},
+  levels:[{presetId:'district',name:theme.level,instructions:'Time each jump as you approach a barrier.'}]};
+}
 const maxSource=120000;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const esc=text=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -132,4 +153,4 @@ function createDinoCreatorTemplate({templateDirs=[
  }
  return Object.freeze({build});
 }
-module.exports={TEMPLATE,createDinoCreatorTemplate};
+module.exports={TEMPLATE,createDinoCreatorTemplate,guidedDinoDeclaration};

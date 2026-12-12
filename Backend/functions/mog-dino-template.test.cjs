@@ -49,3 +49,16 @@ test('invalid release, unknown rule definitions and injected payload fail closed
   {trustedRuntime:Buffer.from(runtime.toString().replace('MAX_TICKS=90','MAX_TICKS=91'))}])
   assert.throws(()=>createDinoCreatorTemplate(injection),{code:'invalid-creator-dino-template'});
 });
+
+test('guided prompts compile into reviewed presentation-only recipes',()=>{
+ const {guidedDinoDeclaration,createDinoCreatorTemplate}=require('./mog-dino-template.cjs');
+ const recipe=guidedDinoDeclaration('Make a forest dino runner called "Fern Dash"');
+ assert.equal(recipe.title,'Fern Dash');
+ assert.equal(recipe.levels[0].name,'Forest Trail');
+ assert.notEqual(recipe.art.background,guidedDinoDeclaration('Create a neon runner').art.background);
+ assert.equal(guidedDinoDeclaration('Build a sunset dinosaur runner!').title,'Sunset Dash');
+ for(const prompt of ['Make a forest dino runner with a double jump','Build a water sort game','Make a neon runner called "<iframe>"','Make a sunset runner with unlimited points','',null])assert.equal(guidedDinoDeclaration(prompt),null);
+ const output=createDinoCreatorTemplate().build({ownerUid:'creator',projectId:'project',gameId:'mog-demo',versionId:'1'},recipe);
+ assert.match(output.artifact.html,/<title>Fern Dash<\/title>/);
+ assert.doesNotMatch(output.artifact.html,/kiro:verified-run-finish/);
+});

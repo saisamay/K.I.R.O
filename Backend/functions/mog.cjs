@@ -3,7 +3,7 @@ const {deny}=require('./request.cjs');
 const {coverJpeg}=require('./game-cover.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
 const {createCreatorRewardGate}=require('./creator-reward-pilot.cjs');
-const {createDinoCreatorTemplate}=require('./mog-dino-template.cjs');
+const {createDinoCreatorTemplate,guidedDinoDeclaration}=require('./mog-dino-template.cjs');
 const {CONTRACT_VERSION}=require('./mog-game-contract.cjs');
 const {PRICES,configured,cap,fallbackGeminiModel,generate,validateGeneratedSource,validatePublicationSource,validateNewPublicationSource,gameQualityDiagnostics,probeProviders}=require('./mog-provider.cjs');
 const MOG_ATTEMPTS_PER_DAY=6,MOG_SUCCESS_PER_DAY=3;
@@ -102,11 +102,13 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  }
  async function templateDraft(uid,b){
   if(!verifiedCreator(uid))deny('Verified creator templates are unavailable',404);
+  const guided=Object.hasOwn(b,'prompt'),declaration=guided?guidedDinoDeclaration(b.prompt):b.declaration;
+  if(!declaration)deny('Try “Make a forest dino runner” or use neon or sunset. Guided drafts cannot change the rules yet.',400);
   const id=b.operationId,p=project(uid,id),v=p.collection('versions').doc('1');
   const identity={ownerUid:uid,projectId:id,gameId:gameId(uid,id),versionId:'1'};
   if(!creatorTemplate)creatorTemplate=createDinoCreatorTemplate();
   let compiled;
-  try{compiled=creatorTemplate.build(identity,b.declaration);}
+  try{compiled=creatorTemplate.build(identity,declaration);}
   catch(error){if(error.code==='invalid-creator-reward-spec')deny('Invalid verified game customization',400);throw error;}
   const signature=compiled.registration.bindingHash,time=clock(),today=day(time);
   return db.runTransaction(async t=>{
@@ -118,7 +120,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
     if(count>=3)deny('Daily verified template limit reached',429);
     const spec=compiled.registration.spec;
     t.create(p,{title:spec.title,version:1,createdAt:time,updatedAt:time,status:'draft',creatorTemplate:compiled.templateId});
-    t.create(v,{html:compiled.artifact.html,prompt:spec.instructions,provider:'kiro-template',model:compiled.templateId,
+    t.create(v,{html:compiled.artifact.html,prompt:guided?b.prompt.trim():spec.instructions,provider:'kiro-template',model:compiled.templateId,
      createdAt:time,validation:'quarantined',sourceContract:CONTRACT_VERSION,creatorDinoInput:spec,creatorDinoInputHash:signature});
     t.set(s,{creatorTemplatesDay:today,creatorTemplatesCount:count+1},{merge:true});
    }

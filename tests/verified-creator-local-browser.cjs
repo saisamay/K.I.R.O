@@ -62,12 +62,32 @@ async function main() {
     const account = db.collection('users').doc(owner.uid);
     const startCoins = (await call(owner,'wallet-summary')).coins;
     const coverJpeg=require('../Backend/functions/game-cover.fixture.cjs');
-    const declaration={rulesetId:'dino-run-starter',rulesetVersion:'v1',title:'Aurora Runner',
-     instructions:'Tap Jump and collect glowing orbs.',
-     art:{background:'#101632',palette:['#45ffe2','#ffdb64'],sprite:['..0000..','.000001.','.000000.','..0000..','..000...','..00000.','..0..0..','.00..00.']},
-     levels:[{presetId:'district',name:'District',instructions:'Jump over the obstacles.'}]};
+    const declaration={title:'Aurora Runner'};
     await db.collection('gameCategories').doc('arcade').set({name:'Arcade'});
-    const project=await call(owner,'mog-template-draft',{operationId:randomUUID(),declaration});
+    const operationId=randomUUID(),prompt='Make a neon dino runner called "Aurora Runner"';
+    await call(owner,'mog-template-draft',{operationId,prompt:'Make a forest runner with double jump'},400);
+    await call(owner,'mog-template-draft',{operationId,prompt,declaration:{}},400);
+    const project=await call(owner,'mog-template-draft',{operationId,prompt});
+    assert.deepEqual(await call(owner,'mog-template-draft',{operationId,prompt}),project);
+    await call(owner,'mog-template-draft',{operationId,prompt:'Make a sunset runner'},409);
+    const studio=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    studio.setDefaultTimeout(14000);
+    await studio.goto(origin+'/scroll.html');
+    await studio.locator('#email').fill(owner.email);
+    await studio.locator('#password').fill(owner.password);
+    await studio.locator('#auth-submit').tap();
+    const studioSkip=studio.getByRole('button',{name:'Skip for now',exact:true});
+    if(await Promise.race([studioSkip.waitFor().then(()=>true),studio.locator('.home-feed').waitFor().then(()=>false)]))await studioSkip.tap();
+    await studio.locator('.home-feed').waitFor();
+    await studio.evaluate(()=>window.KiroNavigate('mog'));
+    await studio.getByRole('button',{name:'Build from a prompt · free',exact:true}).tap();
+    await studio.getByLabel('Guided game prompt').fill('Make a forest dino runner called "Fern Circuit"');
+    const studioResponse=studio.waitForResponse(r=>r.url().endsWith('/mog-template-draft'));
+    await studio.getByRole('button',{name:'Build private draft',exact:true}).tap();
+    const draftResponse=await studioResponse,studioDraft=await draftResponse.json();
+    assert.equal(draftResponse.status(),200,JSON.stringify(studioDraft));
+    assert.match((await call(owner,'mog-version',{projectId:studioDraft.projectId,version:1})).html,/<title>Fern Circuit<\/title>/);
+    await studio.close();
     const privateDraft=await call(owner,'mog-version',{projectId:project.projectId,version:1});
     assert.match(privateDraft.html,/Aurora Runner/);
     assert.doesNotMatch(privateDraft.html,/kiro:verified-run-finish/);

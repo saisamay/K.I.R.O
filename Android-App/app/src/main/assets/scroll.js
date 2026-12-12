@@ -2518,6 +2518,31 @@ function showAiStudio(root){
   meta.replaceChildren(balance,receipt,projects,provider,...(picked?[mode]:[]));
   actions.replaceChildren(cost,generate);
   if(info.verifiedCreatorEnabled){
+   const guided=b('Build from a prompt · free',()=>{
+    const {panel}=openSheet('Build from a prompt');
+    const input=control('textarea','Guided game prompt');input.rows=3;input.maxLength=160;
+    input.placeholder='Make a forest dino runner called "Fern Dash"';
+    input.value=prompt.value.trim().slice(0,160)||input.placeholder;
+    const feedback=el('p','','fine');feedback.setAttribute('role','status');
+    let previous,operation;
+    const save=b('Build private draft',async()=>{
+     const value=input.value.trim();
+     if(!value){feedback.textContent='Enter a game prompt first.';return;}
+     if(previous!==value){previous=value;operation=crypto.randomUUID();}
+     save.disabled=true;input.disabled=true;feedback.textContent='Building your draft…';
+     try{
+      const result=await api('mog-template-draft',{operationId:operation,prompt:value});
+      if(!valid()||!panel.isConnected)return;
+      aiStudioSelection=result.projectId;closeSocialSheet();showStatus('Game built. Open the private preview to play it.');draw();
+     }catch(e){if(valid()&&panel.isConnected){feedback.textContent=e.message||'Could not build the draft.';save.disabled=false;input.disabled=false;}}
+    },'brand-button');
+    const examples=el('div','','ke-studio');
+    for(const theme of ['forest','neon','sunset']){
+     examples.append(b(theme[0].toUpperCase()+theme.slice(1),()=>{if(!input.disabled)input.value='Make a '+theme+' dino runner';}));
+    }
+    panel.append(el('p','Dino Runner uses the same play screen and rules as the catalog. Pick a forest, neon or sunset theme and give it your own title. No AI provider or Kiro Coins are used.','fine'),input,examples,feedback,save);
+   },'brand-button');
+   actions.insertBefore(guided,generate);
    const option=b('Create a verified game',()=>{
     const {panel}=openSheet('Create a verified game');
     const title=control('input','Game title'),instruction=control('textarea','Game instructions'),palette=control('select','Art theme');
