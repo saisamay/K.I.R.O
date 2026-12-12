@@ -124,7 +124,7 @@ const authJS=`export const cloudAuth={
    await buttons.getByRole('button',{name:label,exact:true}).click();
    assert.equal(await page.locator('#screen').getByText(title,{exact:true}).count(),0,label);
   }
-  await buttons.getByRole('button',{name:'Home',exact:true}).click();
+  await buttons.getByRole('button',{name:'Discover',exact:true}).click();
   await page.locator('#screen').getByRole('button',{name:'Saved games',exact:true}).click();
   await page.getByText(/Unavailable or archived game/).waitFor();
   await page.goto(origin+'/scroll.html?fresh=1#play='+gid);
