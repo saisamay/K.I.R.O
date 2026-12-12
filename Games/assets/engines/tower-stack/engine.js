@@ -4,26 +4,33 @@
   const K = globalThis.KiroShared;
   if (!K || !globalThis.KiroEngines) return;
 
-  const W = 360, H = 520, BASE_Y = 470, BLOCK_H = 21, DEPTH = 11;
+  const W = 360, H = 520, BASE_Y = 470, BLOCK_H = 21, DEPTH = 154;
 
   K.styles('tower-stack', `
-  .ts{display:flex;flex-direction:column;gap:7px;width:100%;max-width:380px;padding:8px;align-items:center}
-  .ts-wrap{position:relative;width:100%;border-radius:12px;overflow:hidden;border:1px solid #4a3548;background:#120d1c;touch-action:manipulation;cursor:pointer}
+.ts{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;justify-items:center;gap:8px;width:min(100%,360px);padding:4px}
+  .ts-wrap{position:relative;width:100%;border-radius:15px;overflow:hidden;border:1px solid #b599f655;background:#100d24;touch-action:manipulation;cursor:pointer;box-shadow:0 9px 30px #060211a0}
   .ts canvas{display:block;width:100%;height:auto}
-  .ts-info{display:flex;justify-content:space-between;width:100%;font-size:10.5px;color:#d0bfd8;padding:0 4px}
-  .ts-info b{color:#ffe0a8}
-  .ts-drop{width:100%;min-height:46px;border-radius:11px;font-weight:800;background:linear-gradient(135deg,#f47a5a,#b8436a);color:#fff;border:0;font-size:14px;letter-spacing:.03em}
+  .ts-best{position:absolute;top:3.7%;left:50%;transform:translateX(-50%);padding:4px 10px;border-radius:20px;background:#18122abf;border:1px solid #cdb8ff51;color:#f0eafa;font:750 11px/1.15 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;pointer-events:none}
+  .ts-controls{display:grid;gap:6px;width:100%;min-width:0}
+  .ts-info{display:flex;gap:5px;justify-content:space-between;width:100%;font:700 11px/1.2 system-ui,sans-serif;color:#eee7fe}
+  .ts-info span{padding:5px 7px;background:#1e1631;border:1px solid #57417d;border-radius:7px}
+  .ts-note{margin:0;font:600 11px/1.2 system-ui,sans-serif;color:#d8cdec;text-align:center}
+  .ts-drop{width:100%;min-height:44px;border-radius:10px;border:1px solid #c8a8ff;background:linear-gradient(150deg,#d7b6ff,#9981ef);color:#201136;box-shadow:inset 0 1px #fff7;font:850 14px/1 system-ui,sans-serif;letter-spacing:.02em}
   .ts-drop:disabled{opacity:.5}
+  #game-dialog .kc-stage:has(> .ts){container:kiro-tower-stage / size}
+  @container kiro-tower-stage (height < 620px){
+    .ts{width:min(100%,max(120px,calc((100cqh - 122px) * .69)))}
+  }
+  @container kiro-tower-stage (height < 470px){
+    .ts{width:min(100%,500px);grid-template-columns:minmax(80px,min(66%,calc((100cqh - 12px) * .69))) minmax(0,1fr)}
+    .ts-info{flex-wrap:wrap}
+  }
+  @media (orientation:landscape) and (max-height:600px){
+    .ts{grid-template-columns:minmax(80px,min(55%,calc((100cqh - 12px) * .69))) minmax(0,1fr);width:min(100%,500px)}
+  }
   `);
 
-  const COLORS = [
-    ['#ff8a5c', '#b8442f', '#ffb089'],
-    ['#f7d06b', '#ad7f26', '#ffe7a6'],
-    ['#8fe3c0', '#3d9a76', '#c2f5e1'],
-    ['#8fb8f5', '#3e63a8', '#bdd8ff'],
-    ['#d59cf0', '#8549a8', '#ecc7ff'],
-    ['#ff9fc0', '#ad3f6b', '#ffc9dc']
-  ];
+  const HUES = [32, 48, 69, 93, 120, 147, 167, 184, 202, 222, 244, 260, 283, 308, 337, 355];
 
   globalThis.KiroEngines.register('tower-stack', {
     title: 'Tower Stack',
@@ -32,7 +39,7 @@
     create(ctx) {
       let blocks = [];
       let movingX = 0, dir = 1, width = 220, speed = 135;
-      let score = 0, perfectStreak = 0, combo = 0;
+      let score = 0, perfectStreak = 0, combo = 0, best = 0;
       let active = false, done = false, destroyed = false;
       let debris = [];
       let flash = null;
@@ -50,13 +57,33 @@
       const streakEl = K.el('span', '', 'Perfect streak 0');
       info.append(heightEl, streakEl);
       const drop = K.button('Drop block', 'ts-drop');
-      wrap.append(view, info, drop);
+      const controls = K.el('div', 'ts-controls');
+      const bestEl = K.el('span', 'ts-best', 'Best 0');
+      const playNote = K.el('p', 'ts-note', 'Line up the blocks before you drop.');
+      controls.append(info, playNote, drop);
+      view.append(bestEl);
+      wrap.append(view, controls);
       ctx.root.append(wrap);
       const g = canvas.getContext('2d', { alpha: false });
 
       const stars = [];
       const rnd = K.rng('tower-stack-stars');
-      for (let i = 0; i < 60; i++) stars.push({ x: rnd() * W, y: rnd() * 300, r: rnd() * 1.6 + .4 });
+      const backdrop = document.createElement('canvas');
+      backdrop.width = W; backdrop.height = H;
+      const bg = backdrop.getContext('2d', { alpha: false });
+      const night = bg.createLinearGradient(0, 0, 0, H);
+      night.addColorStop(0, '#100d24'); night.addColorStop(.64, '#0e0b1a'); night.addColorStop(1, '#19102a');
+      bg.fillStyle = night; bg.fillRect(0, 0, W, H);
+      const nebula = bg.createRadialGradient(195, 370, 8, 195, 370, 206);
+      nebula.addColorStop(0, '#512c6d59'); nebula.addColorStop(1, '#170e2300');
+      bg.fillStyle = nebula; bg.fillRect(0, 0, W, H);
+      for (let i = 0; i < 166; i++) {
+        const x = rnd() * W, y = rnd() * H, r = rnd() ** 4 + .28, a = .22 + rnd() * .63;
+        bg.globalAlpha = a; bg.fillStyle = i % 5 ? '#e5dbff' : '#ffe5b2';
+        bg.beginPath(); bg.arc(x, y, r, 0, Math.PI * 2); bg.fill();
+        if (i % 17 === 0) stars.push({ x, y, r });
+      }
+      bg.globalAlpha = 1;
 
       function cameraShift() { return Math.max(0, blocks.length * BLOCK_H - 200); }
 
@@ -111,90 +138,86 @@
           ctx.sfx.click(); K.haptic(6);
         }
         score += 1;
+        best = Math.max(best, score);
+        bestEl.textContent = 'Best ' + best;
+        streakEl.textContent = 'Perfect streak ' + perfectStreak;
         ctx.setScore(score);
         ctx.setLevel(blocks.length);
-        heightEl.textContent = 'Height ' + blocks.length;
+        heightEl.textContent = 'Height ' + (blocks.length - 1);
         speed = Math.min(360, 135 + blocks.length * 6.5);
         launchMoving();
         ctx.save();
       }
 
-      function drawBlock(x, w, y, index, alpha) {
-        const palette = COLORS[index % COLORS.length];
-        g.globalAlpha = alpha == null ? 1 : alpha;
-        /* side */
-        g.fillStyle = palette[1];
-        g.beginPath(); g.moveTo(x + w, y - BLOCK_H); g.lineTo(x + w + DEPTH, y - BLOCK_H - DEPTH); g.lineTo(x + w + DEPTH, y - DEPTH); g.lineTo(x + w, y); g.closePath(); g.fill();
-        /* top */
-        g.fillStyle = palette[2];
-        g.beginPath(); g.moveTo(x, y - BLOCK_H); g.lineTo(x + DEPTH, y - BLOCK_H - DEPTH); g.lineTo(x + w + DEPTH, y - BLOCK_H - DEPTH); g.lineTo(x + w, y - BLOCK_H); g.closePath(); g.fill();
-        /* front */
-        const gradient = g.createLinearGradient(x, y - BLOCK_H, x + w, y);
-        gradient.addColorStop(0, palette[0]); gradient.addColorStop(1, palette[1]);
-        g.fillStyle = gradient; g.fillRect(x, y - BLOCK_H, w, BLOCK_H);
+      // The underlying one-axis overlap stays unchanged. Only its presentation is
+      // projected so the moving edge, trimmed edge and landing plane stay aligned.
+      function project(x, z, y) {
+        return [68 + .68 * x - .39 * z, y - .37 * x - .22 * z];
+      }
+      function polygon(points, fill, stroke) {
+        g.beginPath(); g.moveTo(...points[0]);
+        for (const p of points.slice(1)) g.lineTo(...p);
+        g.closePath(); g.fillStyle = fill; g.fill();
+        if (stroke) { g.strokeStyle = stroke; g.lineWidth = .7; g.stroke(); }
+      }
+      function surface(x, width, z, y) {
+        return [project(x, 0, y), project(x + width, 0, y),
+          project(x + width, z, y), project(x, z, y)];
+      }
+      function drawBlock(x, w, y, index, alpha = 1, depth = DEPTH, h = BLOCK_H) {
+        if (w <= 0) return;
+        const hue = HUES[(index + HUES.length) % HUES.length];
+        const upper = surface(x, w, depth, y - h);
+        const lower = surface(x, w, depth, y);
+        const light = g.createLinearGradient(upper[3][0], upper[2][1], upper[1][0] + .01, upper[0][1]);
+        light.addColorStop(0, `hsl(${hue} 89% 73%)`); light.addColorStop(1, `hsl(${hue} 67% 55%)`);
+        g.globalAlpha = alpha;
+        polygon([upper[0], upper[3], lower[3], lower[0]], `hsl(${hue} 69% 35%)`);
+        polygon([upper[0], upper[1], lower[1], lower[0]], `hsl(${hue} 71% 49%)`);
+        polygon(upper, light, `hsl(${hue} 93% 81% / .64)`);
         g.globalAlpha = 1;
       }
 
-      function draw(now) {
-        const time = now || performance.now();
-        /* sky */
-        const sky = g.createLinearGradient(0, 0, 0, H);
-        sky.addColorStop(0, '#1a1230'); sky.addColorStop(.55, '#3a2145'); sky.addColorStop(1, '#0f0a18');
-        g.fillStyle = sky; g.fillRect(0, 0, W, H);
-        const shift = cameraShift();
-        g.fillStyle = '#f7e7b5'; g.globalAlpha = .82; g.beginPath(); g.arc(292, 88, 30, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
-        stars.forEach((star, i) => {
-          g.globalAlpha = .3 + Math.sin(time / 700 + i) * .2; g.fillStyle = '#fff4cf';
-          g.fillRect(star.x, star.y, star.r, star.r);
-        });
-        g.globalAlpha = 1;
-        /* skyline parallax */
-        g.fillStyle = '#241a35';
-        for (let i = 0; i < 13; i++) {
-          const bx = (i * 41 + 7) % W, bh = 50 + ((i * 67) % 120), by = 330 - bh + (shift * .06) % 40;
-          g.fillRect(bx, by, 30, bh);
-          g.fillStyle = '#ffcf7a'; for (let wy = by + 10; wy < 330; wy += 16) if ((wy + i) % 3) g.fillRect(bx + 6, wy, 4, 6);
-          g.fillStyle = '#241a35';
+      function draw(now = performance.now()) {
+        g.drawImage(backdrop, 0, 0);
+        for (let i = 0; i < stars.length; i++) {
+          const star = stars[i];
+          g.globalAlpha = .20 + .18 * Math.sin(now * .002 + i);
+          g.fillStyle = '#fff'; g.beginPath(); g.arc(star.x, star.y, star.r * 1.7, 0, Math.PI * 2); g.fill();
         }
-        /* ground glow */
-        const glow = g.createRadialGradient(W / 2, 470, 40, W / 2, 470, 260);
-        glow.addColorStop(0, '#8a4b7a44'); glow.addColorStop(1, '#00000000');
-        g.fillStyle = glow; g.fillRect(0, 320, W, 200);
-        /* base */
-        drawBlock(blocks[0] ? blocks[0].x - 40 : 30, (blocks[0] ? blocks[0].width : 220) + 80, BASE_Y + BLOCK_H, 0, .55);
+        g.globalAlpha = 1;
+        const foundationY = BASE_Y + BLOCK_H + cameraShift();
+        drawBlock(54, 250, foundationY + 12, -1, .72, DEPTH + 12, 18);
         for (let i = 0; i < blocks.length; i++) {
           const y = blockY(i) + BLOCK_H;
+          if (y < 0 || y > H + 180) continue;
           drawBlock(blocks[i].x, blocks[i].width, y, i);
         }
         if (!done && started) {
           const y = blockY(blocks.length) + BLOCK_H;
-          drawBlock(movingX, width, y, blocks.length, .96);
-          /* guide line */
-          g.strokeStyle = '#ffffff33'; g.lineWidth = 1;
           const prev = blocks[blocks.length - 1];
-          g.beginPath(); g.moveTo(prev.x, y - BLOCK_H - DEPTH - 2); g.lineTo(prev.x, y + 2); g.moveTo(prev.x + prev.width, y - BLOCK_H - DEPTH - 2); g.lineTo(prev.x + prev.width, y + 2); g.stroke();
+          const target = surface(prev.x, prev.width, DEPTH, y);
+          g.beginPath(); g.moveTo(...target[0]); target.slice(1).forEach(p => g.lineTo(...p)); g.closePath();
+          g.setLineDash([4, 5]); g.strokeStyle = '#fff4dfaa'; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]);
+          drawBlock(movingX, width, y - 38, blocks.length);
         }
-        /* debris */
-        debris.forEach((piece) => {
-          g.save(); g.translate(piece.x + piece.width / 2, piece.y); g.rotate(piece.rot);
-          g.fillStyle = COLORS[piece.color % COLORS.length][1];
-          g.fillRect(-piece.width / 2, 0, piece.width, BLOCK_H);
-          g.fillStyle = COLORS[piece.color % COLORS.length][0];
-          g.fillRect(-piece.width / 2, 0, piece.width, 4);
+        for (const piece of debris) {
+          const [x, y] = project(piece.x + piece.width / 2, 0, piece.y);
+          g.save(); g.translate(x, y); g.rotate(piece.rot);
+          g.fillStyle = `hsl(${HUES[piece.color % HUES.length]} 74% 61%)`;
+          g.fillRect(-piece.width * .34, 0, piece.width * .68, BLOCK_H * .7);
           g.restore();
-        });
+        }
         if (flash) {
-          const life = (time - flash.at) / 520;
+          const life = (now - flash.at) / 520;
           if (life > 1) flash = null;
           else {
-            g.globalAlpha = 1 - life; g.strokeStyle = '#ffe08a'; g.lineWidth = 3;
-            g.beginPath(); g.arc(flash.x, blockY(blocks.length - 1) - 10, 18 + life * 34, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+            const [x,y] = project(flash.x, DEPTH / 2, blockY(blocks.length - 1) - 9);
+            g.globalAlpha = Math.max(0, 1 - life); g.strokeStyle = '#fff0a8'; g.lineWidth = 2;
+            g.beginPath(); g.ellipse(x, y, 18 + life * 37, 9 + life * 17, -.35, 0, Math.PI * 2); g.stroke();
+            g.globalAlpha = 1;
           }
         }
-        /* vignette */
-        const vignette = g.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 340);
-        vignette.addColorStop(0, '#00000000'); vignette.addColorStop(1, '#00000066');
-        g.fillStyle = vignette; g.fillRect(0, 0, W, H);
       }
 
       loop = K.createLoop((dt) => {
@@ -230,6 +253,7 @@
             dir = saved.dir === -1 ? -1 : 1;
             speed = Number(saved.speed) || 135;
             score = Number(saved.score) || 0;
+            best = Math.max(score, Number(saved.best) || 0);
             perfectStreak = Number(saved.perfectStreak) || 0;
             combo = Number(saved.combo) || 0;
             done = Boolean(saved.done);
@@ -237,6 +261,7 @@
           } else reset();
           active = true;
           drop.disabled = false;
+          bestEl.textContent = 'Best ' + best;
           ctx.setScore(score); ctx.setLevel(blocks.length);
           heightEl.textContent = 'Height ' + Math.max(0, blocks.length - 1);
           streakEl.textContent = 'Perfect streak ' + perfectStreak;
@@ -248,7 +273,7 @@
         resume() { active = true; if (loop) loop.resume(); },
         reset() { reset(); active = true; loop.start(); },
         serialize() {
-          return { blocks: blocks.map((b) => ({ x: b.x, width: b.width, perfect: Boolean(b.perfect) })), width, movingX, dir, speed, score, perfectStreak, combo, done };
+          return { blocks: blocks.map((b) => ({ x: b.x, width: b.width, perfect: Boolean(b.perfect) })), width, movingX, dir, speed, score, perfectStreak, combo, done, best };
         },
         destroy() {
           destroyed = true; active = false;

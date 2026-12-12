@@ -4,43 +4,83 @@
   const K = globalThis.KiroShared, C = globalThis.KiroChessRules;
   if (!K || !C || !globalThis.KiroEngines) return;
 
-  const GLYPH = {
-    w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
-    b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+  // Original lathe-inspired silhouettes. Each stamped SVG has its own varnish gradient.
+  const FORMS = {
+    p: 'M20 16a10 10 0 1 1 16 8c-2 6-1 13 5 20H15c6-7 7-14 5-20a10 10 0 0 1 0-8Z',
+    r: 'M12 10h7v7h5v-7h8v7h5v-7h7v15l-6 5c0 7 1 10 5 14H13c4-4 5-7 5-14l-6-5Z',
+    b: 'M27 5c2-2 5 0 5 3v2c3 3 6 6 8 10l-6 8-2-2 5-7-3-3-8 11 8 4c0 4 3 9 8 13H14c5-4 8-9 8-13-9-4-7-13 4-21V8c0-1 0-2 1-3Z',
+    n: 'M13 44c5-8 4-16 12-22l-7 2-4 6-7-5 5-9 9-7-1-6 9 4c13 2 18 12 17 26l-3 11Z',
+    q: 'M12 14l9 10 3-17 5 16 6-16 3 17 7-10-7 21c0 3 2 6 5 9H13c3-3 5-7 5-9Z M10 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M46 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+    k: 'M25 2h6v6h7v5h-7v5c8-2 15 0 15 7 0 5-4 9-8 11 0 2 2 6 5 8H13c3-2 5-6 5-8-4-2-8-6-8-11 0-7 7-9 15-7v-5h-7V8h7Z'
   };
+  const NAMES = { k:'king', q:'queen', r:'rook', b:'bishop', n:'knight', p:'pawn' };
+  let stamp = 0;
+  function pieceStamp(type, side) {
+    const id = 'kiro-ch-varnish-' + ++stamp;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 56 58');
+    svg.setAttribute('class', 'ch-piece');
+    svg.setAttribute('aria-hidden', 'true');
+    const pale = side === 'w';
+    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" x2="1" y1=".15" y2=".8" gradientUnits="objectBoundingBox">
+      <stop stop-color="${pale ? '#fff2bc' : '#9e8a73'}"/><stop offset=".33" stop-color="${pale ? '#e8ba72' : '#665446'}"/>
+      <stop offset=".7" stop-color="${pale ? '#b57935' : '#2e2522'}"/><stop offset="1" stop-color="${pale ? '#73401c' : '#160f0e'}"/>
+      </linearGradient></defs><ellipse cx="28" cy="51" rx="22" ry="5" fill="#241309" opacity=".31"/>
+      <path d="${FORMS[type]} M15 42h26l4 4 2 5-2 2H11l-2-2 2-5Z" fill="url(#${id})" stroke="${pale ? '#7c4c22' : '#231813'}" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M14 46q14 3 28 0m-31 5q17 3 34 0M19 38q9 3 18 0" fill="none" stroke="${pale ? '#ffe6a7' : '#bfa18a'}" stroke-opacity=".62" stroke-width="1.25" stroke-linecap="round"/>
+      ${type === 'n' ? '<circle cx="19" cy="16" r="1.65" fill="#21110b"/>' : ''}`;
+    return svg;
+  }
 
   K.styles('chess', `
-  .ch{display:flex;flex-direction:column;gap:7px;width:100%;max-width:440px;padding:9px}
-  .ch-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
-  .ch-modes{display:flex;gap:4px}
-  .ch-modes button{min-height:34px;padding:4px 8px;font-size:10px}
-  .ch-modes button[aria-pressed=true]{border-color:#c8b48a;background:#332d22;color:#ffe9bd}
-  .ch-clocks{display:flex;gap:4px;font-size:11px;font-variant-numeric:tabular-nums}
-  .ch-clock{padding:4px 7px;border-radius:6px;background:#1a1722;border:1px solid #3e374f;color:#cfc7e0}
-  .ch-clock.hot{border-color:#ffe08a;color:#ffe08a}
-  .ch-clock.low{color:#ff9ab0;border-color:#ff738f}
-  .ch-board-wrap{position:relative;width:100%;max-width:400px;align-self:center}
-  .ch-board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border:2px solid #8b7657;border-radius:8px;overflow:hidden;touch-action:manipulation;box-shadow:0 12px 28px #0007}
-  .ch-sq{position:relative;display:grid;place-items:center;border:0;padding:0;min-width:0;min-height:0;font:400 clamp(22px,7.4vw,36px)/1 "Segoe UI Symbol","Noto Sans Symbols",serif;cursor:pointer;transition:background .12s}
-  .ch-sq.light{background:#c8bda4;color:#16121f}
-  .ch-sq.dark{background:#6e5e4c;color:#fbf7ef}
-  .ch-sq.white-piece{color:#fff;text-shadow:0 0 1px #20182a,0 1px 2px #20182a}
-  .ch-sq.black-piece{color:#171320;text-shadow:0 0 1px #fff,0 1px 1px #fff8}
-  .ch-sq.sel{box-shadow:0 0 0 3px #ffd166 inset}
-  .ch-sq.last{background-image:linear-gradient(#ffe08a33,#ffe08a33)}
-  .ch-sq.check{box-shadow:0 0 0 3px #ff5d7c inset;background-color:#a33a4c}
-  .ch-sq .dot{position:absolute;width:26%;height:26%;border-radius:50%;background:#233a2a88;box-shadow:0 0 0 1px #ffffff55 inset;pointer-events:none}
-  .ch-sq .cap{position:absolute;inset:9%;border:3px solid #233a2a99;border-radius:50%;pointer-events:none}
-  .ch-status{font-size:12px;color:#d8cdea;min-height:1.3em;text-align:center}
-  .ch-history{max-height:74px;overflow:auto;border:1px solid #332c4b;border-radius:8px;background:#120f1e;padding:5px 8px;font-size:10.5px;color:#bdb2d8;scrollbar-width:thin}
-  .ch-history ol{margin:0;padding-left:18px;display:flex;flex-wrap:wrap;gap:2px 14px;list-style-position:inside}
+.ch{--ch-grain:repeating-linear-gradient(89deg,#7233091a 0 1px,#ffdfa321 2px,transparent 4px 7px);display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:min(100%,440px);padding:8px;color:#fff0d6;background:linear-gradient(140deg,#25211c,#171411);border:1px solid #9e80534c;border-radius:15px;box-shadow:0 10px 28px #0006}
+  .ch-side{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:6px;min-width:0}
+  .ch-top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px}
+  .ch-modes{display:flex;gap:4px;flex:1}
+  .ch-modes button,.ch-actions button{flex:1;min-width:0;min-height:44px;padding:4px 6px;border-radius:8px;border:1px solid #805b39;color:#f4dbb5;background:#392b21;font:700 11px/1.2 system-ui,sans-serif}
+  .ch-modes button[aria-pressed=true],.ch-actions button[aria-pressed=true]{border-color:#e4b978;background:#67482f;color:#fff2d9}
+  .ch-clocks{display:flex;gap:4px;font:700 11px/1.25 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  .ch-clocks[hidden],.ch-promo[hidden]{display:none}
+  .ch-clock{padding:5px 7px;border-radius:6px;background:#30271e;border:1px solid #664b35;color:#f2d4a8}
+  .ch-clock.hot{border-color:#f9d08e;color:#ffe5b1}
+  .ch-clock.low{color:#ffa2a1;border-color:#ef6d71}
+  .ch-board-wrap{position:relative;width:100%;min-width:0;padding:clamp(3px,1.5vw,7px);border:1px solid #c7985e;border-radius:9px;background:var(--ch-grain),linear-gradient(140deg,#c09052,#6c4327 52%,#b48045);box-shadow:inset 0 0 0 2px #542f1c80,0 3px 0 #4e2c17,0 9px 16px #0007}
+  .ch-board{display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:1px solid #52351b;border-radius:3px;overflow:hidden;touch-action:manipulation;container-type:inline-size}
+  .ch-sq{position:relative;isolation:isolate;display:grid;place-items:center;border:0;border-radius:0;padding:0;min-width:0;min-height:0;cursor:pointer;background-image:var(--ch-grain),linear-gradient(118deg,#ffffff35,transparent 39%,#32190018 88%)}
+  .ch-sq.light{background-color:#dcb880;--coord:#563514}
+  .ch-sq.dark{background-color:#9b6540;--coord:#ffe8bb}
+  .ch-sq:is([data-file],[data-rank])::after,.ch-sq[data-rank]::before{position:absolute;font:750 clamp(5px,2.15cqi,11px)/1 system-ui,sans-serif;color:var(--coord);z-index:3;pointer-events:none}
+  .ch-sq[data-file]::after{content:attr(data-file);right:2px;bottom:2px}
+  .ch-sq[data-rank]::before{content:attr(data-rank);left:2px;top:2px}
+  .ch-piece{width:89%;height:89%;pointer-events:none;z-index:2}
+  .ch-sq.sel{box-shadow:inset 0 0 0 3px #ffe080}
+  .ch-sq.last{background-image:linear-gradient(#ffe2816b,#ffe2816b),var(--ch-grain)}
+  .ch-sq.check{box-shadow:inset 0 0 0 3px #f65b69;background-color:#ab4249;--coord:#fff}
+  .ch-sq:focus-visible{outline:3px solid #fcedbc;outline-offset:-3px}
+  .ch-sq .dot{position:absolute;width:27%;height:27%;z-index:1;border-radius:50%;background:#234b329c;box-shadow:0 0 0 1px #fbf3cc80 inset;pointer-events:none}
+  .ch-sq .cap{position:absolute;inset:3%;z-index:1;border:3px solid #1f553f;border-radius:50%;pointer-events:none}
+  .ch-status{margin:0;padding:6px 8px;border-radius:8px;background:#f4e1c4;color:#392919;border-left:3px solid #c48a45;font:750 12px/1.3 system-ui,sans-serif}
+  .ch-history{max-height:60px;overflow:auto;border:1px solid #664c34;border-radius:8px;background:#221a14;padding:5px 7px;font:600 10px/1.3 system-ui,sans-serif;color:#e6c69a;scrollbar-width:thin}
+  .ch-history h4{font-size:9px;letter-spacing:.09em;text-transform:uppercase;margin:0 0 3px}
+  .ch-history.is-empty{display:none}
+  .ch-history ol{margin:0;padding:0;display:flex;flex-wrap:wrap;gap:3px 8px;list-style-position:inside}
   .ch-history li{white-space:nowrap}
   .ch-actions{display:flex;gap:5px}
-  .ch-actions button{flex:1;min-height:38px;font-size:11px}
-  .ch-promo{position:absolute;inset:0;z-index:4;display:grid;place-content:center;justify-items:center;gap:8px;background:#0a0810e8;border-radius:8px;padding:12px;text-align:center}
+  .ch-promo{position:absolute;inset:0;z-index:4;display:grid;place-content:center;justify-items:center;gap:8px;background:#1b110de9;border-radius:8px;padding:8px;color:#ffe7bf;text-align:center}
   .ch-promo h4{margin:0;font-size:14px}
-  .ch-promo div{display:flex;gap:6px}
-  .ch-promo button{min-width:50px;min-height:52px;font-size:30px;line-height:1;background:#2a2340;border-color:#6b5a95}
+  .ch-promo div{display:flex;gap:4px}
+  .ch-promo button{display:grid;place-items:center;width:clamp(28px,10vw,52px);min-height:40px;padding:3px;line-height:1;background:#80603f;border:1px solid #d3a16f;border-radius:7px}
+  #game-dialog .kc-stage:has(> .ch){container:kiro-chess-stage / size}
+  @container kiro-chess-stage (height < 540px){
+    .ch-board-wrap{width:min(100%,max(135px,calc(100cqh - 126px)));justify-self:center}
+    .ch-side{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .ch-top{grid-area:1/1}.ch-actions{grid-area:1/2;align-self:start}
+    .ch-status{grid-area:2/1}.ch-history{grid-area:2/2;max-height:36px}
+  }
+  @media (orientation:landscape) and (max-height:600px){
+    .ch{grid-template-columns:minmax(94px,min(57%,calc(100cqh - 20px))) minmax(0,1fr);width:min(100%,610px)}
+    .ch-board-wrap{width:100%}
+  }
   `);
 
   globalThis.KiroEngines.register('chess', {
@@ -80,6 +120,7 @@
       modes.append(vsComputer, local);
       const clockWrap = K.el('div', 'ch-clocks');
       clockWrap.hidden = true;
+      clockWrap.setAttribute('aria-label', 'Five minute clocks');
       const clockW = K.el('span', 'ch-clock', '5:00');
       const clockB = K.el('span', 'ch-clock', '5:00');
       clockWrap.append(clockW, clockB);
@@ -90,6 +131,7 @@
       boardEl.setAttribute('role', 'grid');
       boardEl.setAttribute('aria-label', 'Chess board');
       const cells = [];
+      const stampedPieces = Array(64);
       for (let i = 0; i < 64; i++) {
         const cell = K.button('', 'ch-sq');
         cell.dataset.index = String(i);
@@ -105,14 +147,19 @@
 
       const statusEl = K.el('p', 'ch-status', 'White to move');
       const historyEl = K.el('div', 'ch-history');
+      const historyLabel = K.el('h4', '', 'Move history');
+      historyEl.setAttribute('aria-label', 'Move history');
       const historyList = document.createElement('ol');
-      historyEl.append(historyList);
+      historyEl.append(historyLabel, historyList);
       const actions = K.el('div', 'ch-actions');
       const undoBtn = K.button('Undo', '');
       const clockBtn = K.button('Clock', '');
       clockBtn.setAttribute('aria-pressed', 'false');
       actions.append(undoBtn, clockBtn);
-      wrap.append(top, boardWrap, statusEl, historyEl, actions);
+      statusEl.setAttribute('role', 'status');
+      const side = K.el('div', 'ch-side');
+      side.append(top, statusEl, historyEl, actions);
+      wrap.append(boardWrap, side);
       ctx.root.append(wrap);
 
       function renderClocks() {
@@ -127,8 +174,9 @@
 
       function renderHistory() {
         historyList.replaceChildren();
-        history.slice(-80).forEach((label, index) => {
-          const li = K.el('li', '', (index % 2 === 0 ? '' : '') + label);
+        historyEl.classList.toggle('is-empty', !history.length);
+        history.slice(-80).forEach((label) => {
+          const li = K.el('li', '', label);
           historyList.append(li);
         });
         historyEl.scrollTop = historyEl.scrollHeight;
@@ -142,7 +190,15 @@
           const light = (C.squareName(i)[0].charCodeAt(0) - 97 + Number(C.squareName(i)[1])) % 2 === 0;
           square.className = 'ch-sq ' + (light ? 'light' : 'dark');
           if (piece) square.classList.add(C.colourOf(piece) === 'w' ? 'white-piece' : 'black-piece');
-          square.textContent = piece ? GLYPH[C.colourOf(piece)][C.typeOf(piece)] : '';
+          if (stampedPieces[i] !== piece) {
+            if (piece) square.replaceChildren(pieceStamp(C.typeOf(piece), C.colourOf(piece)));
+            else square.replaceChildren();
+            stampedPieces[i] = piece;
+          }
+          square.querySelector('.dot,.cap')?.remove();
+          const coordinate = C.squareName(i);
+          if (coordinate[1] === '1') square.dataset.file = coordinate[0];
+          if (coordinate[0] === 'a') square.dataset.rank = coordinate[1];
           square.classList.toggle('sel', i === selected);
           square.classList.toggle('last', Boolean(lastMove) && (i === lastMove.from || i === lastMove.to));
           square.classList.toggle('check', i === checkSquare);
@@ -151,7 +207,7 @@
             const marker = K.el('span', target.captured || target.ep ? 'cap' : 'dot', '');
             square.append(marker);
           }
-          square.setAttribute('aria-label', C.squareName(i) + (piece ? ', ' + (C.colourOf(piece) === 'w' ? 'white ' : 'black ') + C.typeOf(piece) : ', empty'));
+          square.setAttribute('aria-label', C.squareName(i) + (piece ? ', ' + (C.colourOf(piece) === 'w' ? 'white ' : 'black ') + NAMES[C.typeOf(piece)] : ', empty'));
         }
         vsComputer.setAttribute('aria-pressed', String(mode === 'computer'));
         local.setAttribute('aria-pressed', String(mode === 'local'));
@@ -247,7 +303,8 @@
         for (const letter of ['Q', 'R', 'B', 'N']) {
           const move = moves.find((item) => item.promotion === letter);
           if (!move) continue;
-          const btn = K.button(GLYPH[state.turn][letter.toLowerCase()], '');
+          const btn = K.button('', '');
+          btn.append(pieceStamp(letter.toLowerCase(), state.turn));
           btn.setAttribute('aria-label', 'Promote to ' + letter);
           btn.addEventListener('click', () => { promo.hidden = true; promoMoves = []; commit(move); });
           promoRow.append(btn);
