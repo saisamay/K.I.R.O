@@ -1,4 +1,4 @@
-/* Snake engine: neon grid, swipe/keys/d-pad, speed levels and saved run. */
+/* Snake engine: orchard grid, swipe/keys/d-pad, speed levels and saved run. */
 (function () {
   'use strict';
   const K = globalThis.KiroShared;
@@ -9,17 +9,19 @@
   const GOAL = 20;
 
   K.styles('snake', `
-  .sn{display:flex;flex-direction:column;gap:8px;width:100%;max-width:400px;padding:9px;align-items:center}
-  .sn-head{display:flex;justify-content:space-between;width:100%;font-size:11px;color:#cfe8d4}
-  .sn-head b{color:#9ff0c0}
-  .sn-wrap{position:relative;width:100%;max-width:360px;border-radius:13px;overflow:hidden;border:1px solid #2f5a3f;background:#07140c;box-shadow:0 12px 28px #0007;touch-action:none}
+  .sn{box-sizing:border-box;display:grid;justify-items:center;gap:7px;width:min(100%,430px);padding:clamp(5px,2vw,12px);background:radial-gradient(ellipse at 50% 20%,#477d31,#244922 70%);border-radius:12px}
+  .sn-head{display:flex;justify-content:space-between;gap:6px;width:100%;font-size:clamp(11px,3.4vw,16px);font-weight:800;color:#fff8df}
+  .sn-head span{background:#233d1dbb;border:1px solid #b7cd7b73;border-radius:10px;padding:4px 8px}
+  .sn-wrap{box-sizing:border-box;position:relative;width:min(100%,min(372px,max(172px,calc(100svh - 381px))));border-radius:11px;overflow:hidden;border:3px solid #6c9c3c;background:#7aad36;box-shadow:0 7px 16px #11230b90;touch-action:none}
   .sn-wrap canvas{display:block;width:100%;height:auto}
-  .sn-overlay{position:absolute;inset:0;display:grid;place-items:center;background:#04100ae0;color:#d8f5e2;font-size:13px;text-align:center;padding:18px;z-index:2}
-  .sn-overlay strong{display:block;font-size:17px;color:#9ff0c0;margin-bottom:4px}
-  .sn-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:170px}
-  .sn-pad button{min-height:44px;font-size:18px;background:#13271a;border-color:#2f5a3f;color:#b9e8c7}
+  .sn-overlay{position:absolute;inset:0;display:grid;place-content:center;background:#122d12e5;color:#fff7d6;font-size:13px;text-align:center;padding:14px;z-index:2}
+  .sn-overlay strong{display:block;font-size:17px;color:#f7e995;margin-bottom:4px}
+  .sn-pad{display:grid;grid-template-columns:repeat(3,48px);gap:4px}
+  .sn-pad button{min-height:44px;border:1px solid #a3bd6a;border-radius:10px;font-size:18px;background:linear-gradient(#526d34,#294722);color:#fcf5c8;box-shadow:inset 0 1px #fff4}
+  .sn-pad button:active{background:#a2bd63;color:#132c16}
   .sn-pad .up{grid-column:2}.sn-pad .left{grid-column:1;grid-row:2}.sn-pad .down{grid-column:2;grid-row:2}.sn-pad .right{grid-column:3;grid-row:2}
-  .sn-msg{font-size:11px;color:#a9c9b4;text-align:center;min-height:1.2em}
+  .sn-msg{margin:0;color:#f5f6d8;font-size:11px;text-align:center;min-height:1.2em}
+  @media (orientation:landscape) and (max-height:550px){.sn{grid-template-columns:minmax(0,1fr) 156px;align-items:center}.sn-wrap{grid-column:1;grid-row:1 / span 3;width:min(100%,clamp(112px,calc(100svh - 174px),340px))}.sn-head,.sn-msg,.sn-pad{grid-column:2}.sn-head{flex-wrap:wrap}}
   `);
 
   globalThis.KiroEngines.register('snake', {
@@ -58,6 +60,9 @@
       const msg = K.el('p', 'sn-msg', 'Swipe or use arrow keys.');
       const pad = K.el('div', 'sn-pad');
       const up = K.button('▲', 'up'), left = K.button('◀', 'left'), down = K.button('▼', 'down'), right = K.button('▶', 'right');
+      for (const [button, label] of [[up, 'Up'], [left, 'Left'], [down, 'Down'], [right, 'Right']]) {
+        button.setAttribute('aria-label', label);
+      }
       pad.append(up, left, down, right);
       wrap.append(head, view, msg, pad);
       ctx.root.append(wrap);
@@ -162,45 +167,61 @@
         });
       }
 
+      // Paint the orchard once; timed frames only composite and draw live pieces.
+      const grass = document.createElement('canvas');
+      grass.width = SIZE; grass.height = SIZE;
+      const field = grass.getContext('2d', { alpha: false });
+      field.fillStyle = '#587a32'; field.fillRect(0, 0, SIZE, SIZE);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const left = PAD + x * CELL, top = PAD + y * CELL;
+        field.fillStyle = (x + y) % 2 ? '#9cce51' : '#a7d75a';
+        field.fillRect(left, top, CELL, CELL);
+        if ((x * 37 + y * 71) % 9) continue;
+        field.strokeStyle = '#608e3e46'; field.lineWidth = 1.2;
+        field.beginPath(); field.moveTo(left + 4, top + 9); field.lineTo(left + 8, top + 13);
+        field.lineTo(left + 10, top + 7); field.moveTo(left + 8, top + 13); field.lineTo(left + 13, top + 10); field.stroke();
+      }
+      function disk(x, y, r, fill) {
+        g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      }
+      const half = PAD + CELL / 2;
+      const centre = (part) => ({ x: half + part.x * CELL, y: half + part.y * CELL });
+
       function draw() {
-        g.fillStyle = '#07140c'; g.fillRect(0, 0, SIZE, SIZE);
-        /* grid */
-        g.strokeStyle = '#0f2417'; g.lineWidth = 1;
-        for (let i = 0; i <= N; i++) {
-          const p = PAD + i * CELL;
-          g.beginPath(); g.moveTo(p, PAD); g.lineTo(p, SIZE - PAD); g.stroke();
-          g.beginPath(); g.moveTo(PAD, p); g.lineTo(SIZE - PAD, p); g.stroke();
+        g.drawImage(grass, 0, 0);
+        const f = centre(food);
+        const pulse = Math.sin(performance.now() / 190) * .7;
+        const apple = g.createRadialGradient(f.x - 3, f.y - 4, 1, f.x, f.y, 11);
+        apple.addColorStop(0, '#fff2ab'); apple.addColorStop(.32, '#ff694d'); apple.addColorStop(1, '#a5282c');
+        disk(f.x, f.y + 3, 8.5, '#587a325b');
+        disk(f.x - 3, f.y + 1, 6.8 + pulse, apple);
+        disk(f.x + 3, f.y + 1, 6.8 + pulse, apple);
+        g.strokeStyle = '#582d22'; g.lineWidth = 2; g.beginPath(); g.moveTo(f.x, f.y - 4); g.lineTo(f.x + 2, f.y - 10); g.stroke();
+        g.fillStyle = '#285916'; g.beginPath(); g.ellipse(f.x + 4, f.y - 8, 4, 1.7, -.4, 0, Math.PI * 2); g.fill();
+        if (!snake.length) return;
+        const colors = ['#4582fa', '#546be5', '#8d5cdc', '#d567a9', '#ef856b', '#f0b246', '#b5ba4a', '#5ca771'];
+        g.lineCap = 'round'; g.lineJoin = 'round';
+        for (let i = snake.length - 1; i > 0; i--) {
+          const a = centre(snake[i]), b = centre(snake[i - 1]);
+          const width = Math.max(10, 17 - 6 * i / snake.length);
+          g.beginPath(); g.moveTo(a.x, a.y + 2); g.lineTo(b.x, b.y + 2);
+          g.lineWidth = width + 1; g.strokeStyle = '#35564280'; g.stroke();
+          const paint = g.createLinearGradient(a.x, a.y, b.x, b.y);
+          paint.addColorStop(0, colors[i % colors.length]); paint.addColorStop(1, colors[(i - 1) % colors.length]);
+          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y);
+          g.lineWidth = width; g.strokeStyle = paint; g.stroke();
+          g.strokeStyle = '#ffffff52'; g.lineWidth = 2; g.stroke();
         }
-        /* food pulse */
-        const pulse = 1 + Math.sin(performance.now() / 190) * .12;
-        const fx = PAD + food.x * CELL + CELL / 2, fy = PAD + food.y * CELL + CELL / 2;
-        g.fillStyle = '#ff5d7c'; g.shadowColor = '#ff5d7c'; g.shadowBlur = 16;
-        g.beginPath(); g.arc(fx, fy, CELL * .34 * pulse, 0, Math.PI * 2); g.fill();
-        g.shadowBlur = 0;
-        g.fillStyle = '#ffd1dc'; g.beginPath(); g.arc(fx - CELL * .1, fy - CELL * .12, CELL * .1, 0, Math.PI * 2); g.fill();
-        /* snake body */
-        for (let i = snake.length - 1; i >= 0; i--) {
-          const part = snake[i];
-          const x = PAD + part.x * CELL + 1, y = PAD + part.y * CELL + 1;
-          const t = i / Math.max(1, snake.length);
-          const green = i === 0 ? '#b9ffd0' : 'hsl(' + (145 - t * 26) + ' 78% ' + (58 - t * 18) + '%)';
-          g.fillStyle = green;
-          if (i === 0) { g.shadowColor = '#7dffb0'; g.shadowBlur = 14; }
-          const radius = i === 0 ? 6 : 5;
-          const size = CELL - 2;
-          g.beginPath();
-          g.roundRect ? g.roundRect(x, y, size, size, radius) : g.rect(x, y, size, size);
-          g.fill();
-          g.shadowBlur = 0;
-        }
-        /* eyes */
-        if (snake.length) {
-          const part = snake[0];
-          const cx = PAD + part.x * CELL + CELL / 2, cy = PAD + part.y * CELL + CELL / 2;
-          const ox = direction.x * 3, oy = direction.y * 3;
-          g.fillStyle = '#0b2a17';
-          g.beginPath(); g.arc(cx + ox - direction.y * 4, cy + oy - direction.x * 4, 2.1, 0, Math.PI * 2); g.fill();
-          g.beginPath(); g.arc(cx + ox + direction.y * 4, cy + oy + direction.x * 4, 2.1, 0, Math.PI * 2); g.fill();
+        const h = centre(snake[0]);
+        const headPaint = g.createRadialGradient(h.x - 3, h.y - 5, 1, h.x, h.y, 12);
+        headPaint.addColorStop(0, '#abe5ff'); headPaint.addColorStop(.55, colors[0]); headPaint.addColorStop(1, '#2853ae');
+        disk(h.x, h.y + 1.5, 10.5, '#35564285');
+        disk(h.x, h.y, 10.6, headPaint);
+        for (const side of [-1, 1]) {
+          const x = h.x + direction.x * 4 + direction.y * side * 4;
+          const y = h.y + direction.y * 4 - direction.x * side * 4;
+          disk(x, y, 2.75, '#fffff4');
+          disk(x + direction.x, y + direction.y, 1.42, '#202737');
         }
       }
 
