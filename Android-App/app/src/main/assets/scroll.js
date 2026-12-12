@@ -778,7 +778,9 @@ function showHome(){
   cover.setAttribute('aria-label','Play '+game.title);
   cover.append(gameArt(game,{lazy:index!==0}));
   const caption=el('div','','home-caption');
-  caption.append(el('h2',game.title),el('p',game.description));
+  const play=b('Play '+game.title,()=>launch(game),'brand-button home-play');
+  play.setAttribute('aria-label','Start '+game.title);
+  caption.append(play,el('p',game.description));
   card.append(author,cover,gameActions(game,'home-actions'),caption);
   root.append(card);
  }
@@ -792,7 +794,10 @@ function showHome(){
  }
 }
 function showFeed(){
- const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;screen.replaceChildren(root);
+ const root=el('section','','game-feed');root.setAttribute('aria-label','Vertical Game Scroll');root.tabIndex=0;
+ const masthead=el('header','','kiro-scroll-heading');
+ masthead.append(el('h1','Game Scroll'),iconButton('plus','Create game',showCreateSheet));
+ screen.replaceChildren(root,masthead);
  for(const g of ranked()){
   const row=el('article','','reel');row.style.setProperty('--tone',g.color);row.dataset.game=g.id;
   const play=b('Play game',()=>launch(g),'brand-button');

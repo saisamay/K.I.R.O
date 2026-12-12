@@ -75,11 +75,11 @@ class MainActivity : ComponentActivity() {
     )
     private var arcade: WebView? = null
     private var backInFlight = false
-    private val authImmersive = mutableStateOf(false)
+    private var authImmersive = false
 
     private fun setAuthImmersive(immersive: Boolean) {
-        if (authImmersive.value == immersive) return
-        authImmersive.value = immersive
+        if (authImmersive == immersive) return
+        authImmersive = immersive
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
         if (immersive) {
@@ -315,12 +315,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val launchStart = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {
             BackHandler { goBack() }
-            // The auth canvas is black. Fill the retained cutout/IME-safe area with
-            // that same canvas so hidden system bars do not leave a visible strip.
-            val shellBackground = if (authImmersive.value) Color.Black else Color(getColor(R.color.kiro_chrome_header))
-            Column(Modifier.fillMaxSize().background(shellBackground).safeDrawingPadding().imePadding()) {
+            // Paint behind the retained cutout and keyboard insets, even when
+            // Android transiently reveals its bars during full-screen onboarding.
+            Column(Modifier.fillMaxSize().background(Color(getColor(R.color.kiro_chrome_edge))).safeDrawingPadding().imePadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = {
@@ -328,7 +328,7 @@ class MainActivity : ComponentActivity() {
                             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(it)).build()
                         WebView(it).apply {
                             arcade = this
-                            setBackgroundColor(getColor(R.color.kiro_chrome_header))
+                            setBackgroundColor(getColor(R.color.kiro_chrome_edge))
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (nativeTab.value != null) {
-                    Row(Modifier.fillMaxWidth().background(Color(getColor(R.color.kiro_chrome_bar)))) {
+                    Row(Modifier.fillMaxWidth().background(Color(getColor(R.color.kiro_chrome_edge)))) {
                         for ((tab, icon, label) in tabs) {
                             Box(
                                 Modifier.weight(1f).clickable {

@@ -5,7 +5,7 @@ import re
 
 root = Path(__file__).resolve().parents[2] / 'Android-App/app/src/main'
 source = (root / 'assets/kiro-ui.css').read_text()
-tokens = ('auth-canvas', 'auth-outline', 'chrome-header', 'chrome-ink', 'chrome-bar', 'settings-field')
+tokens = ('auth-canvas', 'auth-outline', 'chrome-edge', 'chrome-header', 'chrome-ink', 'chrome-bar', 'settings-field')
 lines = ['<!-- Generated from kiro-ui.css by scripts/ui-reference/android-colors.py -->', '<resources>']
 for token in tokens:
     value = re.search(r'--' + token + r':(#[\da-fA-F]{6});', source).group(1)
