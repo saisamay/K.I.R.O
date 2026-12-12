@@ -31,3 +31,18 @@ catalog wait and 500 ms asset delay): Chess median tap-to-instructions
 Start-to-board **99 ms → 90 ms**. These are not live Samsung comparisons.
 All 15 built-ins passed real input and state assertions; both starters passed.
 No fullscreen CSS or visual change included.
+
+## Playable-first follow-up
+
+Samay confirmed login is already fast enough for him. This patch does not change
+login, fullscreen CSS, or visual design. For a matching built-in version, the
+server now batches the current game and candidate version in a single Firestore
+operation rather than awaiting the two sequentially. Authorization, quotas,
+current publication status, owner, and exact version rules still apply. A stale
+hint follows the normal lookup and cannot revive an archived game.
+
+Chess practice can reach the playable board while the optional rewards lookup
+is deliberately held. A delayed response only adds a verified option if the
+instruction screen is still current. Kiro starts downloading the two reviewed
+starter assets when their instructions open, reusing the same pending download
+when Start is tapped. User-generated game code is not prefetched or trusted.

@@ -67,6 +67,10 @@ export const cloudAuth = {
   checkVerification: async () => ({ verified: true }), resendVerification: async () => ({}),
   api: async (apiPath,body) => {
     if (apiPath==='catalog-detail'&&window.holdCatalogueForTest) await new Promise(resolve=>{window.releaseCatalogueForTest=resolve;});
+    if (apiPath==='verified-game-status'&&window.holdRewardStatusForTest){
+      await new Promise(resolve=>{window.releaseRewardStatusForTest=resolve;});
+      return {games:[{gameId:'chess',builtin:true,verifierId:'chess-solo-v1'}]};
+    }
     const fixtures = {
       'session-bootstrap': { uid: 'pilot', complete: true, profile: ${JSON.stringify(profile)}, catalog: { games: ${JSON.stringify(catalog)}, nextCursor: null } },
       'home-data': { uid: 'pilot', profile: ${JSON.stringify(profile)}, saved: { items: ${JSON.stringify(games.map(game=>game.id))}, nextCursor: null }, published: [], creator: null },
@@ -472,6 +476,19 @@ async function run() {
         await player.waitFor({state:'hidden'});
       }
       console.log('BROWSER: both starter titles open the shared instructions and pass their reviewed local HTML into the isolated host.');
+      await page.evaluate(()=>{window.holdRewardStatusForTest=true;});
+      const chess=page.locator('.reel[data-game="chess"]');
+      await chess.getByRole('button',{name:'Play game',exact:true}).tap();
+      await page.waitForFunction(()=>typeof window.releaseRewardStatusForTest==='function');
+      await player.getByRole('button',{name:'Start',exact:true}).waitFor();
+      assert.equal(await player.getByRole('button',{name:'Start verified round',exact:true}).count(),0);
+      await tap(player,'Start');
+      await player.locator('.kc[data-play-state=playing] .ch-board').waitFor();
+      await page.evaluate(()=>{window.holdRewardStatusForTest=false;window.releaseRewardStatusForTest();});
+      assert.equal(await player.getByRole('button',{name:'Start verified round',exact:true}).count(),0);
+      await tap(player,'Close game');
+      console.log('BROWSER: Chess reaches a playable board while reward availability is delayed.');
+
 
     }
     assert.ok(requests.includes('/' + prefix + 'console/console.js'));

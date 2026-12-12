@@ -2838,14 +2838,17 @@ function showGameInstructions(game, startGame, options = [], verifiedStart = nul
   $('#close-game').focus({preventScroll:true});
   await startRound();
  }
+ const addVerified=start=>{
+  if(startGame&&!beginning&&panel.isConnected)controls.append(b('Start verified round',()=>begin(start),'kc-btn'));
+ };
  if(startGame){
   controls.append(b('Start',()=>begin(startGame),'kc-btn kc-primary brand-button'));
-  if(verifiedStart)controls.append(b('Start verified round',()=>begin(verifiedStart),'kc-btn'));
   userDialog.dataset.phase='instructions';
  }
  if(!entry)panel.append(art,body,controls);
  if(!panel.isConnected)stage.append(panel);
- return {panel,art,body,controls};
+ if(verifiedStart)addVerified(verifiedStart);
+ return {panel,art,body,controls,addVerified};
 }
 const reviewedRulesMemo=new Map();
 function reviewedRulesStamp(gameId){
@@ -2896,13 +2899,19 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   // catalogue resolves. Start and all reward actions stay gated on validation.
   const earlyOfficial=!isolated&&mode==='practice'&&g.engine==='v2'&&built.some(item=>item.id===g.id&&item.engine==='v2');
   const earlyEntry=earlyOfficial?showGameInstructions(g,null):null;
+  // Only the two fixed Kiro starters have safe, immutable source files to warm.
+  // Start/claim still checks the issued hash and paints the isolated frame.
+  if(g.starter)void starterSource(g).catch(()=>{});
   if(earlyEntry)$('#game-state').textContent='Getting the game ready…';
   const officialAssets=earlyOfficial?Promise.all([
    ensureEngine(g,report),loadScript(staticPrefix+'console/console.js').then(()=>report('console-script'))
   ]).then(()=>null,error=>error):null;
   if(auth.hosted&&g.canonical){
    let fresh;
-   try{fresh=catalogGame((await api('catalog-detail',{gameId:g.id})).game)}catch(error){
+   try{
+    const detail={gameId:g.id,...(earlyOfficial&&typeof g.activeVersionId==='string'?{knownVersionId:g.activeVersionId}:{})};
+    fresh=catalogGame((await api('catalog-detail',detail)).game);
+   }catch(error){
     if(error.status!==404)throw error;
    }
    if(!current())return;
@@ -2990,10 +2999,9 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
     const verifiedBuiltins={sudoku:'sudoku-v1','2048':'2048-classic-v1','water-sort':'water-sort-v1','connect-four':'connect-four-seeded-v1','multiplication-master':'multiplication-master-v1','block-puzzle':'block-puzzle-v1','tower-stack':'tower-stack-v1','hidden-objects':'hidden-objects-v1','bubble-shooter':'bubble-shooter-v1',
      snake:'snake-arcade-v1',chess:'chess-solo-v1','tic-tac-toe':'tic-tac-toe-v1','color-flow':'color-flow-v1','word-connect':'word-connect-v1','match-three':'match-three-v1'};
     const verifierId=Object.hasOwn(verifiedBuiltins,g.id)?verifiedBuiltins[g.id]:null;
-    const exposeVerified=auth.hosted&&verifierId
-     ?await (verifiedStatus||getVerifiedGameStatus()).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
-     :false;
-    if(!current())return;
+    const verifiedAvailable=auth.hosted&&verifierId
+     ?(verifiedStatus||getVerifiedGameStatus()).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
+     :null;
     function makeConsole(verified=null){
      return window.KiroConsole.create({game:g,mount:$('#stage'),sdk,player:user.uid,best:d.best[g.id]||0,verified,
       onBest(value){d.best[g.id]=Math.max(d.best[g.id]||0,value);write()},
@@ -3015,10 +3023,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
     const consoleRoot=$('#stage > .kc');
     const options=[...consoleRoot.querySelectorAll('.kc-difficulty:not([hidden]), .kc-daily')];
     consoleRoot.hidden=true;
-    showGameInstructions(g,()=>{
-     consoleRoot.hidden=false;
-     v2Console.start();
-    },options,exposeVerified?async()=>{
+    const startVerified=async()=>{
      try{
       $('#game-state').textContent='Preparing verified round…';
       const operationId=crypto.randomUUID();
@@ -3043,7 +3048,13 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
       $('#game-state').textContent='Verified round · 500 points earn 1 coin. Time keeps running if paused.';
       v2Console.start();
      }catch(error){if(current()){report('verified-start','failed',error);playerError(g,'Could not start a verified round. Please retry.');}}
-    }:null,earlyEntry);
+    };
+    const readyEntry=showGameInstructions(g,()=>{
+     consoleRoot.hidden=false;
+     v2Console.start();
+    },options,null,earlyEntry);
+    // Practice is ready now; an unrelated rewards request cannot delay it.
+    verifiedAvailable?.then(allowed=>{if(allowed&&current())readyEntry.addVerified(startVerified);});
     trace(phase);
   }else {await loadScript('games.js');if(userDialog.hidden||seq!==openingSeq)return;playActive=window.ArcadeGames.create(g,$('#stage'),{
     score(value){$('#game-score').textContent='Score '+value;sdk.emit('score:update',{gameId:g.id,session:seq,score:value})},

@@ -240,7 +240,7 @@ return async(req,res)=>{
   }else if(path==='catalog-by-ids'){
    r={games:await officialCatalog.byIds(b.gameIds)};
   }else if(path==='catalog-detail'){
-   const game=await officialCatalog.detail(b.gameId);if(!game)deny('Game unavailable',404);r={game};
+   const game=await officialCatalog.detail(b.gameId,b.knownVersionId);if(!game)deny('Game unavailable',404);r={game};
   }else if(path==='profile-overview'){
    r=await profiles.overview(uid,b.userId);
    if(uid!==b.userId){const published=await db.collection('publishedGames').where('owner','==',b.userId).limit(25).get();r.games=published.docs.map(doc=>({id:doc.id,config:patchConfig(null,doc.data().config)}));}
