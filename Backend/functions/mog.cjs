@@ -1,5 +1,6 @@
 'use strict';
 const {deny}=require('./request.cjs');
+const {coverJpeg}=require('./game-cover.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
 const {PRICES,configured,cap,fallbackGeminiModel,generate,validateGeneratedSource,validatePublicationSource,probeProviders}=require('./mog-provider.cjs');
 const MOG_ATTEMPTS_PER_DAY=6,MOG_SUCCESS_PER_DAY=3;
@@ -97,6 +98,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
   if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);
   const {projectId,version:number}=b,p=project(uid,projectId),id=hash('mog-submission',uid,projectId,number);
   const title=text(b.title,80),description=text(b.description,300),categoryId=b.categoryId;
+  const cover=b.coverJpeg===undefined?null:coverJpeg(b.coverJpeg),coverHash=cover===null?null:hash(cover);
   if(!title||!description||!Object.hasOwn(categories,categoryId)||b.title.length>80||b.description.length>300)deny('Enter a game title, description and category');
   return db.runTransaction(async t=>{
    const gid=gameId(uid,projectId),gRef=game(gid),vRef=canonicalVersion(gid,number),rRef=canonicalReview(gid,number),pubRef=publication(id),subRef=submission(id);
@@ -108,7 +110,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    if(existing){
     if(existing.ownerUid!==uid||existing.projectId!==projectId||existing.version!==number||existing.sourceHash!==sourceHash||!g||!cv||!cr||cv.authorUid!==uid||cv.gameId!==gid||String(cv.versionNumber)!==String(number)||cv.config?.publicationId!==id||cv.config?.sourceHash!==sourceHash||cv.runtimeEntry!=='isolated-mog:'+id||cr.gameId!==gid||cr.submittedByUid!==uid||cr.versionId!==String(number)||cr.status!==existing.status)deny('Existing publication record conflict',409);
     if(existing.status==='approved'){
-     if(existing.title!==title||existing.description!==description||existing.categoryId!==categoryId)deny('This version is already published; publish a new version to change details',409);
+     if(existing.title!==title||existing.description!==description||existing.categoryId!==categoryId||(existing.coverHash??null)!==coverHash)deny('This version is already published; publish a new version to change details',409);
      if(!prior||prior.ownerUid!==uid||prior.sourceHash!==sourceHash||hash(prior.sourceHtml)!==sourceHash)deny('Publication source conflict',409);
      return publicSubmission(existing);
     }
@@ -116,10 +118,10 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    }else if(cv||cr||prior)deny('Catalogue record conflict',409);
    if(prior)deny('Publication conflict',409);
    if(g?.activeVersionId&&Number(g.activeVersionId)>=number)deny('A newer version is already published',409);
-   const time=clock(),data={id,gameId:gid,ownerUid:uid,projectId,version:number,title,description,categoryId,prompt:text(vRow.prompt,2400),provider:text(vRow.provider,32),model:text(vRow.model,100),sourceHash,status:'approved',submittedAt:existing?.submittedAt??time,reviewedAt:null,reviewerAdminUid:null,feedback:null,publishedId:id};
+   const time=clock(),data={id,gameId:gid,ownerUid:uid,projectId,version:number,title,description,categoryId,...(coverHash?{coverHash}:{}),prompt:text(vRow.prompt,2400),provider:text(vRow.provider,32),model:text(vRow.model,100),sourceHash,status:'approved',submittedAt:existing?.submittedAt??time,reviewedAt:null,reviewerAdminUid:null,feedback:null,publishedId:id};
    const publicData={id,gameId:gid,ownerUid:uid,creators:[uid],projectId,version:number,title,description,categoryId,creatorName:text(u.username,24)||'Kiro creator',provider:data.provider,model:data.model,sourceHtml:html,sourceHash,status:'published',publishedAt:time};
-   if(!g)t.create(gRef,{ownerUid:uid,categoryId,parentGameId:null,title,description,thumbnailUrl:null,isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'approved',playCount:0,activeVersionId:String(number),createdAt:time,publishedAt:time,source:'creator',genre:categories[categoryId],icon:'✦',color:'#584f92'});
-   else t.set(gRef,{status:'approved',activeVersionId:String(number),publishedAt:time,title,description,categoryId,genre:categories[categoryId]},{merge:true});
+   if(!g)t.create(gRef,{ownerUid:uid,categoryId,parentGameId:null,title,description,thumbnailUrl:null,...(cover?{thumbnailJpeg:cover}:{}),isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'approved',playCount:0,activeVersionId:String(number),createdAt:time,publishedAt:time,source:'creator',genre:categories[categoryId],icon:'✦',color:'#584f92'});
+   else t.set(gRef,{status:'approved',activeVersionId:String(number),publishedAt:time,title,description,categoryId,genre:categories[categoryId],...(cover?{thumbnailJpeg:cover}:{})},{merge:true});
    if(!cv)t.create(vRef,{gameId:gid,versionNumber:number,promptText:data.prompt,authorUid:uid,aiModelName:data.model||data.provider,engineVersion:'kiro-mog-html-v1',sdkVersion:'kiro-sdk-v1',stylePresetId:null,bundleUrl:null,runtimeEntry:'isolated-mog:'+id,config:{engine:'mog-html-v1',publicationId:id,sourceHash},createdAt:time});
    const audit={gameId:gid,versionId:String(number),submittedByUid:uid,reviewerAdminUid:null,status:'approved',feedbackNotes:'Direct owner publication; automated source validation only',submittedAt:existing?.submittedAt??time,reviewedAt:null};
    if(cr)t.set(rRef,audit,{merge:true});else t.create(rRef,audit);

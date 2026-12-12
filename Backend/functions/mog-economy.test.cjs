@@ -159,3 +159,30 @@ test('prior failed attempts retain count but can retry under temporary six-attem
 test('refunded attempt leaves successful build quota intact',async()=>{const x=setup();x.add('alice',100);const m=createMog(x.db,x.economy,{clock:x.clock,env,provider:async()=>{throw Object.assign(new Error('Provider rejected'),{status:502,providerHttpStatus:400})}});assert.equal((await m.build('alice',request())).status,'refunded');const info=await m.ready('alice');assert.equal(info.attemptsRemaining,5);assert.equal(info.successesRemaining,3);assert.equal(info.coins,100);});
 
 test('publication accepts pending creators, validates metadata and category, prevents draft leakage and keeps coin balance',async()=>{const x=setup();x.add('alice',200);x.rows.set('creatorApplications/alice',{status:'pending'});x.rows.set('gameCategories/strategy',{name:'Strategy'});const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});await m.build('alice',request('op1',{prompt:'Private prompt not for listing'}));const data={projectId:'op1',version:1,title:'Board game',description:'Public description',categoryId:'strategy'};await assert.rejects(m.submit('alice',{...data,categoryId:'unknown'}),{status:400});await assert.rejects(m.submit('alice',{...data,description:''}),{status:400});const sub=await m.submit('alice',data);assert.equal((await m.publications()).games.length,1);await assert.rejects(m.submit('alice',{...data,title:'Changed'}),{status:409});const published=(await m.publications()).games[0];assert.equal(published.categoryId,'strategy');assert.equal(published.description,'Public description');assert.ok(!JSON.stringify(published).includes('Private prompt'));assert.equal(x.rows.get('users/alice').coins,150);});
+
+test('MOG custom cover is atomically published, byte-bounded, kept through refinement and cannot be replaced by retry',async()=>{
+ const x=setup();x.add('alice',200);x.rows.set('users/alice',{...x.rows.get('users/alice'),username:'alice',name:'Alice'});
+ const cover=require('./game-cover.fixture.cjs');
+ const {coverJpeg}=require('./game-cover.cjs'),{project}=require('./catalog-repository.cjs');
+ const m=createMog(x.db,x.economy,{clock:x.clock,env:{...env,MOG_PUBLICATION_ENABLED:'1'},provider:async()=>({html:HTML,model:'test'})});
+ await m.build('alice',request());
+ await assert.rejects(m.submit('alice',{...postDetails,coverJpeg:'PHN2Zz4='}),{status:400});
+ assert.equal((await m.submissions('alice')).submissions.length,0);
+ const post=await m.submit('alice',{...postDetails,coverJpeg:cover});
+ assert.equal(post.status,'approved');
+ assert.equal((await m.submit('alice',{...postDetails,coverJpeg:cover})).id,post.id);
+ await assert.rejects(m.submit('alice',postDetails),{status:409});
+ await assert.rejects(m.submit('bob',{...postDetails,coverJpeg:cover}),{status:404});
+ const row=x.rows.get('games/'+post.gameId);
+ assert.equal(row.thumbnailJpeg,coverJpeg(cover));
+ const owner={uid:'alice',username:'alice',name:'Alice'};
+ const version=x.rows.get('games/'+post.gameId+'/versions/1');
+ const projectRow=game=>project({id:post.gameId,data:()=>game},{data:()=>version},owner,true);
+ assert.equal(projectRow(row).thumbnailUrl,'data:image/jpeg;base64,'+coverJpeg(cover));
+ assert.equal(projectRow({...row,thumbnailJpeg:'https://example.invalid/banner.jpg'}).thumbnailUrl,null);
+ assert.equal(projectRow({...row,status:'archived'}),null);
+ await m.build('alice',request('op2',{projectId:'op1',expectedVersion:1,mode:'refine'}));
+ const update=await m.submit('alice',{...postDetails,version:2});
+ assert.equal(x.rows.get('games/'+update.gameId).thumbnailJpeg,coverJpeg(cover));
+ assert.equal(x.rows.get('users/alice').coins,140);
+});

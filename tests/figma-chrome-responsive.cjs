@@ -87,8 +87,9 @@ async function checkHosted(browser,origin){
   await navigate('mog');await page.getByLabel('AI game prompt').waitFor();
   await viewportAudit(page,'Hosted MOG','.ke-studio',{wrap:true});
   await page.getByLabel('AI project').selectOption('fixture-game');
-  await page.getByRole('button',{name:'Publish game · 0 coins',exact:true}).waitFor();
-  await viewportAudit(page,'Publish game form','.ke-receipt:has(button:text-is("Publish game · 0 coins"))',{wrap:true});
+  await page.getByRole('button',{name:'Review and publish',exact:true}).click();
+  await page.getByRole('button',{name:'Publish game',exact:true}).waitFor();
+  await viewportAudit(page,'Publish game form','.ke-receipt:has(button:text-is("Publish game"))',{wrap:true});
  }finally{await page.close()}
 }
 async function run(){

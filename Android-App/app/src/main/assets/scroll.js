@@ -8,7 +8,7 @@ const built=window.ARC_GAMES_V2||legacy;
 const staticPrefix=document.querySelector('meta[name="kiro-static"]')?.content||'';
 const savedCatalog=new Map(), withdrawnGames=new Set();
 const lookup=id=>withdrawnGames.has(id)?null:games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
-function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
+function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
 const catalogGames=rows=>(rows||[]).filter(row=>!withdrawnGames.has(row?.id)).map(catalogGame).filter(Boolean);
 const mergeGames=(...lists)=>[...new Map(lists.flat().filter(g=>!withdrawnGames.has(g.id)).map(g=>[g.id,g])).values()];
 const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'));
@@ -141,6 +141,7 @@ window.KiroBack=()=>{
   if(authMode==='signup'){authMode='login';authForm();return true}
   return false;
  }
+ if(route==='mog'&&studioPublishBack?.())return true;
  if(route==='profile'&&(profilePeer||profilePanel!=='published')){profilePeer=null;profilePanel='published';profileTicket++;showProfile();return true;}
  const previous=pageStack.pop();
  if(!previous)return false;
@@ -556,7 +557,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   return;
  }
  if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&(!g||g.mogPublication)&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{g=null}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
+function gateReset(){mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioPublishBack=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||!userDialog.hidden||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
@@ -725,6 +726,9 @@ async function resolveSaved(){const current=model,epoch=accessEpoch,ids=d.saved.
 
 async function toggleSaved(id){if(auth.hosted&&!model?.homeReady)throw Error('Saved games are still syncing.');if(gameActionLocks.has(id))return;const current=d,epoch=accessEpoch,saved=!d.saved.includes(id),lock={};gameActionLocks.set(id,lock);syncGameActions(id);try{if(auth.hosted)await api('saved-set',{gameId:id,saved});if(epoch!==accessEpoch||d!==current)return;d.saved=saved?[...new Set([...d.saved,id])]:d.saved.filter(x=>x!==id);if(model){model.savedRevision=(model.savedRevision||0)+1;model.saved=[...d.saved];cache.drop('home')}write()}finally{if(gameActionLocks.get(id)===lock){gameActionLocks.delete(id);syncGameActions(id)}}}
 function flip(xs,id){return xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]}
+function safeCoverUrl(value){
+ return typeof value==='string'&&value.length<=12023&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:null;
+}
 function gameArt(game,{lazy=true}={}){
  if(game.engine!=='v2'||!built.some(item=>item.id===game.id)){
   const art=el('span','','kiro-generated-cover');art.setAttribute('aria-hidden','true');
@@ -734,7 +738,11 @@ function gameArt(game,{lazy=true}={}){
   art.style.setProperty('--cover-tone',colors[hash%colors.length]);
   const initials=title.split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
   art.append(el('span',initials,'kiro-cover-initial'),el('span',String(game.genre||game.categoryId||'Community').slice(0,24),'kiro-cover-category'));
-  return art;
+  const url=game.mogPublication&&safeCoverUrl(game.thumbnailUrl);
+  if(!url)return art;
+  const image=el('img');image.alt='';image.decoding='async';if(lazy)image.loading='lazy';
+  image.addEventListener('error',()=>image.replaceWith(art),{once:true});image.src=url;
+  return image;
  }
  const image=el('img');image.src=staticPrefix+'covers/'+game.id+'.webp';image.alt='';image.decoding='async';
  if(lazy)image.loading='lazy';
@@ -1709,7 +1717,7 @@ function renderWallet(host,valid){
 }
 let aiStudioSelection=null,legacyStudio=false,nativeMogPreview=false,nativePlayerVersion=0,studioIntent=null;
 const studioDrafts=new Map();
-let studioBuild=null,studioRetry=null,studioProvider=null,studioMode=null;
+let studioBuild=null,studioRetry=null,studioProvider=null,studioMode=null,studioPublishBack=null;
 const playerVersion=1;
 const playerCapabilities=Object.freeze({
  official:'close start pause resume restart results',
@@ -1733,9 +1741,91 @@ function playIsolationCheck(){
    const html='<!doctype html><html><head><title>Isolation check</title><style>body{background:#211c36;color:white;font:18px system-ui;padding:20px}button{padding:18px;background:#9ed7ff;border:0;border-radius:12px;font-size:20px}li{margin:8px 0}</style></head><body><h1>Offline preview check</h1><p>Tap to score. No coins are awarded.</p><button id="tap">Score: 0</button><ul id="checks"></ul><script>let n=0;document.getElementById("tap").onclick=e=>e.target.textContent="Score: "+ ++n;const report=(name,ok)=>{const li=document.createElement("li");li.textContent=name+": "+(ok?"PASS":"FAIL");document.getElementById("checks").append(li)};report("No Kiro native bridge",typeof window.gameHost==="undefined");report("No account origin",location.origin==="null");try{void window.localStorage.length;report("No accessible storage",false)}catch(e){report("No accessible storage",true)};let reported=false;const finish=ok=>{if(!reported){reported=true;report("Network blocked",ok)}};try{Promise.resolve(fetch("https://example.com/",{credentials:"omit",cache:"no-store"})).then(()=>finish(false),()=>finish(true))}catch(e){finish(true)};setTimeout(()=>{if(!reported){reported=true;report("Network check inconclusive - retry",false)}},8000);</script></body></html>';
  return launchPreview('Isolation check',()=>html);
 }
+async function encodeGameCover(file){
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size<32||file.size>5*1024*1024)throw Error('Choose a JPG, PNG or WebP image up to 5 MB.');
+ const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer);
+ const ascii=(at,n)=>String.fromCharCode(...bytes.subarray(at,at+n));
+ let width=0,height=0;
+ // Check dimensions before asking the browser to decode a potentially huge bitmap.
+ if(file.type==='image/png'&&view.getUint32(0)===0x89504e47&&view.getUint32(4)===0x0d0a1a0a&&ascii(12,4)==='IHDR'){
+  width=view.getUint32(16);height=view.getUint32(20);
+ }else if(file.type==='image/webp'&&ascii(0,4)==='RIFF'&&ascii(8,4)==='WEBP'){
+  const kind=ascii(12,4);
+  if(kind==='VP8X'&&!(bytes[20]&2)){width=1+bytes[24]+bytes[25]*256+bytes[26]*65536;height=1+bytes[27]+bytes[28]*256+bytes[29]*65536;}
+  else if(kind==='VP8L'&&bytes[20]===0x2f){const dim=view.getUint32(21,true);width=1+(dim&0x3fff);height=1+((dim>>>14)&0x3fff);}
+  else if(kind==='VP8 '&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a){width=view.getUint16(26,true)&0x3fff;height=view.getUint16(28,true)&0x3fff;}
+ }else if(file.type==='image/jpeg'&&view.getUint16(0)===0xffd8){
+  for(let i=2;i+9<bytes.length;){
+   if(bytes[i++]!==0xff)break;
+   while(bytes[i]===0xff)i++;
+   const tag=bytes[i++];if(i+7>=bytes.length)break;
+   if([0xc0,0xc1,0xc2].includes(tag)){height=view.getUint16(i+3);width=view.getUint16(i+5);break;}
+   if(tag===0xda||tag===0xd9)break;
+   const length=view.getUint16(i);if(length<2||i+length>bytes.length)break;i+=length;
+  }
+ }
+ const valid=(w,h)=>w>0&&h>0&&w<=4096&&h<=4096&&w*h<=12_000_000;
+ if(!valid(width,height))throw Error('Choose a valid, non-animated image within 4096 × 4096 pixels and 12 megapixels.');
+ let bitmap;
+ try{
+  bitmap=await createImageBitmap(file);
+  if(!valid(bitmap.width,bitmap.height))throw Error();
+  const output=el('canvas');output.width=192;output.height=176;
+  const ctx=output.getContext('2d',{alpha:false});
+  ctx.fillStyle='#13161a';ctx.fillRect(0,0,192,176);
+  const scale=Math.max(192/bitmap.width,176/bitmap.height),w=bitmap.width*scale,h=bitmap.height*scale;
+  ctx.drawImage(bitmap,(192-w)/2,(176-h)/2,w,h);
+  for(const quality of [.88,.74,.60,.47,.34,.22,.15]){
+   const encoded=output.toDataURL('image/jpeg',quality);
+   if(safeCoverUrl(encoded))return encoded.slice('data:image/jpeg;base64,'.length);
+  }
+  throw Error();
+ }catch{throw Error('Could not prepare that cover. Try a simpler image.');}
+ finally{bitmap?.close();}
+}
+function publicationCover(valid){
+ const label=el('span','Gameplay cover pending'),preview=el('img');preview.alt='Selected game cover';preview.hidden=true;
+ const choose=b('',()=>file.click(),'kiro-mog-cover-picker');choose.setAttribute('aria-label','Choose game cover');choose.append(label,preview);
+ const file=control('input','Game cover image');file.type='file';file.accept='image/*';file.hidden=true;
+ const status=el('p','Optional · JPG, PNG or WebP','fine');status.setAttribute('role','status');
+ let jpeg=null,encoding=false,busy=false;
+ const remove=b('Remove cover',()=>{jpeg=null;preview.removeAttribute('src');preview.hidden=true;label.hidden=false;remove.hidden=true;status.textContent='Optional · JPG, PNG or WebP';},'subtle');
+ remove.hidden=true;
+ file.addEventListener('change',async()=>{
+  const image=file.files?.[0];file.value='';
+  if(!image||busy||encoding)return;
+  choose.disabled=remove.disabled=encoding=true;
+  status.textContent='Preparing your cover…';
+  try{
+   const encoded=await encodeGameCover(image);
+   if(!valid()||!choose.isConnected)return;
+   jpeg=encoded;preview.src='data:image/jpeg;base64,'+jpeg;preview.hidden=false;label.hidden=true;remove.hidden=false;
+   status.textContent='Cover ready. This image will be public when you publish.';
+  }catch(e){if(valid()&&choose.isConnected)status.textContent=e.message;}
+  finally{choose.disabled=remove.disabled=encoding=false;}
+ });
+ return {choose,file,remove,status,get jpeg(){return jpeg;},get encoding(){return encoding;},lock(value){busy=value;file.disabled=choose.disabled=remove.disabled=value;}};
+}
 function showAiStudio(root){
  const epoch=accessEpoch,valid=()=>route==='mog'&&accessEpoch===epoch&&root.isConnected;
  const host=el('section','','ke-studio');root.append(host);
+ const publishScreen=el('section','','kiro-mog-publish-screen');publishScreen.hidden=true;root.append(publishScreen);
+ let previousY=0,publishTrigger=null,publishExit=0;
+ function closePublication(){
+  if(studioPublishBack===closePublication)studioPublishBack=null;
+  if(!valid()||publishScreen.hidden)return false;
+  publishExit++;publishScreen.hidden=true;root.classList.remove('kiro-mog-publish-open');
+  publishScreen.replaceChildren();screen.scrollTop=previousY;publishTrigger?.focus({preventScroll:true});
+  return true;
+ }
+ function openPublication(section,trigger){
+  if(!valid())return;
+  if(publishScreen.hidden){previousY=screen.scrollTop;publishTrigger=trigger;clearTimeout(pollTimer);}
+  publishScreen.replaceChildren(pageHeading('Publish game',closePublication),section);
+  publishScreen.hidden=false;root.classList.add('kiro-mog-publish-open');studioPublishBack=closePublication;
+  screen.scrollTop=0;
+ }
+
  const meta=el('div','','ke-studio'),actions=el('div','','ke-studio'),details=el('div','','ke-studio');
  const prompt=control('textarea','AI game prompt');prompt.placeholder='Describe your game, rules, controls, levels and art style…';prompt.maxLength=2400;prompt.rows=5;
  const draftKey=()=>aiStudioSelection||'';
@@ -1790,7 +1880,7 @@ function showAiStudio(root){
    }
    if(Number.isFinite(info.coins)&&model?.profile)model.profile.coins=info.coins;
    paint(info,list,last);
-   if(last?.status==='pending'&&studioBuild?.epoch!==epoch)
+   if(last?.status==='pending'&&studioBuild?.epoch!==epoch&&publishScreen.hidden)
     pollTimer=setTimeout(()=>{if(current()){pollMs=Math.min(16000,pollMs*2);draw()}},pollMs);
    else pollMs=4000;
   }catch(e){if(current())renderFailure(e);}
@@ -1837,10 +1927,14 @@ function showAiStudio(root){
   projects.disabled=provider.disabled=mode.disabled=prompt.disabled=busy;
   function publishSection(owned){
   const submission=owned.submissions.find(x=>x.projectId===picked?.id&&x.version===picked?.version);
+  const archived=owned.submissions.some(x=>x.projectId===picked?.id&&x.status==='unpublished');
   const submissionSection=el('section','','ke-receipt');
   if(picked&&info.publicationEnabled){
-   submissionSection.append(el('h3','Publish your game'));
-   if(submission?.status==='approved'){
+   submissionSection.classList.add('kiro-mog-publish');
+   submissionSection.append(el('h3',submission?.status==='approved'?'Published game':'Review your game'));
+   if(archived){
+    submissionSection.append(el('p','Unpublished. Your versions remain private. Start a new game to publish again.','fine'));
+   }else if(submission?.status==='approved'){
     submissionSection.append(el('strong',submission.title),el('p',submission.description,'fine'),el('p','Published · Public','ke-connected'),el('p','Your game is in the catalogue and on your profile. Playback is isolated and does not award coins.','fine'));
     if(nativeMogPreview)submissionSection.append(b('Play published game · free',async()=>{const p=await api('mog-publication-source',{id:submission.publishedId||submission.id});if(valid())playSource(p.sourceHtml,submission.title||picked?.title)},'brand-button'));
     submissionSection.append(b('View my profile',()=>go('profile')));
@@ -1848,37 +1942,53 @@ function showAiStudio(root){
     submissionSection.append(el('p','This previous submission was rejected. Refine the game to create a new version before posting.','fine'));
    }else{
     const title=control('input','Game title'),description=control('textarea','Game description'),category=control('select','Game category'),feedback=el('p','','fine');
-    title.maxLength=80;title.placeholder='e.g. Snakes and Ladders';description.maxLength=300;description.rows=3;description.placeholder='Tell players how the game works.';
+    const cover=publicationCover(valid),review=el('div','','kiro-mog-review');
+    const identity=el('div','','kiro-mog-review-title');
+    identity.append(el('strong',picked.title),el('p','Version '+picked.version,'fine'),title,category);
+    review.append(cover.choose,identity);
+    title.maxLength=80;title.placeholder=picked.title||'Game title';description.maxLength=300;description.rows=3;description.placeholder='Tell players how the game works.';
     const none=el('option','Select a category');none.value='';category.append(none);
     for(const item of info.publicationCategories||[]){const option=el('option',item.name);option.value=item.id;category.append(option)}
-    if(submission){title.value=submission.title||'';description.value=submission.description||'';category.value=submission.categoryId||'';}
+    title.value=(submission?.title||picked.title||'').slice(0,80);
+    if(submission){description.value=submission.description||'';category.value=submission.categoryId||'';}
     feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
-    const submit=b('Publish game · 0 coins',async()=>{
+    const submit=b('Publish game',async()=>{
+     if(cover.encoding){feedback.textContent='Wait for your cover to finish processing.';return;}
      if(!title.value.trim()||!description.value.trim()||!category.value){feedback.textContent='Enter a title, description and category.';return}
-     submit.disabled=true;feedback.textContent='Validating and publishing version '+picked.version+'…';
+     submit.disabled=true;cover.lock(true);feedback.textContent='Validating and publishing version '+picked.version+'…';
      let result;
-     try{result=await api('mog-submit',{projectId:picked.id,version:picked.version,title:title.value.trim(),description:description.value.trim(),categoryId:category.value})}
-     catch(e){if(valid()){feedback.textContent=e.message;submit.disabled=false}return}
+     try{result=await api('mog-submit',{projectId:picked.id,version:picked.version,title:title.value.trim(),description:description.value.trim(),categoryId:category.value,...(cover.jpeg?{coverJpeg:cover.jpeg}:{})})}
+     catch(e){if(valid()){feedback.textContent=e.message;submit.disabled=false;cover.lock(false)}return}
      if(!valid())return;
      feedback.textContent='Published successfully. No coins charged.';
      // Fetch the newly published record directly, even if another instance has a cached feed.
      try{const latest=catalogGame((await api('catalog-detail',{gameId:result.gameId})).game);if(latest&&valid()){games=mergeGames(games,[latest]);model.mine=mergeGames(model.mine||[],[latest]);}}catch{}
      if(valid())await draw().catch(()=>{feedback.textContent='Published successfully. Reopen Studio to refresh.'});
     },'brand-button');
-    const play=b('Play this version · free',async()=>{const v=await api('mog-version',{projectId:picked.id,version:picked.version});if(valid())playSource(v.html,picked.title)});
+    const play=b('Preview game',async()=>{const v=await api('mog-version',{projectId:picked.id,version:picked.version});if(valid())playSource(v.html,picked.title)});
     if(!nativeMogPreview)play.disabled=true;
     if(submission)submissionSection.append(el('p','Previously waiting for review. You can now publish directly.','fine'));
-    submissionSection.append(el('p','Version '+picked.version+' · Direct public post. No administrator approval or coins required.','fine'),play,el('label','Game title'),title,el('label','Description'),description,el('label','Category'),category,el('p','Visibility: Public','fine'),submit,feedback);
+    const visibility=el('div','','kiro-mog-publish-visibility');
+    visibility.append(el('strong','Visibility'),el('span','Public','fine'));
+    const buttons=el('div','','kiro-mog-publish-actions');buttons.append(play,submit);
+    submissionSection.append(review,cover.file,cover.status,cover.remove,el('label','Description'),description,visibility,
+     el('p','Public games appear on your profile. Publishing does not spend coins.','fine'),buttons,feedback);
    }
   }else if(!info.publicationEnabled)submissionSection.append(el('p','Public publishing is currently disabled. Your private games remain available.','fine'));
   return submissionSection;
   }
   const publishHost=el('div','','ke-studio');
+  const exitAtLoad=publishExit;let openWhenReady=studioIntent==='publish'||!publishScreen.hidden;
   if(picked&&info.publicationEnabled){
    const loadSubmissions=()=>{
     publishHost.replaceChildren(el('p','Loading publication details…','fine'));
     api('mog-submissions',{}).then(owned=>{
-     if(valid()&&publishHost.isConnected)publishHost.replaceChildren(publishSection(owned));
+     if(!valid()||!publishHost.isConnected)return;
+     const isArchived=owned.submissions.some(x=>x.projectId===picked.id&&x.status==='unpublished');
+     const alreadyPosted=owned.submissions.some(x=>x.projectId===picked.id&&x.version===picked.version&&x.status==='approved');
+     const review=b(isArchived?'View publication status':alreadyPosted?'View published game':'Review and publish',()=>openPublication(publishSection(owned),review),'brand-button');
+     publishHost.replaceChildren(review);
+     if(openWhenReady&&exitAtLoad===publishExit){openWhenReady=false;openPublication(publishSection(owned),review);}
     },e=>{
      if(valid()&&publishHost.isConnected)publishHost.replaceChildren(el('p','Could not load publication details. '+e.message,'error'),b('Retry publication details',loadSubmissions));
     });
@@ -1904,7 +2014,7 @@ function showAiStudio(root){
   details.replaceChildren(publishHost,...(info.publicationEnabled?[communitySection]:[]));
   const intent=studioIntent;studioIntent=null;
   if(intent==='projects'||(intent==='publish'||intent==='refine')&&!picked)projects.focus();
-  else if(intent==='publish')publishHost.scrollIntoView({block:'start'});
+  else if(intent==='publish'&&!openWhenReady)publishHost.scrollIntoView({block:'start'});
   else if(intent==='refine')prompt.scrollIntoView({block:'nearest'});
   if(!info.previewEnabled)details.append(el('p',info.sourcePilotEnabled?'Private game creation is available to signed-in users. Generation spends coins; preview is free in the Android isolated player. '+(info.publicationEnabled?'Direct AI publication is enabled in this environment.':'Public publishing is disabled.'):'AI generation is temporarily unavailable. You can still open saved versions.','fine'));
   if(info.sourcePilotEnabled){
