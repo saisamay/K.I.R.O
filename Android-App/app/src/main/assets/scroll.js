@@ -1008,6 +1008,7 @@ function showCreateSheet(){
  const {panel}=openSheet('Create');
  const open=(section=null)=>{closeSocialSheet();studioIntent=section;go('mog')};
  panel.append(actionRow('game','Make your own game','Generate a game in AI Studio',()=>{aiStudioSelection=null;open('prompt')}));
+ if(nativeMogPreview)panel.append(actionRow('game','Kiro game starters','Preview Dino Run or Snakes & Ladders',showKiroStarters));
  if(auth.hosted){
   panel.append(actionRow('folder','Game projects','Open a saved project',()=>open('projects')),
    actionRow('edit','Refine a game','Select a project and describe your changes',()=>open('refine')),
@@ -1797,6 +1798,24 @@ window.KiroMogPreviewReturned=(requestId,outcome)=>{
 function launchPreview(title,loadSource){
  return launch({id:'mog-preview',title:title||'AI game preview',description:'Private game preview',custom:true},'practice',loadSource);
 }
+const kiroStarters=Object.freeze([
+ {id:'dino-run-starter',file:'dino-run.html',title:'Dino Run: Neon District',genre:'Runner',description:'Race along a neon skyline and jump over barriers.',instructions:'Tap Jump or press Space to clear obstacles. Catch floating energy orbs for bonus points.'},
+ {id:'snakes-ladders-starter',file:'snakes-ladders.html',title:'Snakes & Ladders: Canopy Climb',genre:'Board game',description:'Roll through the treetops in a race to square 100.',instructions:'Roll the dice. Go up ladders and down snakes. Land on 100 exactly to win.'}
+]);
+function showKiroStarters(){
+ const {panel}=openSheet('Kiro game starters');
+ panel.append(el('p','Play the new practice editions. Existing games on profiles stay unchanged. These starters do not award coins.','fine'));
+ for(const proto of kiroStarters){
+  panel.append(actionRow('game',proto.title,proto.description,()=>{
+   closeSocialSheet();
+   return launch({...proto,starter:true,custom:true},'practice',async()=>{
+    const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'omit'});
+    if(!r.ok)throw Error('Starter unavailable');
+    return r.text();
+   });
+  }));
+ }
+}
 function playIsolationCheck(){
    const html='<!doctype html><html><head><title>Isolation check</title><style>body{background:#211c36;color:white;font:18px system-ui;padding:20px}button{padding:18px;background:#9ed7ff;border:0;border-radius:12px;font-size:20px}li{margin:8px 0}</style></head><body><h1>Offline preview check</h1><p>Tap to score. No coins are awarded.</p><button id="tap">Score: 0</button><ul id="checks"></ul><script>let n=0;document.getElementById("tap").onclick=e=>e.target.textContent="Score: "+ ++n;const report=(name,ok)=>{const li=document.createElement("li");li.textContent=name+": "+(ok?"PASS":"FAIL");document.getElementById("checks").append(li)};report("No Kiro native bridge",typeof window.gameHost==="undefined");report("No account origin",location.origin==="null");try{void window.localStorage.length;report("No accessible storage",false)}catch(e){report("No accessible storage",true)};let reported=false;const finish=ok=>{if(!reported){reported=true;report("Network blocked",ok)}};try{Promise.resolve(fetch("https://example.com/",{credentials:"omit",cache:"no-store"})).then(()=>finish(false),()=>finish(true))}catch(e){finish(true)};setTimeout(()=>{if(!reported){reported=true;report("Network check inconclusive - retry",false)}},8000);</script></body></html>';
  return launchPreview('Isolation check',()=>html);
@@ -2536,8 +2555,8 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   if(auth.hosted)$('#game-social-actions').append(b('Chat',()=>{$('#game-social-menu').open=false;openGameChat()}));
   $('#game-controls').hidden=true;
   if(isolated){
-   if(loadSource||skipIsolatedIntro){await openIsolated(g,loadSource,openingSeq,current,report);return;}
-   showGameInstructions(g,()=>openIsolated(g,null,openingSeq,current,report));
+   if(loadSource&&!g.starter||skipIsolatedIntro){await openIsolated(g,loadSource,openingSeq,current,report);return;}
+   showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report));
    $('#game-state').textContent='No online coins for this game.';
    return;
   }
