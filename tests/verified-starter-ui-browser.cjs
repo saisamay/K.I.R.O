@@ -49,9 +49,18 @@ const serve=http.createServer((req,res)=>{
    await page.locator('#tabs').getByRole('button',{name:'Discover',exact:true}).tap();
    await page.getByLabel('Search games or players').fill(id==='canopy-climb'?'snake and ladder':'dino');
    const edition=page.locator('.kiro-reviewed-discover').getByRole('button',{name:new RegExp(title+' Reviewed Kiro game')});
+   const coverName=(id==='canopy-climb'?'snakes-ladders-starter':id)+'.webp';
+   const thumbnail=edition.locator('img');
+   await thumbnail.waitFor();
+   await thumbnail.evaluate(img=>img.decode());
+   assert.ok((await thumbnail.getAttribute('src')).endsWith('/covers/'+coverName));
+   assert.ok(await thumbnail.evaluate(img=>img.naturalWidth>=300));
    await edition.tap();
    const dialog=page.locator('#game-dialog');
    await dialog.getByRole('heading',{name:'How to play',exact:true}).waitFor();
+   const instructionCover=dialog.locator('.kiro-game-entry-art img');
+   await instructionCover.evaluate(img=>img.decode());
+   assert.ok((await instructionCover.getAttribute('src')).endsWith('/covers/'+coverName));
    await dialog.getByRole('button',{name:'Start',exact:true}).tap();
    const frame=dialog.frameLocator('iframe');
    if(process.env.KIRO_DEBUG){

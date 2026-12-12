@@ -738,7 +738,8 @@ function gameArt(game,{lazy=true}={}){
   art.style.setProperty('--cover-tone',colors[hash%colors.length]);
   const initials=title.split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
   art.append(el('span',initials,'kiro-cover-initial'),el('span',String(game.genre||game.categoryId||'Community').slice(0,24),'kiro-cover-category'));
-  const url=game.mogPublication&&safeCoverUrl(game.thumbnailUrl);
+  const officialStarter=game.starter===true&&firstPartyStarterCovers.has(game.id);
+  const url=officialStarter?staticPrefix+'covers/'+game.id+'.webp':game.mogPublication&&safeCoverUrl(game.thumbnailUrl);
   if(!url)return art;
   const image=el('img');image.alt='';image.decoding='async';if(lazy)image.loading='lazy';
   image.addEventListener('error',()=>image.replaceWith(art),{once:true});image.src=url;
@@ -1337,7 +1338,7 @@ function showDiscover(){
   if(starters.length){
    const reviewed=el('section','','kiro-reviewed-discover');
    reviewed.append(el('h2','Kiro starter editions'));
-   for(const game of starters)reviewed.append(actionRow('game',game.title,'Reviewed Kiro game',()=>openReviewedStarter(game)));
+   for(const game of starters)reviewed.append(starterEditionRow(game,'Reviewed Kiro game',()=>openReviewedStarter(game)));
    body.append(reviewed);
   }
   if(query&&list.length)body.append(grid(list,true));
@@ -1953,10 +1954,18 @@ window.KiroMogPreviewReturned=(requestId,outcome)=>{
 function launchPreview(title,loadSource){
  return launch({id:'mog-preview',title:title||'AI game preview',description:'Private game preview',custom:true},'practice',loadSource);
 }
+const firstPartyStarterCovers=new Set(['dino-run-starter','snakes-ladders-starter']);
 const kiroStarters=Object.freeze([
  {id:'dino-run-starter',verifiedId:'dino-run-starter',file:'dino-run.html',title:'Dino Run: Neon District',genre:'Runner',description:'Race along a neon skyline and jump over barriers.',instructions:'Tap Jump or press Space to clear obstacles. Catch floating energy orbs for bonus points.'},
  {id:'snakes-ladders-starter',verifiedId:'canopy-climb',file:'snakes-ladders.html',title:'Snakes & Ladders: Canopy Climb',genre:'Board game',description:'Roll through the treetops in a race to square 100.',instructions:'Roll the dice. Go up ladders and down snakes. Land on 100 exactly to win.'}
 ]);
+function starterEditionRow(game,detail,play){
+ const row=actionRow('game',game.title,detail,play,'kiro-starter-row');
+ const cover=el('span','','kiro-starter-thumb');
+ cover.append(gameArt({...game,starter:true}));
+ row.firstElementChild.replaceWith(cover);
+ return row;
+}
 async function starterSource(proto){
  // Keep preview protection on this same-origin immutable asset. The sandbox
  // receives only the reviewed source, never a cookie or account credential.
@@ -1992,7 +2001,7 @@ function showKiroStarters(){
   rows.replaceChildren();
   for(const proto of kiroStarters){
    const eligible=ready.has(proto.verifiedId);
-   rows.append(actionRow('game',proto.title,eligible?'Verified play':'Practice preview',()=>{
+   rows.append(starterEditionRow(proto,eligible?'Verified play':'Practice preview',()=>{
     closeSocialSheet();
     return launch({...proto,starter:true,verifiedStarter:eligible,custom:true},'practice',async()=>decorateReviewedStarter(proto,await starterSource(proto)));
    }));

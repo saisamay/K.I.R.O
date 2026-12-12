@@ -599,3 +599,10 @@ button.kiro-delete-action { color:var(--danger,#ff6978); }
 
 .kiro-reviewed-discover { padding:0 12px 10px; }
 .kiro-reviewed-discover .kiro-settings-row { width:100%; }
+
+.kiro-settings-row.kiro-starter-row { width:100%; grid-template-columns:52px minmax(0,1fr) 20px; min-height:72px; }
+.kiro-starter-thumb { display:block; width:52px; height:58px; border-radius:8px; overflow:hidden; background:#101418; }
+.kiro-starter-thumb :is(img,.kiro-generated-cover) { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
+.kiro-starter-thumb .kiro-generated-cover { display:grid; }
+.kiro-starter-thumb .kiro-cover-initial { font-size:18px; }
+.kiro-starter-thumb .kiro-cover-category { display:none; }
