@@ -14,6 +14,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 h1{margin:0;font-size:clamp(1.25rem,5vw,2.1rem);line-height:1.06;text-shadow:0 3px #102922;text-wrap:balance}
 .mode{display:flex;gap:4px;margin:0;padding:0;border:0;min-width:0;flex-wrap:wrap;justify-content:end}
 button{font:700 .78rem/1.15 system-ui,sans-serif;color:#f9ffe4;min-height:43px;cursor:pointer;touch-action:manipulation;border:1px solid #a3d29e75;border-radius:10px;padding:6px 9px;background:linear-gradient(#285244,#122f2d);box-shadow:inset 0 1px #a5d7a639,0 3px 5px #07191770}
+[hidden]{display:none!important}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 button[aria-pressed=true]{color:#102c24;background:linear-gradient(#d4e792,#89cd8d);border-color:#d5ebad}
 figure{margin:0;min-width:0}
@@ -35,6 +36,7 @@ figure{margin:0;min-width:0}
 .roll:disabled{opacity:.67;cursor:default}
 .die{width:27px;height:27px;flex:none;border-radius:7px;border:1px solid #bc8341;background:#fff7de;box-shadow:0 2px 2px #88491470}
 #status{margin:1px 0 0;min-height:1.25em;color:#e8f6c8;font-size:.78rem;line-height:1.24}
+.verified{margin:0;color:#fceaa7;font-size:.73rem;font-weight:700;line-height:1.25}
 .legend{margin:0;color:var(--mist);font-size:.68rem;line-height:1.25}
 .legend b{color:#ffdb8e}.legend strong{color:#a6edb8}
 @media(orientation:landscape) and (max-height:620px){
@@ -84,6 +86,7 @@ figure{min-height:0}.controls{align-self:center}.legend{font-size:.63rem}
 <button type="button" id="restart">Restart</button>
 </div>
 <p id="status" role="status" aria-live="polite" aria-atomic="true">Your turn. Roll to start the climb.</p>
+<p class="verified" id="verified" role="status" hidden></p>
 <p class="legend"><b>Gold ladder ↑</b> climb · <strong>Green snake ↓</strong> slide. Land exactly on 100 to win.</p>
 </section>
 </main>
@@ -141,6 +144,7 @@ const pins=colors.map((color,i)=>{
 });
 const faces=[[],[[14,14]],[[8,8],[20,20]],[[8,8],[14,14],[20,20]],[[8,8],[20,8],[8,20],[20,20]],[[8,8],[20,8],[14,14],[8,20],[20,20]],[[8,7],[20,7],[8,14],[20,14],[8,21],[20,21]]];
 let positions,mode='computer',turn,won,busy,timer,lastRoll=0;
+let hosted=null,paceTimer=0,pacePending=false,submitting=false,claimFailed=false;
 const label=i=>mode==='computer'?(i===0?'You':'Computer'):'Player '+(i+1);
 function paint(){
  for(let i=0;i<2;i++){
@@ -150,8 +154,13 @@ function paint(){
   by('pos'+(i+1)).textContent=n?'Square '+n:'Start';
   by('card'+(i+1)).dataset.active=String(!won&&turn===i);
  }
- by('roll').disabled=won||busy||mode==='computer'&&turn===1;
- by('roll-label').textContent=won?'Finished':busy?'Rolling…':mode==='computer'&&turn===1?'Computer turn':'Roll dice';
+ by('roll').disabled=hosted
+  ? (submitting||busy||pacePending||won&&!claimFailed)
+  : (won||busy||mode==='computer'&&turn===1);
+ by('roll-label').textContent=claimFailed?'Retry reward':submitting?'Saving points…':won?'Finished':busy?'Rolling…':mode==='computer'&&turn===1?'Computer turn':'Roll dice';
+ by('restart').hidden=Boolean(hosted);
+ by('solo').disabled=Boolean(hosted);
+ by('local').disabled=Boolean(hosted);
  by('pips').replaceChildren();
  for(const [x,y] of faces[lastRoll]||[])element('circle',{cx:x,cy:y,r:2.3},by('pips'));
  by('solo').setAttribute('aria-pressed',String(mode==='computer'));
@@ -181,10 +190,83 @@ function roll(){
   if(!won&&mode==='computer'&&turn===1)timer=setTimeout(roll,620);
  },matchMedia('(prefers-reduced-motion: reduce)').matches?25:260);
 }
-by('roll').addEventListener('click',()=>{if(mode==='local'||turn===0)roll()});
-by('restart').addEventListener('click',restart);
-by('solo').addEventListener('click',()=>{if(mode!=='computer'){mode='computer';restart()}});
-by('local').addEventListener('click',()=>{if(mode!=='local'){mode='local';restart()}});
+const validPosition=value=>Number.isInteger(value)&&value>=0&&value<=100;
+function trustedState(value){
+ return value&&typeof value.sessionId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value.sessionId)&&
+  Number.isInteger(value.nextIndex)&&value.nextIndex>=0&&value.nextIndex<=160&&
+  validPosition(value.playerPosition)&&validPosition(value.computerPosition)&&
+  (value.winner===null||value.winner==='player'&&value.playerPosition===100||value.winner==='computer'&&value.computerPosition===100)&&
+  (value.finished===true||value.finished===false)&&(!value.winner||value.finished)&&
+  value.points===(value.winner==='player'?100:0)&&
+  (value.finished||Number.isSafeInteger(value.nextRollAt))&&
+  (!value.dice||[1,2,3,4,5,6].includes(value.dice.player)&&
+   (value.dice.computer===null||[1,2,3,4,5,6].includes(value.dice.computer)));
+}
+function post(type,body){parent.postMessage({type,...body},'*');}
+function claim(){
+ if(!hosted||hosted.winner!=='player'||submitting)return;
+ submitting=true;claimFailed=false;
+ post('kiro:verified-run-finish',{proof:{}});
+ paint();
+}
+function syncHosted(next,first){
+ if(!trustedState(next)||(!first&&(!hosted||hosted.sessionId!==next.sessionId||next.nextIndex<hosted.nextIndex)))return;
+ if(!first&&next.nextIndex===hosted.nextIndex&&!busy)return;
+ clearTimeout(timer);clearTimeout(paceTimer);
+ hosted=next;mode='computer';turn=0;busy=false;won=next.finished;
+ if(first){submitting=false;claimFailed=false;}
+ positions=[next.playerPosition,next.computerPosition];lastRoll=next.dice?.player||1;
+ const status=by('status'),badge=by('verified');
+ badge.hidden=false;
+ badge.textContent='Verified mode · 100 points for an exact win.';
+ if(won){
+  status.textContent=next.winner==='player'?'You reached 100! Saving 100 verified points.':
+   next.winner==='computer'?'Computer reached 100 first. No points earned.':'Roll limit reached. No points earned.';
+ }else if(next.dice){
+  const computer=next.dice.computer!==null?' Computer rolled '+next.dice.computer+'.':'';
+  status.textContent='You rolled '+next.dice.player+'.'+computer+' Your turn.';
+ }else status.textContent='Verified run ready. Roll to start.';
+ const wait=won?0:Math.max(0,Math.min(1200,next.nextRollAt-Date.now()));
+ pacePending=wait>0;
+ if(wait)paceTimer=setTimeout(()=>{pacePending=false;paint();},wait);
+ paint();
+ if(next.winner==='player')claim();
+}
+if(parent!==window)window.addEventListener('message',event=>{
+ if(event.source!==parent||!event.data||typeof event.data!=='object')return;
+ const message=event.data;
+ if(message.type==='kiro:verified-run-config'&&!hosted)syncHosted(message.challenge,true);
+ if(message.type==='kiro:verified-run-update'&&hosted){
+  if(typeof message.error==='string'&&busy){
+   busy=false;by('status').textContent=message.error.slice(0,160);paint();
+  }else syncHosted(message.state,false);
+ }
+ if(message.type==='kiro:verified-run-result'&&hosted){
+  if(busy&&typeof message.error==='string'){
+   busy=false;by('status').textContent=message.error.slice(0,160);paint();return;
+  }
+  if(!submitting)return;
+  submitting=false;
+  const r=message.result;
+  if(r&&r.points===100&&Number.isInteger(r.reward)&&r.reward>=0&&Number.isInteger(r.pendingPoints)&&r.pendingPoints>=0){
+   by('status').textContent='100 verified points saved.';
+   by('verified').textContent=r.reward>0?r.reward+' Kiro coin'+(r.reward===1?'':'s')+' added. '+r.pendingPoints+' points carried.':r.pendingPoints+' / 500 points toward your next Kiro coin.';
+  }else{
+   claimFailed=true;
+   by('status').textContent=typeof message.error==='string'?message.error.slice(0,160):'Points could not be saved. Try again.';
+  }
+  paint();
+ }
+});
+by('roll').addEventListener('click',()=>{
+ if(!hosted){if(mode==='local'||turn===0)roll();return;}
+ if(claimFailed){claim();return;}
+ if(busy||won||pacePending)return;
+ busy=true;paint();post('kiro:verified-run-input',{index:hosted.nextIndex});
+});
+by('restart').addEventListener('click',()=>{if(!hosted)restart()});
+by('solo').addEventListener('click',()=>{if(!hosted&&mode!=='computer'){mode='computer';restart()}});
+by('local').addEventListener('click',()=>{if(!hosted&&mode!=='local'){mode='local';restart()}});
 restart();
 </script>
 </body>
