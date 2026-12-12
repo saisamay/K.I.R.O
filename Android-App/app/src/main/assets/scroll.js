@@ -550,24 +550,52 @@ function grid(list,actions=false){
 }
 function syncGameActions(id){if(!d)return;for(const button of document.querySelectorAll('[data-action-game]')){if(button.dataset.actionGame!==id)continue;const key=button.dataset.actionKey;if(key==='share')continue;const active=d[key].includes(id);button.setAttribute('aria-pressed',String(active));button.disabled=key==='saved'&&(gameActionLocks.has(id)||(auth.hosted&&!model?.homeReady));}}
 function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','share']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
+function homeStories(){
+ const {panel,sheet}=openSheet('Stories');
+ const body=el('div','','home-stories');panel.append(body);
+ const load=async()=>{
+  body.replaceChildren(el('p','Loading stories…'));
+  try{
+   const result=await api('stories',{});
+   if(!sheet.isConnected)return;
+   body.replaceChildren();
+   for(const story of result.stories){
+    const game=games.find(item=>item.id===story.gameId);
+    if(!game){body.append(el('p',story.text));continue;}
+    const item=b('',()=>{closeSocialSheet();launch(game)});
+    item.append(gameArt(game),el('span',story.text||game.title));body.append(item);
+   }
+   if(!body.childElementCount)body.append(el('p','No current stories.'));
+  }catch{if(sheet.isConnected)body.replaceChildren(el('p','Could not load stories.'),b('Retry',load));}
+ };
+ load();
+}
 function showHome(){
- const root=wrap(),featured=ranked()[0],played=ranked().filter(game=>d.played[game.id]).sort((a,b)=>d.played[b.id]-d.played[a.id]);
- root.append(el('h1','Play something'));
- if(featured){
-  const hero=el('section','','kiro-home-hero');
-  hero.append(gameArt(featured,{lazy:false}),el('h2',featured.title),el('p',featured.description),b('Play '+featured.title,()=>launch(featured),'brand-button'));
-  root.append(hero);
-  if(loginMetrics.interactiveHomeMs===undefined){
-   const epoch=accessEpoch;requestAnimationFrame(()=>{if(epoch===accessEpoch&&route==='home')measure('interactiveHomeMs',interactiveFrom)});
-  }
+ const root=wrap(),feed=ranked();
+ root.classList.add('home-feed');
+ root.append(el('h1','Play something','kiro-visually-hidden'));
+ const toolbar=el('div','','home-links');
+ if(auth.hosted)toolbar.append(b('Stories',homeStories));
+ toolbar.append(iconButton('bookmark','Saved games',()=>go('saved')));
+ root.append(toolbar);
+ for(const [index,game] of feed.entries()){
+  const card=el('article','','home-game');
+  const creator=game.creator||'kiro';
+  const author=el('header','','home-creator');
+  author.append(avatarNode(creator),el('strong','@'+creator));
+  const cover=b('',()=>launch(game),'home-cover');
+  cover.setAttribute('aria-label','Play '+game.title);
+  cover.append(gameArt(game,{lazy:index!==0}));
+  const caption=el('div','','home-caption');
+  caption.append(el('h2',game.title),el('p',game.description));
+  card.append(author,cover,gameActions(game,'home-actions'),caption);
+  root.append(card);
  }
- const actions=el('div','','kiro-dashboard-actions');
- actions.append(b('Open Game Scroll',()=>go('scroll')),b('Create a game',showCreateSheet),b('Saved games',()=>go('saved')));
- root.append(actions);
- if(played.length)root.append(el('h2','Play again'),grid(played.slice(0,3)));
- const community=games.filter(game=>game.mogPublication).slice(0,3);
- if(community.length)root.append(el('h2','Community games'),grid(community));
- if(!featured){
+ const more=catalogueMore();if(more)root.append(more);
+ if(feed.length&&loginMetrics.interactiveHomeMs===undefined){
+  const epoch=accessEpoch;requestAnimationFrame(()=>{if(epoch===accessEpoch&&route==='home')measure('interactiveHomeMs',interactiveFrom)});
+ }
+ if(!feed.length){
   if(auth.hosted&&!model.catalog&&!model.failed.home)root.append(el('p','Loading games…'));
   else root.append(el('p',model?.failed.home?'Could not load games.':'No published games are available yet.'),b('Retry',()=>loadHome()));
  }
