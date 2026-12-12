@@ -48,8 +48,12 @@
       { id: 'hard', label: 'Hard · 10 words' }
     ],
     create(ctx) {
+      const verified=ctx.verified?.gameId==='word-connect'?ctx.verified:null;
+      const difficulty=verified?.difficulty ?? ctx.difficulty;
+      const actions=[];
+      const record=action=>{if(verified&&actions.length<=verified.maxActions)actions.push(action);};
       let level = 1;
-      let puzzle = R.levelFor(level, ctx.difficulty);
+      let puzzle = R.levelFor(level, difficulty);
       let wheel = [];
       let found = new Set();
       let bonusWords = new Set();
@@ -159,8 +163,8 @@
         progress.textContent = found.size + ' / ' + puzzle.words.length + ' words';
         bonusEl.textContent = 'Bonus ' + bonusWords.size;
         bonusLine.textContent = bonusWords.size ? 'Bonus: ' + Array.from(bonusWords).join(', ') : 'Bonus words: none yet';
-        hintBtn.disabled = hints >= (HINT_LIMIT[ctx.difficulty] || 2) || done || found.size === puzzle.words.length;
-        hintBtn.textContent = 'Hint ' + (hints) + '/' + (HINT_LIMIT[ctx.difficulty] || 2);
+        hintBtn.disabled = hints >= (HINT_LIMIT[difficulty] || 2) || done || found.size === puzzle.words.length;
+        hintBtn.textContent = 'Hint ' + (hints) + '/' + (HINT_LIMIT[difficulty] || 2);
         ctx.setScore(Math.max(0, found.size * 90 + bonusWords.size * 25 - hints * 30));
       }
 
@@ -239,6 +243,7 @@
           return;
         }
         if (puzzle.words.includes(word)) {
+          record(word);
           found.add(word);
           picked = [];
           ctx.sfx.good(); K.haptic(10);
@@ -251,6 +256,7 @@
           return;
         }
         if (R.isBonus(word, puzzle)) {
+          record(word);
           bonusWords.add(word);
           picked = [];
           ctx.sfx.good(); K.haptic(8);
@@ -273,7 +279,7 @@
         if (done) return;
         done = true; active = false;
         renderWords();
-        const score = R.scoreFor(found.size, bonusWords.size, hints, ctx.difficulty);
+        const score = R.scoreFor(found.size, bonusWords.size, hints, difficulty);
         ctx.setScore(score);
         ctx.sfx.win();
         setMsg('Every word found!', 'good');
@@ -285,16 +291,18 @@
           if (destroyed) return;
           ctx.finish({
             win: true, score, level,
-            detail: 'Found every target word with ' + bonusWords.size + ' bonus word' + (bonusWords.size === 1 ? '' : 's') + ' and ' + hints + ' hint' + (hints === 1 ? '' : 's') + '.'
+            detail: 'Found every target word with ' + bonusWords.size + ' bonus word' + (bonusWords.size === 1 ? '' : 's') + ' and ' + hints + ' hint' + (hints === 1 ? '' : 's') + '.',
+            ...(verified&&actions.length<=verified.maxActions?{proof:{actions:actions.slice()}}:{})
           });
         }, 600);
       }
 
       function useHint() {
-        if (!active || done || hints >= (HINT_LIMIT[ctx.difficulty] || 2)) return;
+        if (!active || done || hints >= (HINT_LIMIT[difficulty] || 2)) return;
         const remaining = puzzle.words.filter((word) => !found.has(word));
         if (!remaining.length) return;
         const word = remaining.sort((a, b) => a.length - b.length)[0];
+        record('?');
         hints++;
         found.add(word);
         picked = [];
@@ -318,10 +326,10 @@
 
       function startPuzzle(nextLevel) {
         level = nextLevel;
-        puzzle = R.levelFor(level, ctx.difficulty);
+        puzzle = R.levelFor(level, difficulty);
         const old = wrap.querySelector('.wc-win');
         if (old) old.remove();
-        wheel = R.shuffleLetters(puzzle.letters, K.rng('word:' + ctx.difficulty + ':' + level));
+        wheel = R.shuffleLetters(puzzle.letters, K.rng(verified?.seed ?? ('word:' + difficulty + ':' + level)));
         found = new Set(); bonusWords = new Set(); picked = []; hints = 0; done = false;
         ctx.setLevel(level);
         ctx.setScore(0);
@@ -331,11 +339,12 @@
 
       const engine = {
         start() {
+          if(verified){startPuzzle(verified.level);active=true;return;}
           const saved = ctx.saved;
           if (saved && Array.isArray(saved.found) && Number.isInteger(saved.level)) {
             level = Math.max(1, Number(saved.level) || 1);
-            puzzle = R.levelFor(level, ctx.difficulty);
-            wheel = R.shuffleLetters(puzzle.letters, K.rng('word:' + ctx.difficulty + ':' + level));
+            puzzle = R.levelFor(level, difficulty);
+            wheel = R.shuffleLetters(puzzle.letters, K.rng(verified?.seed ?? ('word:' + difficulty + ':' + level)));
             found = new Set(saved.found.filter((word) => puzzle.words.includes(word)));
             bonusWords = new Set(Array.isArray(saved.bonus) ? saved.bonus.filter((word) => R.isBonus(word, puzzle)) : []);
             picked = [];
@@ -352,8 +361,8 @@
         },
         pause() { active = false; ctx.save(); },
         resume() { active = true; },
-        reset() { startPuzzle(level); active = true; },
-        nextLevel() { startPuzzle(level + 1); active = true; return true; },
+        reset() { actions.length=0; startPuzzle(level); active = true; },
+        nextLevel() { if(verified)return false;startPuzzle(level + 1); active = true; return true; },
         serialize() {
           return { level, found: Array.from(found), bonus: Array.from(bonusWords), hints, done };
         },
