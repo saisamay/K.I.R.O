@@ -11,9 +11,11 @@ const {createTicTacToeVerifier}=require('./verified-tic-tac-toe.cjs');
 const {createMultiplicationVerifier}=require('./verified-multiplication.cjs');
 const {createBlockPuzzleRewardVerifier}=require('./verified-block-puzzle.cjs');
 const {createTowerStackVerifier}=require('./verified-tower-stack.cjs');
+const {createChessRewardVerifier}=require('./verified-chess.cjs');
 const {createWordConnectVerifier}=require('./verified-word-connect.cjs');
 
 const manifest=Object.freeze({
+ chess:{file:'rules.js',verifierId:'chess-solo-v1',sourceHash:'83fea0787d4638102a55a26921dd0bb3d26d1f07297fc4d87237ddc6f1a186cc'},
  'block-puzzle':{file:'rules.js',verifierId:'block-puzzle-v1',sourceHash:'25b4b26ca88101b66aed389ac5b35a6722d7072b78850edffc5ca4d804ace13c'},
  'tower-stack':{file:'engine.js',verifierId:'tower-stack-v1',sourceHash:'554538841054d20342c82b57912ec9a5ea0e097edede8a0dcd9fda862b0c7ede'},
  'multiplication-master':{file:'rules.js',verifierId:'multiplication-master-v1',sourceHash:'801d03514489b82a7b20fe7147e67963281d1a9789cf9466580e2214c48accc1'},
@@ -36,6 +38,8 @@ function createVerifiedBuiltins(db,{clock=Date.now,root=resolve(__dirname,'../..
    const impl=createSnakeVerifier(db,{clock});
    adapter={issue:async uid=>{const round=await impl.issue(uid,'normal');return {...round,maxTurns:Math.min(1000,round.maxTurns)};},
     verify:(uid,s,actions)=>impl.verify(uid,s,{ticks:actions[0],turns:actions.slice(1)})};
+  }else if(id==='chess'){
+   adapter=createChessRewardVerifier(db,{clock});
   }else if(id==='connect-four'){
    const impl=createConnectFourSessionVerifier(db,{clock,enforceCatalog:true});
    adapter={issue:uid=>impl.issue(uid),verify:(uid,s,actions)=>impl.verify(uid,s,{columns:actions})};
