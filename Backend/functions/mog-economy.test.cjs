@@ -186,3 +186,73 @@ test('MOG custom cover is atomically published, byte-bounded, kept through refin
  assert.equal(x.rows.get('games/'+update.gameId).thumbnailJpeg,coverJpeg(cover));
  assert.equal(x.rows.get('users/alice').coins,140);
 });
+
+function verifiedPointRun(x,sessionId,points,uid='alice'){
+ const run={policy:'verified-points-v1',uid,sessionId,gameId:'server-runner',versionId:'version-1',
+  verifierId:'runner-v1',issuedAt:x.clock()-100,expiresAt:x.clock()+30000};
+ run.verification={sessionId,gameId:run.gameId,versionId:run.versionId,verifierId:run.verifierId,points,at:x.clock()};
+ const key='users/'+uid+'/verifiedPointRuns/'+sessionId;
+ x.rows.set(key,run);
+ return {run,key};
+}
+
+test('verified points settle to whole coins at 499/500/999/1000; no client score route',async()=>{
+ const x=setup();
+ const totals=[];
+ for(const [points,expected] of [[499,0],[500,1],[999,1],[1000,2]]){
+  const id='test-'+points;
+  verifiedPointRun(x,id,points);
+  const preview=await x.economy.settleVerifiedPoints('alice',id);
+  assert.equal(preview.points,points);assert.equal(preview.reward,expected);
+  totals.push(preview.coins);
+ }
+ assert.deepEqual(totals,[0,1,2,4]);
+ assert.throws(()=>parseRequest({body:{sessionId:'test-500',points:999999},get:()=> 'application/json'},'verified-points-claim'),{status:404});
+ assert.throws(()=>parseRequest({body:{sessionId:'test-500',answers:Array(10).fill(0),points:1000},get:()=> 'application/json'},'math-claim'),{status:400});
+});
+
+test('verified points claims are private, atomic and singular even across days',async()=>{
+ const x=setup();const {run,key}=verifiedPointRun(x,'paid',1000);
+ await assert.rejects(x.economy.settleVerifiedPoints('bob','paid'),{status:404});
+ x.rows.set('users/bob/verifiedPointRuns/paid',run);
+ await assert.rejects(x.economy.settleVerifiedPoints('bob','paid'),{status:404});
+ const paid=await Promise.all([x.economy.settleVerifiedPoints('alice','paid'),x.economy.settleVerifiedPoints('alice','paid')]);
+ assert.ok(paid.every(r=>r.reward===2&&r.coins===2));
+ assert.equal(paid.filter(r=>r.alreadyClaimed).length,1);
+ assert.equal(x.rows.get('users/bob').coins,0);
+ assert.equal([...x.rows.keys()].filter(k=>k.startsWith('users/alice/ledger/points-')).length,1);
+ assert.equal(x.rows.get(key).settlement.reward,2);
+ x.advance(86400000);
+ assert.equal((await x.economy.settleVerifiedPoints('alice','paid')).alreadyClaimed,true);
+ assert.equal(x.rows.get('users/alice').coins,2);
+});
+
+test('only timely, server-versioned proof pays; points use existing daily cap and math rates do not change',async()=>{
+ const x=setup();
+ for(const [key,patch] of Object.entries({
+  'client-only':{verification:undefined},'wrong-game':{gameId:'other-game'},'wrong-version':{versionId:'version-2'},
+  'wrong-verifier':{verifierId:'other-verifier'},'late-proof':{expiresAt:x.clock()},
+  'not-issued':{issuedAt:x.clock()+10},'wrong-proof-session':{proofSession:'not-ours'},'negative':{points:-500},
+  'bad-points':{points:500.25}
+ })){
+  const {run,key:row}=verifiedPointRun(x,key,1000);
+  if(Object.hasOwn(patch,'proofSession'))run.verification.sessionId=patch.proofSession;
+  else if(Object.hasOwn(patch,'points'))run.verification.points=patch.points;
+  else Object.assign(run,patch);
+  x.rows.set(row,run);
+  await assert.rejects(x.economy.settleVerifiedPoints('alice',key),{status:409});
+ }
+ assert.equal(x.rows.get('users/alice').coins,0);
+ const quiz=await x.economy.startMath('alice','medium');
+ x.advance(9000);
+ assert.equal((await x.economy.claimMath('alice',quiz.sessionId,quiz.questions.map(([a,b])=>a*b))).reward,3);
+ verifiedPointRun(x,'big-score',10000);
+ assert.equal((await x.economy.settleVerifiedPoints('alice','big-score')).reward,12);
+ verifiedPointRun(x,'cap',500);
+ assert.equal((await x.economy.settleVerifiedPoints('alice','cap')).reward,0);
+ verifiedPointRun(x,'expired-claim',500);
+ x.advance(86400000);
+ await assert.rejects(x.economy.settleVerifiedPoints('alice','expired-claim'),{status:409});
+ assert.equal((await x.economy.settleVerifiedPoints('alice','cap')).reward,0);
+ assert.equal(x.rows.get('users/alice').coins,15);
+});

@@ -56,6 +56,40 @@ function createEconomy(db,clock=Date.now){
    t.set(ref(uid),{status:'credited',creditedAt:time},{merge:true});return {status:'credited'};
   });
  }
+ // Foundation only: no HTTP route, session issuer, evidence submission, or verifier
+ // is registered here. A trusted server adapter must issue the session and write its
+ // verified receipt after deriving the score from game-specific evidence, never from
+ // a claimed score, game JavaScript, or a game SDK event.
+ async function settleVerifiedPoints(uid,sessionId){
+  const validId=x=>typeof x==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(x);
+  if(!validId(uid)||!validId(sessionId))deny('Verified run unavailable',404);
+  const time=clock(),today=day(time);
+  const run=user(uid).collection('verifiedPointRuns').doc(sessionId);
+  return db.runTransaction(async t=>{
+   const [p,u,s]=await Promise.all([row(t,run),row(t,user(uid)),row(t,state(uid))]);
+   if(!p||!active(u)||p.uid!==uid||p.sessionId!==sessionId)deny('Verified run unavailable',404);
+   const earned=s?.rewardDay===today?s.rewardToday||0:0;
+   // The existing settled result is a receipt, not a request to pay again.
+   if(p.settlement?.policy==='verified-points-v1')return {
+    points:p.settlement.points,reward:p.settlement.reward,alreadyClaimed:true,coins:balance(u),gameEarned:earned
+   };
+   const v=p.verification;
+   if(p.policy!=='verified-points-v1'||!validId(p.gameId)||!validId(p.versionId)||
+      !validId(p.verifierId)||!Number.isSafeInteger(p.issuedAt)||!Number.isSafeInteger(p.expiresAt)||
+      p.expiresAt<=p.issuedAt||!v||v.gameId!==p.gameId||v.versionId!==p.versionId||
+      v.verifierId!==p.verifierId||v.sessionId!==sessionId||!Number.isSafeInteger(v.at)||
+      v.at<p.issuedAt||v.at>=p.expiresAt||v.at>time||time-v.at>=86400000||
+      !Number.isSafeInteger(v.points)||v.points<0||v.points>1000000)deny('Run has no valid verified points',409);
+   const amount=Math.min(Math.floor(v.points/500),Math.max(0,POLICY.gameDaily-earned));
+   let coins=balance(u);
+   if(amount>0){
+    coins=credit(t,uid,u,'points-'+hash(sessionId),amount,'Verified game points','game_reward',sessionId,time);
+    t.set(state(uid),{rewardDay:today,rewardToday:earned+amount,firstVerifiedAt:s?.firstVerifiedAt||time},{merge:true});
+   }
+   t.set(run,{settlement:{policy:'verified-points-v1',points:v.points,reward:amount,at:time}},{merge:true});
+   return {points:v.points,reward:amount,alreadyClaimed:false,coins,gameEarned:earned+amount};
+  });
+ }
  const difficulty={easy:{max:9,coins:1},medium:{max:15,coins:3},hard:{max:25,coins:5}};
  const mathGame=g=>g?.status==='approved'&&g.source==='builtin'&&Boolean(g.activeVersionId);
  const mathResponse=(p,time)=>({
@@ -93,6 +127,6 @@ function createEconomy(db,clock=Date.now){
    return {reward:amount,correct,coins,gameEarned:earned+amount};
   });
  }
- return {summary,refer,qualify,startMath,claimMath,user,state,ledger,row,credit};
+ return {summary,refer,qualify,startMath,claimMath,settleVerifiedPoints,user,state,ledger,row,credit};
 }
 module.exports={createEconomy,POLICY,balance,active,hash,day};
