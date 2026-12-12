@@ -3,19 +3,16 @@
  grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto;
  justify-items:center; overflow:auto; overscroll-behavior:contain;
  padding:max(10px,env(safe-area-inset-top)) clamp(12px,4vw,28px) max(20px,env(safe-area-inset-bottom));
- background:radial-gradient(ellipse at 74% 16%,#382656 0%,transparent 58%),linear-gradient(145deg,#191525 0%,#10121b 80%);
+ background:var(--canvas);
  color:var(--ink);
 }
-.kiro-call::before {
- content:""; position:fixed; z-index:-1; inset:11% max(8%,calc((100% - 650px)/2)) auto;
- height:42%; border:1px solid #76639166; border-radius:48%; transform:rotate(-18deg); pointer-events:none;
-}
+
 .call-header { grid-area:1/1; justify-self:stretch; width:min(100%,680px); margin-inline:auto; }
 .call-heading { grid-area:1/1; align-self:center; margin:0; font-size:1rem; letter-spacing:.035em; }
 .call-brand { grid-area:2/1; margin:8px 0 0; font-size:.72rem; letter-spacing:.12em; color:#d9bffb; text-transform:uppercase; font-weight:700; }
 .call-stage { grid-area:3/1; align-self:stretch; justify-self:stretch; min-height:0; position:relative; }
 .call-stage audio { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
-.call-stage video { position:absolute; border-radius:16px; object-fit:contain; background:#11111a; }
+.call-stage video { position:absolute; border-radius:16px; object-fit:contain; background:var(--canvas); }
 .call-stage video.call-remote-track { inset:0; width:100%; height:100%; }
 .call-stage video.call-local-track { z-index:1; width:min(30%,112px); aspect-ratio:3/4; object-fit:cover; right:7px; bottom:8px; border:2px solid #d1b3f5; }
 .call-stage video.call-track-muted { display:none; }
@@ -25,14 +22,14 @@
 .call-status,.call-duration { margin:0; font-size:1rem; color:#e2d6f0; }
 .call-duration { display:block; margin-top:6px; font-variant-numeric:tabular-nums; }
 .call-detail { max-width:34ch; margin:10px auto 0; color:#f0d8ed; font-size:.875rem; }
-.call-has-video .call-identity { align-self:start; margin-top:4px; border-radius:12px; background:#191525d9; max-width:70%; }
+.call-has-video .call-identity { align-self:start; margin-top:4px; border-radius:12px; background:rgb(12 16 20 / 85%); max-width:70%; }
 .call-has-video .call-avatar { display:none; }
 .call-has-video .call-name { font-size:1rem; }
 .call-has-video .call-status,.call-has-video .call-duration { font-size:.825rem; }
 .call-controls {
  grid-area:4/1; width:max-content; max-width:min(100%,650px); padding:8px;
  display:flex; flex-wrap:wrap; justify-content:center; gap:6px;
- background:#242034; border:1px solid #665776; border-radius:24px;
+ background:var(--surface); border:1px solid var(--line); border-radius:24px;
 }
 .call-control {
  display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
@@ -40,16 +37,16 @@
  color:#fbf4ff; font-size:.68rem; line-height:1.15; font-weight:650;
 }
 .call-control .kiro-icon { width:21px; height:21px; }
-.call-control[aria-pressed=true] { background:#504065; }
+.call-control[aria-pressed=true] { background:var(--raised); }
 .call-top-action { background:transparent; }
 .call-danger { color:#fff; background:#a92548; }
-.call-primary { color:#1d142a; background:#d4b5ff; }
+.call-primary { color:var(--accent-ink); background:var(--blue); }
 .call-dock-controls { display:none; }
 .kiro-call.call-minimized {
  inset:auto max(14px,env(safe-area-inset-right)) max(74px,calc(env(safe-area-inset-bottom) + 64px)) auto;
  padding:6px; grid-template-rows:1fr; align-items:center; justify-items:start;
  grid-template-columns:minmax(0,1fr) auto; column-gap:4px; width:min(288px,calc(100% - 28px)); overflow:hidden;
- border:1px solid #746185; border-radius:16px; box-shadow:0 5px 20px #0008; background:#211a31;
+ border:1px solid var(--line); border-radius:16px; box-shadow:0 5px 20px #0008; background:var(--surface);
 }
 .call-minimized::before,.call-minimized .call-header,.call-minimized .call-heading,.call-minimized .call-brand,.call-minimized .call-controls,.call-minimized .call-avatar,.call-minimized .call-detail { display:none; }
 .call-minimized .call-identity { grid-area:1/1; padding:5px 2px; text-align:left; width:100%; max-width:none; background:none; }

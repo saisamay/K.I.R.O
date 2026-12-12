@@ -560,7 +560,7 @@ function grid(list,actions=false){
  g.append(...list.map(game=>{if(!actions)return tile(game);const card=el('article','','kc-discover-card');card.append(tile(game),gameActions(game,'kc-card-actions'));return card}));return g;
 }
 function syncGameActions(id){if(!d)return;for(const button of document.querySelectorAll('[data-action-game]')){if(button.dataset.actionGame!==id)continue;const key=button.dataset.actionKey;if(key==='share')continue;const active=d[key].includes(id);button.setAttribute('aria-pressed',String(active));button.disabled=key==='saved'&&(gameActionLocks.has(id)||(auth.hosted&&!model?.homeReady));}}
-function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','share']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
+function gameActions(g,cls){const controls=el('div','',cls);controls.setAttribute('role','group');controls.setAttribute('aria-label','Actions for '+g.title);for(const [key,label,symbol] of [['liked','Like','heart'],['saved','Save','bookmark'],['share','Share','send']]){const x=b('',async()=>{if(key==='share'){await share(g);return}if(key==='saved'){const epoch=accessEpoch;await toggleSaved(g.id);if(epoch===accessEpoch&&d)message(d.saved.includes(g.id)?'Game saved.':'Game removed from saved games.');}else{d.liked=flip(d.liked,g.id);d.counts[g.genre]=Math.max(0,(d.counts[g.genre]||0)+(d.liked.includes(g.id)?1:-1));write();syncGameActions(g.id);}});x.dataset.actionGame=g.id;x.dataset.actionKey=key;x.setAttribute('aria-label',label);x.title=label;x.append(icon(symbol),el('span',label));if(key!=='share')x.setAttribute('aria-pressed',String(d[key].includes(g.id)));if(key==='saved'&&(gameActionLocks.has(g.id)||(auth.hosted&&!model?.homeReady)))x.disabled=true;controls.append(x)}return controls}
 function homeStories(){
  const {panel,sheet}=openSheet('Stories');
  const body=el('div','','home-stories');panel.append(body);
@@ -1150,7 +1150,11 @@ function showDiscover(){
  row.onsubmit=e=>{e.preventDefault();if(discoverState.mode==='players')findPlayer().catch(error=>message(error.message,true));};
  const notice=el('p','','fine');notice.id='notice';notice.setAttribute('role','status');
  const heading=el('h1','Discover','kiro-visually-hidden');
- root.append(heading,row,...(auth.hosted?[modes]:[]),cats,notice,body);
+ const filters=el('div','','discover-filters');
+ filters.append(...(auth.hosted?[modes]:[]),cats);
+ filters.hidden=!discoverState.query&&!discoverState.genre&&discoverState.mode==='games';
+ q.onfocus=()=>{filters.hidden=false;};
+ root.append(heading,row,filters,notice,body);
  refresh();
 }
 function showSaved(){
@@ -1215,7 +1219,7 @@ function showProfile(){
  root.append(actions);
  const tabs=el('div','','profile-mode kp-tabs');
  for(const [key,label,symbol] of [['published','Games','grid'],['saved','Saved','bookmark'],['activity','Activity','activity']]){
-  const x=b('',()=>profileTab(key));x.append(icon(symbol),el('span',label));x.setAttribute('aria-pressed',String(profilePanel===key));tabs.append(x);
+  const x=b('',()=>profileTab(key));x.setAttribute('aria-label',label);x.append(icon(symbol));x.setAttribute('aria-pressed',String(profilePanel===key));tabs.append(x);
  }
  root.append(tabs);
  const section=el('section','','kp-section');root.append(section,notice);

@@ -49,7 +49,7 @@ async function fixture(page){
    'call-current':{enabled:true,call:null},
    'call-start':{call:{id:'local-fixture',peerUid:friend.uid,peerName:friend.name,type:body.type,status:'ringing',ringingAt:now,incoming:false,expiresAt:now+45000}},
    'call-end':{call:{id:'local-fixture',status:'ended'}},
-   'call-history':{calls:[]},
+   'call-history':{calls:[]},'stories':{stories:[{text:'Puzzle night',gameId:'sudoku'}]},
    'dm-inbox':{items:[
     {id:'friend',status:'accepted',peer:friend,preview:'Try Sudoku!',lastMessageAt:now-60000,unread:true},
     {id:'friend2',status:'accepted',peer:{uid:'dash',name:'Dash',username:'dash'},lastMessageAt:now-120000},
@@ -106,6 +106,10 @@ async function run(){
   assert.equal(await page.locator('.reel').count(),0);
   assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/engines/'))),false);
   await capture('home');
+  await button('Stories').click();
+  await page.getByRole('dialog',{name:'Stories'}).getByRole('button',{name:'Puzzle night'}).click();
+  await page.locator('#playing').getByText('Sudoku',{exact:true}).waitFor();
+  await button('Close game').click();
   // Content viewport below Samsung's status inset and above its gesture strip.
   const sample=await browser.newPage({viewport:{width:411,height:844},deviceScaleFactor:2.625,isMobile:true,hasTouch:true});
   try {
@@ -145,6 +149,7 @@ async function run(){
    assert.ok(tabs.x>=0&&tabs.x+tabs.width<=width+1,width+'px navigation overflow');
   }
   await page.setViewportSize({width:390,height:844});
+  await page.getByLabel('Search games or players').focus();
   await page.getByLabel('Game category').selectOption('Puzzle');
   assert.ok(await page.locator('.kiro-discover .tile').count()<15);
   await page.getByLabel('Game category').selectOption('');
@@ -159,6 +164,7 @@ async function run(){
    await page.locator('.kc-stage > :not(.kc-loading):not(.kc-intro)').first().waitFor();
    await button('Close game').click();
   }
+  await page.getByLabel('Search games or players').focus();
   await button('Players').click();
   await page.getByLabel('Search games or players').fill('orbit_racer');
   await button('Search players').click();
