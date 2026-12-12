@@ -3,6 +3,7 @@ package com.afterglow.arcade
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -45,7 +46,8 @@ internal object StagingAccessLink {
 class EmailQaActivity : ComponentActivity() {
     private var web: WebView? = null
     private val origin get() = BuildConfig.CLUB_URL
-    private val pageColor = Color.rgb(17, 15, 28)
+    // The native insets are outside the WebView and must match its black canvas.
+    private val pageColor get() = getColor(R.color.kiro_chrome_edge)
     private val front = Color.rgb(247, 244, 255)
     private val accent = Color.rgb(198, 180, 255)
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
@@ -71,6 +73,7 @@ class EmailQaActivity : ComponentActivity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         showAccess()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
