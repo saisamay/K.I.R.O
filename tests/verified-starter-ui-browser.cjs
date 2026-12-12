@@ -41,7 +41,7 @@ const serve=http.createServer((req,res)=>{
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));if(process.env.KIRO_DEBUG){page.on('console',m=>console.log('console:',m.text().slice(0,300)));page.on('requestfailed',r=>console.log('request failed:',r.url(),r.failure()));}page.setDefaultTimeout(11000);
   await page.route('**/scroll-firebase.js',r=>r.fulfill({contentType:'application/javascript',body:endpoints}));
-  await page.addInitScript(()=>{window.gameHost={postMessage(){}}});
+  await page.addInitScript(()=>{if(window.top===window)window.gameHost={postMessage(){}}});
   await page.goto('http://127.0.0.1:'+serve.address().port+'/scroll.html');
   await page.locator('.home-feed').waitFor();
   await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
@@ -71,7 +71,8 @@ const serve=http.createServer((req,res)=>{
    assert.ok(body);
    assert.deepEqual(Object.keys(body).sort(),['gameId','proof','sessionId']);
    assert.deepEqual(Object.keys(body.proof).sort(),id==='canopy-climb'?[]:['endTick','jumps']);
-   assert.equal(await frame.locator('body').evaluate(()=>self.origin==='null'),true);
+   assert.deepEqual(await frame.locator('body').evaluate(()=>[self.origin,typeof window.gameHost]),['null','undefined']);
+   await dialog.getByRole('button',{name:'New verified round',exact:true}).waitFor();
    await dialog.getByRole('button',{name:'Close game',exact:true}).tap();
    await dialog.waitFor({state:'hidden'});
    console.log('PASS: '+title+' routes a sandboxed action through the common verified wallet path');

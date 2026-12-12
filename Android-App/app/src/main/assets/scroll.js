@@ -1850,6 +1850,9 @@ async function runVerifiedStarter(game,current){
   let busy=false,claimed=false,nextIndex=Number.isSafeInteger(challenge.nextIndex)?challenge.nextIndex:0;
   const packet=(type,fields={})=>{if(current())frame.contentWindow?.postMessage({type,...fields},'*')};
   const identity={gameId:game.verifiedId,sessionId:challenge.sessionId};
+  const replay=b('New verified round',()=>launch(game,'practice',null),'brand-button');
+  replay.style.minHeight='44px';
+  const allowReplay=()=>{if(!replay.isConnected)stage.append(replay);};
   const listener=async e=>{
    if(e.source!==frame.contentWindow||e.origin!=='null'||!current()||busy||!e.data||typeof e.data!=='object')return;
    const msg=e.data;
@@ -1858,6 +1861,7 @@ async function runVerifiedStarter(game,current){
     try{const r=await api('verified-play-input',{...identity,index:nextIndex});
      if(!current())return;if(r.state?.sessionId!==identity.sessionId||r.state.nextIndex!==nextIndex+1)throw Error('Round changed');
      nextIndex=r.state.nextIndex;packet('kiro:verified-run-update',{state:r.state});
+     if(r.state.finished&&r.state.winner!=='player')allowReplay();
     }catch(err){packet('kiro:verified-run-update',{error:err.status===429?'Slow down before rolling again.':'Could not verify that roll. Try again.'});}
     finally{busy=false;}
     return;
@@ -1874,7 +1878,7 @@ async function runVerifiedStarter(game,current){
    try{const {result}=await api('verified-play-finish',{...identity,proof});
     if(!current())return;
     if(!result||!Number.isSafeInteger(result.points)||!Number.isSafeInteger(result.reward)||!Number.isSafeInteger(result.pendingPoints))throw Error('Result unavailable');
-    claimed=true;
+    claimed=true;allowReplay();
     if(Number.isSafeInteger(result.coins)&&model?.profile){model.profile.coins=result.coins;cache.drop('home');}
     packet('kiro:verified-run-result',{result:{points:result.points,reward:result.reward,pendingPoints:result.pendingPoints}});
    }catch(err){packet('kiro:verified-run-result',{error:'Could not confirm the result. Check the wallet before retrying.'});}
@@ -1882,7 +1886,7 @@ async function runVerifiedStarter(game,current){
   };
   window.addEventListener('message',listener);
   verifiedStarterStop=()=>{window.removeEventListener('message',listener);frame.onload=null;frame.remove();verifiedStarterStop=null;};
-  frame.onload=()=>packet('kiro:verified-run-config',{challenge});
+  frame.onload=()=>{packet('kiro:verified-run-config',{challenge});if(challenge.finished&&challenge.winner!=='player')allowReplay();};
   frame.srcdoc=prefix+html.replace(/^\s*<!doctype\s+html\s*>/i,'');
   stage.replaceChildren(frame);status.textContent='Verified round · 500 points earn 1 coin.';
  }catch(err){fail(err.message||'Could not open verified play.');}
