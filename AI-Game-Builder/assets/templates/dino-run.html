@@ -113,10 +113,104 @@ function draw(){
  c.restore();c.restore();
 }
 function say(x){by('status').textContent=x}
+const fixedDino=(()=>{
+// BEGIN FIXED DINO RUNTIME
+const HZ=60;
+const MAX_TICKS=90*HZ;
+const MILLION=1000000;
+const DINO_X=220000, HIT_WINDOW=42000;
+
+// Mulberry32 with unsigned integer output; no time, viewport or browser state.
+function randomFor(seed){
+ let s=seed>>>0;
+ return ()=>{
+  s=(s+0x6D2B79F5)>>>0;
+  let t=s;
+  t=Math.imul(t^(t>>>15),t|1);
+  t^=t+Math.imul(t^(t>>>7),t|61);
+  return (t^(t>>>14))>>>0;
+ };
+}
+
+// Replay contract: ticks are 1-indexed, jump at tick start if grounded, advance
+// travel/physics, then move/check seeded props. Height is millionths of board H,
+// prop position millionths of board W. Frames may interpolate, never advance
+// the rules. Starter HTML currently uses its own practice-only timing.
+function createDinoSimulation(seed){
+ if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Invalid Dino seed');
+ const random=randomFor(seed);
+ let tick=0,p=0,v=0,travel=0,orbs=0,nextSpawn=84,props=[],finish=null;
+ const snapshot=()=>({tick,p,travel,orbs,score:Math.floor(travel/(MILLION*3))+25*orbs,finish});
+ function step(jump=false){
+  if(finish||typeof jump!=='boolean'||(jump&&(p!==0||v!==0)))throw new RangeError('Invalid Dino tick');
+  tick++;
+  if(jump)v=16000;
+  travel+=Math.floor((110*MILLION+Math.min(125*MILLION,Math.floor(travel*33/1000)))/HZ);
+  const pace=Math.floor((290000+Math.min(350000,Math.floor(travel*3/10000)))/HZ);
+  if(tick===nextSpawn){
+   props.push({x:1120000,orb:random()<1288490189});
+   nextSpawn+=67+(random()%36);
+  }
+  if(p>0||v>0){v-=667;p=Math.max(0,p+v);if(!p)v=0;}
+  for(const prop of props){
+   prop.x-=pace;
+   if(Math.abs(prop.x-DINO_X)>HIT_WINDOW)continue;
+   if(prop.orb&&p>70000&&p<310000){prop.x=-MILLION;orbs++;}
+   if(!prop.orb&&p<105000){finish='collision';break;}
+  }
+  props=props.filter(prop=>prop.x>-120000);
+  if(!finish&&tick===MAX_TICKS)finish='time-limit';
+  return snapshot();
+ }
+ function renderSnapshot(){return {...snapshot(),props:props.map(({x,orb})=>({x,orb}))};}
+ return {step,snapshot,renderSnapshot};
+}
+// END FIXED DINO RUNTIME
+return {HZ,MAX_TICKS,createDinoSimulation};
+})();
+const parentOrigin=location.protocol==='https:'||location.protocol==='http:'?location.origin:null;
+let verifiedConfig=null,verifiedRun=null,verifiedJumps=[],queuedJump=false,fixedAccumulator=0;
+window.addEventListener('message',event=>{
+ const data=event.data, challenge=data?.challenge;
+ if(!parentOrigin||event.origin!==parentOrigin||event.source!==parent||parent===window||
+    data?.type!=='kiro:verified-run-config'||running||verifiedRun||verifiedConfig||
+    challenge?.gameId!=='dino-run-starter'||challenge.versionId!=='v1'||challenge.verifierId!=='dino-fixed-v1'||
+    challenge.tickRate!==fixedDino.HZ||challenge.maxTicks!==fixedDino.MAX_TICKS||
+    !Number.isSafeInteger(challenge.seed)||challenge.seed<0||challenge.seed>0xffffffff||
+    !Number.isSafeInteger(challenge.expiresAt)||challenge.expiresAt<=Date.now()||
+    !/^[a-f0-9]{64}$/.test(challenge.sourceHash||'')||!/^[-_A-Za-z0-9]{1,128}$/.test(challenge.sessionId||''))return;
+ verifiedConfig=challenge;
+ buttons.action.textContent='Start verified run';
+ say('Verified run ready · jump over barriers and collect energy orbs.');
+});
+function stepVerified(dt){
+ fixedAccumulator+=dt*fixedDino.HZ;
+ while(fixedAccumulator>=1){
+  fixedAccumulator--;
+  const before=verifiedRun.snapshot(),jump=queuedJump&&before.p===0;
+  queuedJump=false;
+  const next=verifiedRun.step(jump);
+  if(jump)verifiedJumps.push(next.tick);
+  if(next.finish){
+   finish();
+   by('caption').textContent=next.score+' points · '+next.orbs+' energy orbs';
+   say('Verified run finished · sending proof for review.');
+   parent.postMessage({type:'kiro:verified-run-finish',proof:{endTick:next.tick,jumps:verifiedJumps}},parentOrigin);
+   break;
+  }
+ }
+ const now=verifiedRun.renderSnapshot();
+ travel=now.travel/1000000;p=now.p/1000000;orbs=now.orbs;score=now.score;
+ spawns=now.props.map(entry=>({x:entry.x/1000000,kind:entry.orb?'orb':'barrier'}));
+ by('score').textContent=score;
+ if(now.finish){best=Math.max(best,score);by('best').textContent=best;buttons.action.textContent='Play practice';}
+}
+
 function finish(){over=true;running=false;best=Math.max(best,score);by('best').textContent=best;by('panel').hidden=false;by('banner').textContent='Run complete';by('caption').textContent=score+' points · '+orbs+' energy orbs';buttons.action.textContent='Try again';buttons.hold.disabled=true;say('Practice result saved for this open game only.');}
 function frame(t){
  const dt=Math.min(.045,(t-(stamp||t))/1000);stamp=t;
  if(!running||paused){requestAnimationFrame(frame);return;}
+ if(verifiedRun){stepVerified(dt);draw();requestAnimationFrame(frame);return;}
  if(running&&!paused){
   travel+=dt*(110+Math.min(125,travel*.033));
   const pace=.29+Math.min(.35,travel*.0003);
@@ -134,8 +228,8 @@ function frame(t){
  }
  draw();requestAnimationFrame(frame);
 }
-function start(){travel=0;score=0;orbs=0;spawns=[];next=1.4;p=0;v=0;over=false;paused=false;running=true;by('score').textContent='0';by('panel').hidden=true;buttons.action.textContent='Jump';buttons.hold.textContent='Pause';buttons.hold.disabled=false;say('Jump over the next barrier.');draw();}
-function action(){if(!running||over){start();return}if(!paused&&p===0&&v===0){v=.96;say('Jumping.');}}
+function start(){verifiedRun=verifiedConfig&&Date.now()<verifiedConfig.expiresAt?fixedDino.createDinoSimulation(verifiedConfig.seed):null;verifiedConfig=null;verifiedJumps=[];queuedJump=false;fixedAccumulator=0;travel=0;score=0;orbs=0;spawns=[];next=1.4;p=0;v=0;over=false;paused=false;running=true;by('score').textContent='0';by('panel').hidden=true;buttons.action.textContent='Jump';buttons.hold.textContent='Pause';buttons.hold.disabled=false;say('Jump over the next barrier.');draw();}
+function action(){if(!running||over){start();return}if(!paused&&p===0&&v===0){if(verifiedRun)queuedJump=true;else v=.96;say('Jumping.');}}
 function pause(){if(!running)return;paused=!paused;buttons.hold.textContent=paused?'Resume':'Pause';if(paused){by('panel').hidden=false;by('banner').textContent='Paused';by('caption').textContent='Tap Resume to keep running.';}else by('panel').hidden=true;say(paused?'Run paused.':'Run resumed.');}
 buttons.action.addEventListener('click',action);buttons.hold.addEventListener('click',pause);canvas.addEventListener('pointerdown',action);
 window.addEventListener('keydown',e=>{if(![' ','ArrowUp','p'].includes(e.key)||e.target.tagName==='BUTTON')return;e.preventDefault();if(e.key==='p')pause();else if(!e.repeat)action()});

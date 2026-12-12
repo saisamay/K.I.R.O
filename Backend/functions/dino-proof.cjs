@@ -4,13 +4,10 @@
 // an approved registration matching the reviewed Dino binary, never an HTML
 // copy, matching title, user-selected version, or sandbox play result.
 const {createHash, randomInt, randomUUID}=require('node:crypto');
-const RULES='kiro:dino-run:fixed-v1';
-const HZ=60;
-const MAX_TICKS=90*HZ;
+const {HZ,MAX_TICKS,createDinoSimulation:createFixedDinoSimulation}=require('./dino-fixed-runtime.cjs');
+const RULES='dino-fixed-v1';
 const MAX_JUMPS=120;
 const MAX_SESSION_MS=12*60*1000;
-const MILLION=1000000;
-const DINO_X=220000, HIT_WINDOW=42000;
 const id=s=>typeof s==='string'&&/^[0-9A-Za-z_-]{1,128}$/.test(s);
 const digest=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const utc=n=>Number.isSafeInteger(n)&&n>=0;
@@ -21,49 +18,11 @@ class DinoProofError extends Error {
 }
 function invalid(){throw new DinoProofError();}
 
-// Mulberry32 with unsigned integer output; no time, viewport or browser state.
-function randomFor(seed){
- let s=seed>>>0;
- return ()=>{
-  s=(s+0x6D2B79F5)>>>0;
-  let t=s;
-  t=Math.imul(t^(t>>>15),t|1);
-  t^=t+Math.imul(t^(t>>>7),t|61);
-  return (t^(t>>>14))>>>0;
- };
-}
-
-// Replay contract: ticks are 1-indexed, jump at tick start if grounded, advance
-// travel/physics, then move/check seeded props. Height is millionths of board H,
-// prop position millionths of board W. Frames may interpolate, never advance
-// the rules. Starter HTML currently uses its own practice-only timing.
 function createDinoSimulation(seed){
- if(!isSeed(seed))invalid();
- const random=randomFor(seed);
- let tick=0,p=0,v=0,travel=0,orbs=0,nextSpawn=84,props=[],finish=null;
- const snapshot=()=>({tick,p,travel,orbs,score:Math.floor(travel/(MILLION*3))+25*orbs,finish});
- function step(jump=false){
-  if(finish||typeof jump!=='boolean'||(jump&&(p!==0||v!==0)))invalid();
-  tick++;
-  if(jump)v=16000;
-  travel+=Math.floor((110*MILLION+Math.min(125*MILLION,Math.floor(travel*33/1000)))/HZ);
-  const pace=Math.floor((290000+Math.min(350000,Math.floor(travel*3/10000)))/HZ);
-  if(tick===nextSpawn){
-   props.push({x:1120000,orb:random()<1288490189});
-   nextSpawn+=67+(random()%36);
-  }
-  if(p>0||v>0){v-=667;p=Math.max(0,p+v);if(!p)v=0;}
-  for(const prop of props){
-   prop.x-=pace;
-   if(Math.abs(prop.x-DINO_X)>HIT_WINDOW)continue;
-   if(prop.orb&&p>70000&&p<310000){prop.x=-MILLION;orbs++;}
-   if(!prop.orb&&p<105000){finish='collision';break;}
-  }
-  props=props.filter(prop=>prop.x>-120000);
-  if(!finish&&tick===MAX_TICKS)finish='time-limit';
-  return snapshot();
- }
- return {step,snapshot};
+ try {
+  const sim=createFixedDinoSimulation(seed);
+  return {...sim,step(jump){try{return sim.step(jump)}catch(error){if(error instanceof RangeError)invalid();throw error}}};
+ } catch(error){if(error instanceof RangeError)invalid();throw error}
 }
 
 // Strict evidence shape: no client score, identity, seed, timestamp or version.
@@ -117,6 +76,8 @@ function issueDinoChallenge(uid,registration,{clock=Date.now,newId=randomUUID,
 // trusted registration. Replay proves deterministic score, NOT that a human
 // produced the legal jumps. Live rewards require server-side eligibility,
 // anti-farming, transactional single-use settlement, and trusted assets.
+const proofHash=(uid,sessionId,registration,evidence)=>createHash('sha256').update(JSON.stringify(
+ [RULES,uid,sessionId,registration.versionId,registration.sourceHash,evidence.endTick,evidence.jumps])).digest('hex');
 function validateDinoProof(uid,sessionId,registration,record,payload,{clock=Date.now}={}){
  checkRegistration(registration);
  const now=clock(),evidence=inspectEvidence(payload);
@@ -127,9 +88,84 @@ function validateDinoProof(uid,sessionId,registration,record,payload,{clock=Date
     record.expiresAt!==record.issuedAt+MAX_SESSION_MS||!utc(now)||now<record.issuedAt||
     now>=record.expiresAt||(now-record.issuedAt)*HZ<evidence.endTick*1000)invalid();
  const result=replayDino(record.seed,evidence);
- const evidenceHash=createHash('sha256').update(JSON.stringify([RULES,uid,sessionId,registration.versionId,registration.sourceHash,evidence.endTick,evidence.jumps])).digest('hex');
+ const evidenceHash=proofHash(uid,sessionId,registration,evidence);
  return {sessionId,gameId:record.gameId,versionId:record.versionId,sourceHash:record.sourceHash,
   verifierId:RULES,evidenceHash,...result};
 }
 
-module.exports={RULES,HZ,MAX_TICKS,MAX_JUMPS,MAX_SESSION_MS,DinoProofError,createDinoSimulation,replayDino,issueDinoChallenge,validateDinoProof};
+const {deny}=require('./request.cjs');
+const POLICY='verified-points-v1';
+const COOLDOWN_MS=15000;
+const isAccount=u=>u?.accountStatus==='active'&&u.onboardingComplete===true;
+
+function createDinoRewardVerifier(db, trustedRegistration, {clock=Date.now,newId=randomUUID,
+  newSeed=()=>randomInt(0x100000000)}={}){
+ checkRegistration(trustedRegistration);
+ // Only a separately hosted first-party build is eligible. Existing MOG uploads
+ // lack the trusted engine handshake and can never become eligible by name.
+ if(trustedRegistration.trustedFirstParty!==true||trustedRegistration.gameId!=='dino-run-starter'||
+    trustedRegistration.versionId!=='v1')throw new TypeError('Pinned first-party Dino registration required');
+ const registration=Object.freeze({...trustedRegistration});
+ const account=uid=>db.collection('users').doc(uid);
+ const run=(uid,sid)=>account(uid).collection('verifiedPointRuns').doc(sid);
+ const current=uid=>account(uid).collection('rewardChallenges').doc(registration.gameId);
+ const read=async(t,ref)=>(await t.get(ref)).data();
+ const validScope=(p,uid,sid)=>p?.uid===uid&&p?.sessionId===sid&&p?.policy===POLICY&&
+  p?.verifierId===RULES&&p?.gameId===registration.gameId&&p?.versionId===registration.versionId&&
+  p?.sourceHash===registration.sourceHash&&isSeed(p.seed)&&utc(p.issuedAt)&&utc(p.expiresAt)&&
+  p.expiresAt===p.issuedAt+MAX_SESSION_MS;
+ const asChallenge=p=>({sessionId:p.sessionId,gameId:p.gameId,versionId:p.versionId,sourceHash:p.sourceHash,
+  verifierId:RULES,seed:p.seed,expiresAt:p.expiresAt,tickRate:HZ,maxTicks:MAX_TICKS});
+ async function issue(uid){
+  if(!id(uid))deny('Dino challenge unavailable',404);
+  const now=clock();
+  return db.runTransaction(async t=>{
+   const ref=current(uid);
+   const [u,c]=await Promise.all([read(t,account(uid)),read(t,ref)]);
+   if(!isAccount(u))deny('Dino challenge unavailable',404);
+   if(id(c?.sessionId)){
+    const previous=await read(t,run(uid,c.sessionId));
+    if(validScope(previous,uid,c.sessionId)&&previous.issuedAt<=now){
+     if(!previous.verification&&previous.expiresAt>now)return asChallenge(previous);
+     if(previous.verification?.at+COOLDOWN_MS>now)deny('Wait before starting another Dino run',429);
+    }
+   }
+   const {record,publicChallenge}=issueDinoChallenge(uid,registration,{clock:()=>now,newSeed,newId});
+   t.create(run(uid,record.sessionId),{...record,policy:POLICY});
+   t.set(ref,{sessionId:record.sessionId});
+   return publicChallenge;
+  });
+ }
+ async function verify(uid,sessionId,payload){
+  if(!id(uid)||!id(sessionId))deny('Dino challenge unavailable',404);
+  let evidence;
+  try { evidence=inspectEvidence(payload); } catch(error){
+   if(error instanceof DinoProofError)deny('Invalid Dino replay evidence',400);
+   throw error;
+  }
+  const now=clock();
+  return db.runTransaction(async t=>{
+   const ref=run(uid,sessionId);
+   const [u,p,c]=await Promise.all([read(t,account(uid)),read(t,ref),read(t,current(uid))]);
+   if(!isAccount(u)||!validScope(p,uid,sessionId))deny('Dino challenge unavailable',404);
+   // A retry of the same verified proof stays idempotent afterward, including
+   // when the next challenge was issued or the original play window ended.
+   if(p.verification){
+    const hash=proofHash(uid,sessionId,registration,evidence);
+    if(p.verification.evidenceHash!==hash)deny('Dino challenge already verified with different jumps',409);
+    return {sessionId,points:p.verification.points,alreadyVerified:true};
+   }
+   if(c?.sessionId!==sessionId)deny('Dino challenge replaced',409);
+   let result;
+   try { result=validateDinoProof(uid,sessionId,registration,p,evidence,{clock:()=>now}); }
+   catch(error){if(error instanceof DinoProofError)deny('Dino run could not be verified',409);throw error;}
+   t.set(ref,{verification:{sessionId,gameId:p.gameId,versionId:p.versionId,verifierId:RULES,
+    at:now,points:result.score,evidenceHash:result.evidenceHash,endTick:result.endTick,
+    orbs:result.orbs,finish:result.finish}},{merge:true});
+   return {sessionId,points:result.score,alreadyVerified:false};
+  });
+ }
+ return {issue,verify};
+}
+
+module.exports={RULES,HZ,MAX_TICKS,MAX_JUMPS,MAX_SESSION_MS,DinoProofError,createDinoSimulation,replayDino,issueDinoChallenge,validateDinoProof,createDinoRewardVerifier,COOLDOWN_MS};
