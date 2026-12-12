@@ -330,7 +330,7 @@ async function run() {
       }
       console.log('BROWSER (not WebView) 15/15 opened from Discover, Saved games and shared links.');
       await page.evaluate(()=>window.KiroEnableNativeMogPreview(true,1));
-      await tap(page.locator('#screen'), community.title);
+      await tap(page.locator('#screen'), 'Play '+community.title);
       await page.waitForFunction(()=>window.previewPackets.length===1);
       assert.equal(await player.getAttribute('data-runtime'),'isolated');
       assert.equal(await player.getAttribute('data-capabilities'),'close restart');
