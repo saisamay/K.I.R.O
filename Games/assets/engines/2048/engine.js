@@ -45,7 +45,10 @@
     howTo: 'Swipe or use arrow keys. Equal tiles merge once per move and a new tile appears. Reach 2048, then keep going for a higher score. Undo steps back one move.',
     difficulties: [{ id: 'normal', label: 'Classic 4×4' }],
     create(ctx) {
-      let board = R.newBoard(Math.random);
+      const verified = ctx.verified?.gameId === '2048' ? ctx.verified : null;
+      const actions = [];
+      let roundRandom = verified ? K.rng(verified.seed) : Math.random;
+      let board = [];
       let score = 0, best = 0, won = false, over = false;
       let undoStack = [];
       let active = false, destroyed = false;
@@ -98,14 +101,15 @@
         });
         bestEl.textContent = 'Best tile ' + (max || 2);
         bestScoreEl.textContent = 'Best score ' + bestScore;
-        undoBtn.disabled = !undoStack.length || over;
+        undoBtn.disabled = Boolean(verified) || !undoStack.length || over;
         ctx.setScore(score);
       }
 
       function shift(direction) {
         if (!active || over) return;
-        const result = R.move(board, direction, Math.random);
+        const result = R.move(board, direction, roundRandom);
         if (!result.moved) return;
+        if (verified && actions.length <= verified.maxActions) actions.push(direction);
         undoStack.push({ board: board.slice(), score, won });
         if (undoStack.length > 24) undoStack.shift();
         board = result.board;
@@ -129,14 +133,15 @@
           ctx.finish({
             win: won || max >= 2048,
             score,
-            detail: (won ? 'You reached 2048! ' : 'No moves left. ') + 'Best tile ' + max + '.'
+            detail: (won ? 'You reached 2048! ' : 'No moves left. ') + 'Best tile ' + max + '.',
+            ...(verified && actions.length <= verified.maxActions ? {proof:{actions:actions.slice()}} : {})
           });
         }
         ctx.save();
       }
 
       undoBtn.addEventListener('click', () => {
-        if (!active || !undoStack.length) return;
+        if (verified || !active || !undoStack.length) return;
         const last = undoStack.pop();
         board = last.board; score = last.score; won = last.won; over = false;
         msg.textContent = 'Move undone.';
@@ -155,7 +160,7 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && Array.isArray(saved.board) && saved.board.length === 16 && saved.board.every((v) => Number.isFinite(v) && v >= 0)) {
             board = saved.board.slice();
             score = Math.max(0, Number(saved.score) || 0);
@@ -164,16 +169,16 @@
             over = Boolean(saved.over);
             previousMax = R.highest(board);
           } else {
-            board = R.newBoard(Math.random); score = 0; won = false; over = false;
+            board = R.newBoard(roundRandom); score = 0; won = false; over = false;
           }
           active = true;
           render();
           msg.textContent = over ? 'This board has ended. Replay from the results screen.' : (won ? '2048 reached — keep going.' : 'Swipe the board or use arrow keys.');
-          ctx.setStatus('Merge tiles to reach 2048.', 2200);
+          ctx.setStatus(verified ? 'Verified round. Undo is off for this round.' : 'Merge tiles to reach 2048.', 2200);
         },
         pause() { active = false; ctx.save(); },
         resume() { active = true; },
-        reset() { board = R.newBoard(Math.random); score = 0; won = false; over = false; undoStack = []; previousMax = 0; active = true; render(); },
+        reset() { if (verified) { roundRandom=K.rng(verified.seed); actions.length=0; } board = R.newBoard(roundRandom); score = 0; won = false; over = false; undoStack = []; previousMax = 0; active = true; render(); },
         serialize() { return { board: board.slice(), score, won, over, bestScore }; },
         destroy() { destroyed = true; active = false; document.removeEventListener('keydown', key); wrap.remove(); }
       };

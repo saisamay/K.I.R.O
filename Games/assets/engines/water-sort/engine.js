@@ -53,7 +53,11 @@
       let undoStack = [];
       let solved = false;
       let active = false, destroyed = false, busy = false;
-      let seed = K.hash32('water:' + ctx.difficulty + ':1');
+      const verified = ctx.verified?.gameId === 'water-sort' ? ctx.verified : null;
+      const actions = [];
+      let hintsRecorded = 0;
+      const record = action => { if(verified && actions.length <= verified.maxActions) actions.push(action); };
+      let seed = verified?.seed ?? K.hash32('water:' + ctx.difficulty + ':1');
 
       const wrap = K.el('div', 'ws');
       const head = K.el('div', 'ws-head');
@@ -96,7 +100,7 @@
         movesEl.textContent = 'Moves ' + moves;
         levelEl.textContent = 'Level ' + level;
         undoBtn.disabled = !undoStack.length || solved;
-        hintBtn.disabled = solved || busy;
+        hintBtn.disabled = solved || busy || Boolean(verified && hintsRecorded >= verified.maxHints);
         resetBtn.disabled = solved;
         ctx.setScore(Math.max(0, 120 + level * 40 - moves * 2 - hintsUsed * 20));
       }
@@ -130,6 +134,7 @@
           render();
           return;
         }
+        record([from,index]);
         undoStack.push({ tubes: R.clone(tubes), moves, hintsUsed });
         if (undoStack.length > 80) undoStack.shift();
         tubes = result.tubes;
@@ -154,14 +159,15 @@
         area.append(banner);
         setTimeout(() => {
           if (destroyed) return;
-          ctx.finish({ win: true, score, level, detail: 'Solved level ' + level + ' in ' + moves + ' moves. A fresh scramble is ready on the next level.' });
+          ctx.finish({win:true,score,level,detail:'Solved level '+level+' in '+moves+' moves.',
+            ...(verified && actions.length <= verified.maxActions ? {proof:{actions:actions.slice()}} : {})});
         }, 650);
       }
 
       function makeLevel(nextLevel, reuseSeed) {
         level = nextLevel;
-        seed = reuseSeed || K.hash32('water:' + ctx.difficulty + ':' + level);
-        const generated = R.generate(level, ctx.difficulty, K.rng(seed));
+        seed = reuseSeed ?? K.hash32('water:' + ctx.difficulty + ':' + level);
+        const generated = R.generate(level, verified?.difficulty || ctx.difficulty, K.rng(seed));
         tubes = generated.tubes;
         moves = 0; hintsUsed = 0; selected = -1; undoStack = []; solved = false; busy = false;
         ctx.setLevel(level);
@@ -173,6 +179,7 @@
 
       undoBtn.addEventListener('click', () => {
         if (!active || solved || !undoStack.length) return;
+        record('undo');
         const snapshot = undoStack.pop();
         tubes = snapshot.tubes; moves = snapshot.moves; hintsUsed = snapshot.hintsUsed;
         selected = -1;
@@ -182,10 +189,12 @@
       });
 
       hintBtn.addEventListener('click', () => {
-        if (!active || solved || busy) return;
+        if (!active || solved || busy || verified && hintsRecorded >= verified.maxHints) return;
         const solution = R.solve(tubes, 4, 60000);
         if (!solution || !solution.length) { note.textContent = 'No hint available — try undoing or resetting.'; ctx.sfx.bad(); return; }
         const [from, to] = solution[0];
+        record('hint');
+        hintsRecorded++;
         hintsUsed++;
         note.textContent = 'Try pouring tube ' + (from + 1) + ' into tube ' + (to + 1) + '.';
         selected = from;
@@ -199,11 +208,13 @@
       resetBtn.addEventListener('click', () => {
         if (solved) return;
         makeLevel(level, seed);
+        record('reset');
         note.textContent = 'Level reset.';
       });
 
       const engine = {
         start() {
+          if (verified) { makeLevel(verified.level,verified.seed); active=true; return; }
           const saved = ctx.saved;
           if (saved && Array.isArray(saved.tubes) && saved.tubes.length && !saved.solved) {
             tubes = saved.tubes
@@ -226,8 +237,8 @@
         },
         pause() { active = false; ctx.save(); },
         resume() { active = true; },
-        reset() { makeLevel(level, seed); active = true; },
-        nextLevel() { makeLevel(level + 1); active = true; return true; },
+        reset() { makeLevel(level, seed); record('reset'); active = true; },
+        nextLevel() { if (verified) return false; makeLevel(level + 1); active = true; return true; },
         serialize() {
           return { tubes: R.clone(tubes), level, moves, hintsUsed, seed, solved };
         },
