@@ -1964,13 +1964,18 @@ async function starterSource(proto){
  if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
  return r.text();
 }
+async function decorateReviewedStarter(proto,raw){
+ await loadScript(staticPrefix+'starter-visuals.js');
+ if(typeof window.KiroStarterVisuals?.decorate!=='function')throw Error('Starter visual assets are unavailable.');
+ return window.KiroStarterVisuals.decorate(proto.verifiedId,raw);
+}
 async function openReviewedStarter(proto){
  const epoch=accessEpoch, view=liveView;
  const result=auth.hosted?await api('verified-game-status',{}).catch(()=>null):null;
  if(epoch!==accessEpoch||view!==liveView||!user)return;
  const eligible=result?.games?.some?.(item=>item.gameId===proto.verifiedId)===true;
  const game={...proto,starter:true,verifiedStarter:eligible,custom:true};
- return launch(game,'practice',()=>starterSource(proto));
+ return launch(game,'practice',async()=>decorateReviewedStarter(proto,await starterSource(proto)));
 }
 function showKiroStarters(){
  const {panel,sheet}=openSheet('Kiro game starters');
@@ -1985,7 +1990,7 @@ function showKiroStarters(){
    const eligible=ready.has(proto.verifiedId);
    rows.append(actionRow('game',proto.title,eligible?'Verified play':'Practice preview',()=>{
     closeSocialSheet();
-    return launch({...proto,starter:true,verifiedStarter:eligible,custom:true},'practice',()=>starterSource(proto));
+    return launch({...proto,starter:true,verifiedStarter:eligible,custom:true},'practice',async()=>decorateReviewedStarter(proto,await starterSource(proto)));
    }));
   }
  };
@@ -2011,6 +2016,10 @@ async function runVerifiedStarter(game,current){
   const actual=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
   if(!current())return;
   if(actual!==challenge.sourceHash)throw Error('This game version is not approved for rewards.');
+  // Creator content remains byte-identical. Only the two fixed Kiro starters
+  // may receive a presentation layer, after both source checks pass.
+  const rendered=game.starter?await decorateReviewedStarter(game,html):html;
+  if(!current())return;
   const frame=el('iframe');frame.title=game.title;frame.setAttribute('sandbox','allow-scripts');
   const rules="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; media-src data:; object-src 'none'; form-action 'none'; base-uri 'none'";
   const prefix='<!doctype html><meta http-equiv="Content-Security-Policy" content="'+rules+'">';
@@ -2055,7 +2064,7 @@ async function runVerifiedStarter(game,current){
   window.addEventListener('message',listener);
   verifiedStarterStop=()=>{window.removeEventListener('message',listener);frame.onload=null;frame.remove();verifiedStarterStop=null;};
   frame.onload=()=>{packet('kiro:verified-run-config',{challenge,...(creator?{approvedSourceHash:actual}:{})});if(challenge.finished&&challenge.winner!=='player')allowReplay();};
-  frame.srcdoc=prefix+html.replace(/^\s*<!doctype\s+html\s*>/i,'');
+  frame.srcdoc=prefix+rendered.replace(/^\s*<!doctype\s+html\s*>/i,'');
   stage.replaceChildren(frame);status.textContent='Verified round · 500 points earn 1 coin.';
  }catch(err){fail(err.message||'Could not open verified play.');}
 }
