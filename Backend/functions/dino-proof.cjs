@@ -99,27 +99,32 @@ const COOLDOWN_MS=15000;
 const isAccount=u=>u?.accountStatus==='active'&&u.onboardingComplete===true;
 
 function createDinoRewardVerifier(db, trustedRegistration, {clock=Date.now,newId=randomUUID,
-  newSeed=()=>randomInt(0x100000000)}={}){
+  newSeed=()=>randomInt(0x100000000),authorizeCreator}={}){
  checkRegistration(trustedRegistration);
- // Only a separately hosted first-party build is eligible. Existing MOG uploads
- // lack the trusted engine handshake and can never become eligible by name.
- if(trustedRegistration.trustedFirstParty!==true||trustedRegistration.gameId!=='dino-run-starter'||
-    trustedRegistration.versionId!=='v1')throw new TypeError('Pinned first-party Dino registration required');
+ // Arbitrary existing MOG HTML is never eligible. The creator branch requires
+ // a server-owned callback to verify the canonical version in each transaction.
+ const firstParty=trustedRegistration.trustedFirstParty===true&&trustedRegistration.gameId==='dino-run-starter'&&trustedRegistration.versionId==='v1';
+ const creator=!firstParty&&trustedRegistration.trustedFirstParty!==true&&/^mog-[a-f0-9]{64}$/.test(trustedRegistration.gameId)&&
+  digest(trustedRegistration.bindingHash)&&typeof authorizeCreator==='function';
+ if(!firstParty&&!creator)throw new TypeError('Pinned first-party Dino registration required');
  const registration=Object.freeze({...trustedRegistration});
+ const binding=creator?{bindingHash:registration.bindingHash}:{};
+ async function checkCurrent(tx){if(creator&&await authorizeCreator(tx,registration)!==true)deny('Dino challenge unavailable',404);}
  const account=uid=>db.collection('users').doc(uid);
  const run=(uid,sid)=>account(uid).collection('verifiedPointRuns').doc(sid);
  const current=uid=>account(uid).collection('rewardChallenges').doc(registration.gameId);
  const read=async(t,ref)=>(await t.get(ref)).data();
  const validScope=(p,uid,sid)=>p?.uid===uid&&p?.sessionId===sid&&p?.policy===POLICY&&
   p?.verifierId===RULES&&p?.gameId===registration.gameId&&p?.versionId===registration.versionId&&
-  p?.sourceHash===registration.sourceHash&&isSeed(p.seed)&&utc(p.issuedAt)&&utc(p.expiresAt)&&
+  p?.sourceHash===registration.sourceHash&&(!creator||p.bindingHash===registration.bindingHash)&&isSeed(p.seed)&&utc(p.issuedAt)&&utc(p.expiresAt)&&
   p.expiresAt===p.issuedAt+MAX_SESSION_MS;
- const asChallenge=p=>({sessionId:p.sessionId,gameId:p.gameId,versionId:p.versionId,sourceHash:p.sourceHash,
+ const asChallenge=p=>({...binding,sessionId:p.sessionId,gameId:p.gameId,versionId:p.versionId,sourceHash:p.sourceHash,
   verifierId:RULES,seed:p.seed,expiresAt:p.expiresAt,tickRate:HZ,maxTicks:MAX_TICKS});
  async function issue(uid){
   if(!id(uid))deny('Dino challenge unavailable',404);
   const now=clock();
   return db.runTransaction(async t=>{
+   await checkCurrent(t);
    const ref=current(uid);
    const [u,c]=await Promise.all([read(t,account(uid)),read(t,ref)]);
    if(!isAccount(u))deny('Dino challenge unavailable',404);
@@ -131,9 +136,9 @@ function createDinoRewardVerifier(db, trustedRegistration, {clock=Date.now,newId
     }
    }
    const {record,publicChallenge}=issueDinoChallenge(uid,registration,{clock:()=>now,newSeed,newId});
-   t.create(run(uid,record.sessionId),{...record,policy:POLICY});
+   t.create(run(uid,record.sessionId),{...record,...binding,policy:POLICY});
    t.set(ref,{sessionId:record.sessionId});
-   return publicChallenge;
+   return {...publicChallenge,...binding};
   });
  }
  async function verify(uid,sessionId,payload){
@@ -145,6 +150,7 @@ function createDinoRewardVerifier(db, trustedRegistration, {clock=Date.now,newId
   }
   const now=clock();
   return db.runTransaction(async t=>{
+   await checkCurrent(t);
    const ref=run(uid,sessionId);
    const [u,p,c]=await Promise.all([read(t,account(uid)),read(t,ref),read(t,current(uid))]);
    if(!isAccount(u)||!validScope(p,uid,sessionId))deny('Dino challenge unavailable',404);

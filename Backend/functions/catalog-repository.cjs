@@ -14,7 +14,8 @@ function project(doc,version,owner,allowMog=false){
  const mog=allowMog&&g.source==='creator'&&v.authorUid===g.ownerUid&&v.config?.engine==='mog-html-v1'&&/^[a-f0-9]{64}$/.test(v.config?.publicationId||'')&&/^[a-f0-9]{64}$/.test(v.config?.sourceHash||'')&&v.runtimeEntry==='isolated-mog:'+v.config.publicationId;
  if(!bundled&&!mog)return null;
  if(typeof g.title!=='string'||typeof g.description!=='string'||typeof g.genre!=='string'||typeof g.icon!=='string'||!/^#[0-9a-f]{6}$/i.test(g.color||''))return null;
- return {id:doc.id,ownerUid:g.ownerUid,creatorUsername:owner.username,creatorName:owner.name,title:g.title,description:g.description,categoryId:g.categoryId,genre:g.genre,icon:g.icon,color:g.color,thumbnailUrl:mog?thumbnailUrl(g.thumbnailJpeg):null,source:g.source,publishedAt:g.publishedAt,playCount:Number.isSafeInteger(g.playCount)&&g.playCount>=0?g.playCount:0,activeVersionId:g.activeVersionId,runtimeEntry:v.runtimeEntry};
+ return {id:doc.id,ownerUid:g.ownerUid,creatorUsername:owner.username,creatorName:owner.name,title:g.title,description:g.description,categoryId:g.categoryId,genre:g.genre,icon:g.icon,color:g.color,thumbnailUrl:mog?thumbnailUrl(g.thumbnailJpeg):null,source:g.source,publishedAt:g.publishedAt,playCount:Number.isSafeInteger(g.playCount)&&g.playCount>=0?g.playCount:0,activeVersionId:g.activeVersionId,runtimeEntry:v.runtimeEntry,
+  ...(mog&&v.creatorDino?.approval==='server-approved-v1'?{verifiedCreator:true}:{})};
 }
 function createCatalog(db,directory,idField,clock=Date.now,allowMog=false){
  const col=db.collection('games'), cache=new Map(),pending=new Map();

@@ -8,7 +8,7 @@ const built=window.ARC_GAMES_V2||legacy;
 const staticPrefix=document.querySelector('meta[name="kiro-static"]')?.content||'';
 const savedCatalog=new Map(), withdrawnGames=new Set();
 const lookup=id=>withdrawnGames.has(id)?null:games.find(g=>g.id===id)||savedCatalog.get(id)||(!auth.hosted?legacy.find(g=>g.id===id):null)||null;
-function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
+function catalogGame(row){if(row?.source==='creator'&&/^isolated-mog:[a-f0-9]{64}$/.test(row.runtimeEntry||''))return {id:row.id,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,thumbnailUrl:safeCoverUrl(row.thumbnailUrl),canonical:true,mogVerified:row.verifiedCreator===true,mogPublication:row.runtimeEntry.slice('isolated-mog:'.length)};const engine=built.find(g=>g.id===row?.id);if(!engine||row.runtimeEntry!=='bundled-v2:'+row.id||engine.engine!=='v2')return null;return {...engine,title:row.title,description:row.description,genre:row.genre,icon:row.icon,color:row.color,categoryId:row.categoryId,creator:row.creatorUsername,ownerUid:row.ownerUid,publishedAt:row.publishedAt,playCount:row.playCount,activeVersionId:row.activeVersionId,canonical:true};}
 const catalogGames=rows=>(rows||[]).filter(row=>!withdrawnGames.has(row?.id)).map(catalogGame).filter(Boolean);
 const mergeGames=(...lists)=>[...new Map(lists.flat().filter(g=>!withdrawnGames.has(g.id)).map(g=>[g.id,g])).values()];
 const legacyCommunity=rows=>(rows||[]).map(row=>fromGame(row.config,row.id,row.creatorName||'Community'));
@@ -1832,13 +1832,17 @@ function showKiroStarters(){
 const validStarterSession=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 async function runVerifiedStarter(game,current){
  const stage=$('#stage'),status=$('#game-state');
+ const creator=Boolean(game.mogPublication&&game.mogVerified),verifiedId=creator?game.id:game.verifiedId;
  const fail=m=>{if(!current())return;status.textContent=m;delete userDialog.dataset.phase;reportSystemBars();stage.replaceChildren(b('Try again',()=>launch(game,'practice',null),'brand-button'));};
  try{
   status.textContent='Opening a verified round…';
   const op=crypto.randomUUID();
-  const [{challenge},html]=await Promise.all([api('verified-play-start',{gameId:game.verifiedId,operationId:op}),starterSource(game)]);
+  const source=creator?api('mog-publication-source',{id:game.mogPublication}).then(r=>r?.sourceHtml):starterSource(game);
+  const [{challenge},html]=await Promise.all([api('verified-play-start',{gameId:verifiedId,operationId:op}),source]);
   if(!current())return;
-  if(challenge?.gameId!==game.verifiedId||challenge?.versionId!=='v1'||!validStarterSession(challenge.sessionId)||!/^([a-f0-9]{64})$/.test(challenge.sourceHash||''))throw Error('Round unavailable');
+  if(typeof html!=='string'||challenge?.gameId!==verifiedId||challenge?.versionId!==(creator?game.activeVersionId:'v1')||
+    !validStarterSession(challenge.sessionId)||!/^([a-f0-9]{64})$/.test(challenge.sourceHash||'')||
+    (creator&&!/^[a-f0-9]{64}$/.test(challenge.bindingHash||'')))throw Error('Round unavailable');
   const bytes=new TextEncoder().encode(html);
   if(bytes.length>120000)throw Error('Starter invalid');
   const actual=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -1849,7 +1853,7 @@ async function runVerifiedStarter(game,current){
   const prefix='<!doctype html><meta http-equiv="Content-Security-Policy" content="'+rules+'">';
   let busy=false,claimed=false,nextIndex=Number.isSafeInteger(challenge.nextIndex)?challenge.nextIndex:0;
   const packet=(type,fields={})=>{if(current())frame.contentWindow?.postMessage({type,...fields},'*')};
-  const identity={gameId:game.verifiedId,sessionId:challenge.sessionId};
+  const identity={gameId:verifiedId,sessionId:challenge.sessionId};
   const replay=b('New verified round',()=>launch(game,'practice',null),'brand-button');
   replay.style.minHeight='44px';
   const allowReplay=()=>{if(!replay.isConnected)stage.append(replay);};
@@ -1868,7 +1872,7 @@ async function runVerifiedStarter(game,current){
    }
    if(msg.type!=='kiro:verified-run-finish'||claimed)return;
    let proof={};
-   if(game.verifiedId==='dino-run-starter'){
+   if(creator||verifiedId==='dino-run-starter'){
     const r=msg.proof;
     if(!r||!Number.isSafeInteger(r.endTick)||r.endTick<1||r.endTick>5400||!Array.isArray(r.jumps)||r.jumps.length>120||
         r.jumps.some(x=>!Number.isSafeInteger(x)||x<1||x>r.endTick))return;
@@ -1879,6 +1883,7 @@ async function runVerifiedStarter(game,current){
     if(!current())return;
     if(!result||!Number.isSafeInteger(result.points)||!Number.isSafeInteger(result.reward)||!Number.isSafeInteger(result.pendingPoints))throw Error('Result unavailable');
     claimed=true;allowReplay();
+    status.textContent=result.points+' verified points saved · '+(result.reward?result.reward+' coin'+(result.reward===1?'':'s')+' earned · ':'')+result.pendingPoints+' points carried.';
     if(Number.isSafeInteger(result.coins)&&model?.profile){model.profile.coins=result.coins;cache.drop('home');}
     packet('kiro:verified-run-result',{result:{points:result.points,reward:result.reward,pendingPoints:result.pendingPoints}});
    }catch(err){packet('kiro:verified-run-result',{error:'Could not confirm the result. Check the wallet before retrying.'});}
@@ -1886,7 +1891,7 @@ async function runVerifiedStarter(game,current){
   };
   window.addEventListener('message',listener);
   verifiedStarterStop=()=>{window.removeEventListener('message',listener);frame.onload=null;frame.remove();verifiedStarterStop=null;};
-  frame.onload=()=>{packet('kiro:verified-run-config',{challenge});if(challenge.finished&&challenge.winner!=='player')allowReplay();};
+  frame.onload=()=>{packet('kiro:verified-run-config',{challenge,...(creator?{approvedSourceHash:actual}:{})});if(challenge.finished&&challenge.winner!=='player')allowReplay();};
   frame.srcdoc=prefix+html.replace(/^\s*<!doctype\s+html\s*>/i,'');
   stage.replaceChildren(frame);status.textContent='Verified round · 500 points earn 1 coin.';
  }catch(err){fail(err.message||'Could not open verified play.');}
@@ -2673,8 +2678,11 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   }
   if(isolated){
    if(loadSource&&!g.starter||skipIsolatedIntro){await openIsolated(g,loadSource,openingSeq,current,report);return;}
-   showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report));
-   $('#game-state').textContent='No online coins for this game.';
+   const creatorVerified=g.mogVerified&&auth.hosted&&await api('verified-game-status',{}).then(r=>r.verifiedCreator===true,()=>false);
+   if(!current())return;
+   showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report),[],
+    creatorVerified?()=>runVerifiedStarter(g,current):null);
+   $('#game-state').textContent=creatorVerified?'Earn coins in verified play. Practice is free.':'No online coins for this game.';
    return;
   }
   if(math&&!mathUsesPoints&&mode==='verified'){verifiedMath($('#stage'),openingSeq);return;}

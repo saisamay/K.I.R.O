@@ -10,7 +10,7 @@ const MOG_ATTEMPTS_PER_DAY=6,MOG_SUCCESS_PER_DAY=3;
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),wallClock=Date.now}={}){
  const {user,state,credit,row}=economy;
  const verifiedCreator=createCreatorRewardGate(env);
- let creatorTemplate;
+ let creatorTemplate,creatorVerifiedTemplate;
 
  const app=uid=>db.collection('creatorApplications').doc(uid);
  const project=(uid,id)=>user(uid).collection('mogProjects').doc(id);
@@ -138,7 +138,22 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    if(!active(u))deny('Active account required',403);
    if(!pRow||pRow.status==='deleted'||!vRow||number>pRow.version)deny('Generated version unavailable',404);
    if(!category||g&&(g.ownerUid!==uid||g.source!=='creator'||['archived','deleted'].includes(g.status)))deny('Catalogue record conflict',409);
-   const html=(vRow.sourceContract===CONTRACT_VERSION?validateNewPublicationSource:validatePublicationSource)(vRow.html),sourceHash=hash(html);
+   const typed=Boolean(vRow.creatorDinoInput);
+   let metadata;
+   let body=vRow.html;
+   if(typed){
+    if(!verifiedCreator(uid))deny('Publish this verified template in the Kiro test environment',403);
+    const {createVerifiedDinoCreatorFrame}=require('./mog-dino-verified-frame.cjs');
+    const {creatorDinoVersionMetadata}=require('./mog-dino-verifier-adapter.cjs');
+    if(!creatorVerifiedTemplate)creatorVerifiedTemplate=createVerifiedDinoCreatorFrame();
+    const candidate=creatorVerifiedTemplate.build({ownerUid:uid,projectId,gameId:gid,versionId:String(number)},vRow.creatorDinoInput);
+    if(candidate.registration.bindingHash!==vRow.creatorDinoInputHash)deny('Verified draft no longer matches its reviewed definition',409);
+    body=candidate.artifact.html;
+    metadata={...creatorDinoVersionMetadata(candidate),approval:'server-approved-v1'};
+   }else if(verifiedCreator(uid)&&!existing){
+    deny('Choose a verified game template to publish. Freeform games can stay as practice drafts.',409);
+   }
+   const html=(vRow.sourceContract===CONTRACT_VERSION?validateNewPublicationSource:validatePublicationSource)(body),sourceHash=hash(html);
    const restoring=g?.status==='draft'&&g.ownerDraft===true&&g.activeVersionId===String(number)&&existing?.status==='draft'&&prior?.status==='draft';
    if(!cover&&!g?.thumbnailJpeg&&existing?.status!=='approved')deny('Choose a static game cover before publishing');
    if(existing){
@@ -156,7 +171,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    const publicData={id,gameId:gid,ownerUid:uid,creators:[uid],projectId,version:number,title,description,categoryId,creatorName:text(u.username,24)||'Kiro creator',provider:data.provider,model:data.model,sourceHtml:html,sourceHash,status:'published',publishedAt:time};
    if(!g)t.create(gRef,{ownerUid:uid,categoryId,parentGameId:null,title,description,thumbnailUrl:null,...(cover?{thumbnailJpeg:cover}:{}),isMultiplayer:false,maxPlayers:1,allowRemix:false,status:'approved',playCount:0,activeVersionId:String(number),createdAt:time,publishedAt:time,source:'creator',genre:categories[categoryId],icon:'✦',color:'#584f92'});
    else t.set(gRef,{status:'approved',ownerDraft:false,activeVersionId:String(number),publishedAt:time,title,description,categoryId,genre:categories[categoryId],...(cover?{thumbnailJpeg:cover}:{})},{merge:true});
-   if(!cv)t.create(vRef,{gameId:gid,versionNumber:number,promptText:data.prompt,authorUid:uid,aiModelName:data.model||data.provider,engineVersion:'kiro-mog-html-v1',sdkVersion:'kiro-sdk-v1',stylePresetId:null,bundleUrl:null,runtimeEntry:'isolated-mog:'+id,config:{engine:'mog-html-v1',publicationId:id,sourceHash},createdAt:time});
+   if(!cv)t.create(vRef,{...(metadata?{creatorDino:metadata}:{}),gameId:gid,versionNumber:number,promptText:data.prompt,authorUid:uid,aiModelName:data.model||data.provider,engineVersion:'kiro-mog-html-v1',sdkVersion:'kiro-sdk-v1',stylePresetId:null,bundleUrl:null,runtimeEntry:'isolated-mog:'+id,config:{engine:'mog-html-v1',publicationId:id,sourceHash},createdAt:time});
    const audit={gameId:gid,versionId:String(number),submittedByUid:uid,reviewerAdminUid:null,status:'approved',feedbackNotes:'Direct owner publication; automated source validation only',submittedAt:existing?.submittedAt??time,reviewedAt:null};
    if(cr)t.set(rRef,audit,{merge:true});else t.create(rRef,audit);
    if(existing)t.set(subRef,data,{merge:true});else t.create(subRef,data);

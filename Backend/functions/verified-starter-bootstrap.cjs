@@ -7,6 +7,8 @@ const {createCanopyRuntime}=require('./canopy-runtime.cjs');
 const {createDinoRewardVerifier}=require('./dino-proof.cjs');
 const {deny}=require('./request.cjs');
 const {createSudokuRewardVerifier}=require('./verified-sudoku.cjs');
+const {createCreatorRewardGate}=require('./creator-reward-pilot.cjs');
+const {makeProof}=require('./verified-starter-service.cjs');
 const {createVerifiedBuiltins}=require('./verified-catalog-builtins.cjs');
 const engineRoots=[resolve(__dirname,'../../Games/assets/engines'),resolve(__dirname,'../public/engines')];
 const sudokuSourceHash='9feceedfd9d9bdd53f852ba8f387366cb1113649915d5b8e0f2930f2bfa5ba25';
@@ -35,6 +37,7 @@ function createStarterFactory(env=process.env,dirs=[
  const allow=new Set(String(env.KIRO_VERIFIED_STARTER_TEST_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,128}$/.test(x)).slice(0,10));
  const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&allow.size>0);
  const assets=active?reviewedAssets(dirs):{};
+ const creatorPermitted=createCreatorRewardGate(env);
  // A separate preview opt-in plus the existing exact tester allowlist is
  // required. Setting any of these variables on production cannot activate play.
  const pilot=active&&(local||preview&&env.KIRO_VERIFIED_ALLOW_PREVIEW==='1');
@@ -65,11 +68,22 @@ function createStarterFactory(env=process.env,dirs=[
   const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy||Object.keys(builtins).length),dino,canopy,economy,assets,builtins,clock});
   const permitted=uid=>active&&(local||allow.has(uid));
   function guard(fn,uid,b){if(!permitted(uid))deny('Verified play is unavailable for this account',404);return fn(uid,b);}
+  let creator;
+  const isCreator=id=>typeof id==='string'&&/^mog-[a-f0-9]{64}$/.test(id);
+  function creatorFor(uid){
+   if(!active||!creatorPermitted(uid))deny('Verified play unavailable for this creator game',404);
+   if(!creator)creator=require('./mog-dino-verifier-adapter.cjs').createMogDinoVerifierAdapter(db,{enabled:true,clock});
+   return creator;
+  }
   return {
-   status:uid=>permitted(uid)?service.status():{games:[],pointsPerCoin:500,carryAcrossRounds:true},
-   start:(uid,b)=>guard(service.start,uid,b),
+   status:uid=>permitted(uid)?{...service.status(),verifiedCreator:creatorPermitted(uid)}:{games:[],pointsPerCoin:500,carryAcrossRounds:true,verifiedCreator:false},
+   start:async(uid,b)=>isCreator(b.gameId)?{challenge:await creatorFor(uid).issue(uid,b.gameId)}:guard(service.start,uid,b),
    input:(uid,b)=>guard(service.input,uid,b),
-   finish:(uid,b)=>guard(service.finish,uid,b),
+   finish:async(uid,b)=>{
+    if(!isCreator(b.gameId))return guard(service.finish,uid,b);
+    await creatorFor(uid).verify(uid,b.gameId,b.sessionId,makeProof(b.proof));
+    return {result:await economy.settleVerifiedPoints(uid,b.sessionId)};
+   },
    claimBank:(uid,b)=>guard(service.claimBank,uid,b)
   };
  };
