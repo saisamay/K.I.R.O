@@ -161,26 +161,23 @@ function authForm(){
  $('#login-title').textContent=authMode==='signup'?'Create your account':'Log in';
  $('#auth-submit').textContent=authMode==='signup'?'Sign up':'Log in';
  $('#auth-toggle').textContent=authMode==='signup'?'Back to login':'Create account';
- const show=authMode==='signup',showName=show&&!auth.hosted;$('#name-label').hidden=!showName;$('#account-name').hidden=!showName;$('#account-name').required=showName;
+ const show=authMode==='signup',showName=show&&!auth.hosted;
+ $('#name-field').hidden=!showName;$('#account-name').required=showName;$('#auth-back').hidden=!show;
  $('#password').autocomplete=show?'new-password':'current-password';
- $('#auth-error').textContent='';
+ $('#auth-error').textContent='';delete $('#auth-error').dataset.tone;
  $('#auth-reset').hidden=show||!auth.hosted;
 }
-$('#auth-reset').onclick=async()=>{
- const email=$('#email');
- if(!email.value.trim()||!email.checkValidity()){email.focus();$('#auth-error').textContent='Enter your email address first.';return}
- try{await auth.reset(email.value);$('#auth-error').textContent='If that address has a Kiro account, check its inbox for a reset link.'}
- catch(e){$('#auth-error').textContent=e.message}
-};
+$('#auth-back').onclick=()=>{if(authMode==='signup'){authMode='login';authForm()}};
+$('#auth-reset').onclick=()=>recoveryPane($('#email').value);
 $('#auth-toggle').onclick=()=>{authMode=authMode==='signup'?'login':'signup';authForm()};
 $('#auth-form').onsubmit=async e=>{
- e.preventDefault();if(authBusy)return;authBusy=true;const start=performance.now();interactiveFrom=start;Object.keys(loginMetrics).forEach(k=>delete loginMetrics[k]);const submit=$('#auth-submit'),toggle=$('#auth-toggle'),reset=$('#auth-reset');submit.disabled=toggle.disabled=reset.disabled=true;submit.textContent=authMode==='signup'?'Creating account…':'Signing in…';$('#auth-error').textContent='';
+ e.preventDefault();if(authBusy)return;authBusy=true;const start=performance.now();interactiveFrom=start;Object.keys(loginMetrics).forEach(k=>delete loginMetrics[k]);const submit=$('#auth-submit'),toggle=$('#auth-toggle'),reset=$('#auth-reset');submit.disabled=toggle.disabled=reset.disabled=true;submit.setAttribute('aria-busy','true');submit.textContent=authMode==='signup'?'Creating account…':'Signing in…';$('#auth-error').textContent='';delete $('#auth-error').dataset.tone;
  try{const next=await auth.open(authMode,$('#email').value,$('#password').value,$('#account-name').value);measure('firebaseMs',start);$('#password').value='';setPasswordVisibility(false);await access(next)}
- catch(err){ const s=err.code||'';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
- finally{authBusy=false;submit.disabled=toggle.disabled=reset.disabled=false;submit.textContent=authMode==='signup'?'Sign up':'Log in'}
+ catch(err){ const s=err.code||'';$('#auth-error').dataset.tone='error';$('#auth-error').textContent=s.includes('invalid-credential')?'Email or password is incorrect.':s.includes('email-already')?'This email is already registered.':err.message; }
+ finally{authBusy=false;submit.disabled=toggle.disabled=reset.disabled=false;submit.setAttribute('aria-busy','false');submit.textContent=authMode==='signup'?'Sign up':'Log in'}
 };
 function clearVerificationPane(){
- if(authPane){authPane.remove();authPane=null;$('#auth-form').hidden=false;}
+ if(authPane){authPane.remove();authPane=null;$('#auth-form').hidden=false;$('#auth-form').style.removeProperty('display');}
 
  if(!verificationPane)return;
  verificationPane.dispose();verificationPane.element.remove();verificationPane=null;
@@ -198,22 +195,63 @@ function verifyEmailPane(account){
  });
  login.append(verificationPane.element);
 }
+function authField(label,type='text',max=60){
+ const box=el('label','','auth-field');
+ const input=el('input');input.type=type;input.maxLength=max;input.placeholder=' ';input.required=true;input.setAttribute('aria-label',label);
+ box.append(input,el('span',label));
+ return {box,input};
+}
+function authFeedback(){
+ const p=el('p','','auth-status');p.setAttribute('role','status');p.setAttribute('aria-live','polite');return p;
+}
+function setFeedback(p,text,tone=''){
+ p.textContent=text;
+ if(tone)p.dataset.tone=tone;else delete p.dataset.tone;
+}
+function recoveryPane(prefill=''){
+ setAuthState('password-recovery');
+ clearVerificationPane();
+ const form=$('#auth-form');form.hidden=true;form.style.display='none';$('#login').hidden=false;$('#shell').hidden=true;
+ const pane=el('section','','auth-pane auth-recovery');authPane=pane;
+ const back=el('button','←','auth-back');back.type='button';back.setAttribute('aria-label','Back to login');
+ const goBack=()=>{if(authPane!==pane)return;clearVerificationPane();authMode='login';authForm()};
+ back.onclick=goBack;
+ pane.append(back,el('h1','Reset your password'),el('p','Enter the email address for your Kiro account. We will send a reset link if one exists.'));
+ const {box,input}=authField('Email','email',160);input.autocomplete='email';input.value=prefill||'';pane.append(box);
+ const feedback=authFeedback();pane.append(feedback);
+ const submit=el('button','Continue','auth-primary');submit.type='button';pane.append(submit);
+ const cancel=el('button','Back to login','auth-text');cancel.type='button';cancel.onclick=goBack;pane.append(cancel);
+ const send=async()=>{
+  if(authPane!==pane)return;
+  setFeedback(feedback,'');
+  if(!input.value.trim()||!input.checkValidity()){setFeedback(feedback,'Enter the email address for your account.','error');input.focus();return}
+  submit.disabled=cancel.disabled=true;submit.setAttribute('aria-busy','true');submit.textContent='Sending…';
+  try{await auth.reset(input.value.trim());if(authPane!==pane)return;setFeedback(feedback,'If that address has a Kiro account, check its inbox for a reset link.','success');submit.textContent='Email sent'}
+  catch(e){if(authPane!==pane)return;setFeedback(feedback,e.message||'Could not send the reset link. Check your connection and try again.','error');submit.textContent='Continue'}
+  finally{submit.disabled=cancel.disabled=false;submit.setAttribute('aria-busy','false')}
+ };
+ submit.onclick=send;
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();send()}});
+ $('#login').append(pane);input.focus();
+}
 function gate(title,description){
  clearVerificationPane();
  const form=$('#auth-form');form.hidden=true;form.style.display='none';$('#login').hidden=false;$('#shell').hidden=true;
- const pane=el('section','','auth-gate');authPane=pane;pane.append(el('p','Kiro','wordmark'),el('h1',title),el('p',description));$('#login').append(pane);
- const feedback=el('p');feedback.setAttribute('role','status');
- const input=(label,type='text',max=60)=>{const x=control('input',label);x.type=type;x.maxLength=max;x.placeholder=label;pane.append(el('p',label),x);return x};
- const action=(label,fn)=>{const btn=el('button',label,'brand-button');btn.type='button';btn.onclick=async()=>{if(authPane!==pane)return;const buttons=[...pane.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);feedback.textContent='';try{await fn()}catch(e){if(authPane===pane)feedback.textContent=e.message||'Try again.'}finally{buttons.forEach(x=>x.disabled=false)}};pane.append(btn);return btn};
- const cancel=()=>action('Sign out / change account',async()=>{await auth.cancelTotp();await auth.close();await access(null)});
+ const pane=el('section','','auth-pane auth-gate');authPane=pane;pane.append(el('p','Kiro','wordmark'),el('h1',title),el('p',description));$('#login').append(pane);
+ const feedback=authFeedback();
+ const input=(label,type='text',max=60)=>{const {box,input}=authField(label,type,max);pane.append(box);return input};
+ const action=(label,fn,kind='primary',onError)=>{const btn=el('button',label,'auth-'+kind);btn.type='button';btn.onclick=async()=>{if(authPane!==pane)return;const buttons=[...pane.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);btn.setAttribute('aria-busy','true');setFeedback(feedback,'');try{await fn()}catch(e){if(authPane===pane){setFeedback(feedback,e.message||'Try again.','error');onError?.(e)}}finally{buttons.forEach(x=>x.disabled=false);btn.setAttribute('aria-busy','false')}};pane.append(btn);return btn};
+ const cancel=()=>action('Sign out / change account',async()=>{await auth.cancelTotp();await auth.close();await access(null)},'text');
  pane.append(feedback);return {pane,input,action,cancel,feedback};
 }
 function challengeGate(next){
  setAuthState('totp-challenge');
  const g=gate('Two-factor verification','Enter the six-digit code from your authenticator app.');
- const select=control('select','Authenticator');for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}g.pane.append(select);
+ const select=control('select','Authenticator');for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}
+ const selectBox=el('div','','kiro-field');selectBox.append(el('small','Authenticator','auth-select-label'),select);g.pane.append(selectBox);
  const code=g.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
- g.action('Verify and log in',async()=>{const started=performance.now();const result=await auth.resolveTotp(select.value,code.value.trim());measure('totpMs',started);code.value='';await access(result)});g.cancel();
+ code.addEventListener('input',()=>code.removeAttribute('aria-invalid'));
+ g.action('Verify and log in',async()=>{const started=performance.now();const result=await auth.resolveTotp(select.value,code.value.trim());measure('totpMs',started);code.value='';await access(result)},'primary',()=>{code.setAttribute('aria-invalid','true');code.focus()});g.cancel();
 }
 function enrollGate(next, onboarding=false){
  setAuthState('totp-enrollment');
@@ -226,12 +264,16 @@ function enrollGate(next, onboarding=false){
   const qr=window.qrcode(0,'M');qr.addData(data.uri,'Byte');qr.make();
   const image=el('img');image.alt='Scan this private Kiro authenticator setup code';image.className='totp-qr';image.src=qr.createDataURL(5,20);setup.pane.append(image);
   const manual=el('details');manual.append(el('summary','Setting up on the same phone? Enter key manually'));const secret=el('code',data.key);secret.style.overflowWrap='anywhere';manual.append(secret);setup.pane.append(manual);
-  setup.pane.append(el('p','Keep this setup key private. Enable automatic date and time on your phone. Use a fresh six-digit code from the new Kiro entry.'));
-  if(Number.isFinite(Date.parse(data.deadline)))setup.pane.append(el('p','Setup expires at '+new Date(data.deadline).toLocaleTimeString()+'. Start again if expired.'));
+  setup.pane.append(el('p','Keep this setup key private. Enable automatic date and time on your phone. Use a fresh six-digit code from the new Kiro entry.','auth-qr-note'));
+  if(Number.isFinite(Date.parse(data.deadline))){
+   const expired=Date.parse(data.deadline)<Date.now();
+   setup.pane.append(el('p',expired?'This setup code has expired. Generate a new QR code to continue.':'Setup expires at '+new Date(data.deadline).toLocaleTimeString()+'. Start again if expired.',expired?'auth-qr-note auth-danger':'auth-qr-note'));
+  }
   const code=setup.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
-  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.replace(/\s/g,''));code.value='';secret.textContent='';image.removeAttribute('src');mfaChoice.add(result.uid);await access(result)});
-  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next,onboarding)});setup.cancel();
- });
+  code.addEventListener('input',()=>code.removeAttribute('aria-invalid'));
+  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.replace(/\s/g,''));code.value='';secret.textContent='';image.removeAttribute('src');mfaChoice.add(result.uid);await access(result)},'primary',()=>{code.setAttribute('aria-invalid','true');code.focus()});
+  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next,onboarding)},'secondary');setup.cancel();
+ },'primary');
  g.action('Skip for now',async()=>{
   const epoch=accessEpoch;
   await auth.cancelTotp();
@@ -240,7 +282,7 @@ function enrollGate(next, onboarding=false){
   // Skipping changes no account data. Profile submission still validates on the server.
   if(onboarding)profileGate(next);
   else await access(next);
- });g.cancel();
+ },'secondary');g.cancel();
 }
 function profileGate(next){
  setAuthState('profile-onboarding');
@@ -248,12 +290,13 @@ function profileGate(next){
  g.pane.classList.add('kiro-onboarding-fields');
  const fields={};
  function field(key,label,max,help=''){
-  const box=el('label',label,'kiro-field'),input=control('input',label);
-  input.id='onboard-'+key;input.type='text';input.maxLength=max;input.required=key!=='bio';
+  const box=el('div','','kiro-field');
+  const {box:fieldBox,input}=authField(label,'text',max);
+  input.id='onboard-'+key;input.required=key!=='bio';
   const hint=el('small',help,'kiro-field-help'),error=el('small','','kiro-field-error');
   hint.id=input.id+'-help';error.id=input.id+'-error';error.setAttribute('aria-live','polite');error.hidden=true;
   input.setAttribute('aria-describedby',[help?hint.id:null,error.id].filter(Boolean).join(' '));
-  box.append(input);if(help)box.append(hint);box.append(error);g.pane.append(box);
+  box.append(fieldBox);if(help)box.append(hint);box.append(error);g.pane.append(box);
   fields[key]={input,error,box};return input;
  }
  const first=field('firstName','First name',60),last=field('lastName','Last name',60),username=field('username','Username',24,'3–24 characters: a–z, 0–9 or underscore (_).'),bio=field('bio','Bio (optional)',300);

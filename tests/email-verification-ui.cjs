@@ -4,7 +4,7 @@ const test=require('node:test');
 const fs=require('node:fs');
 const vm=require('node:vm');
 class Element{
- constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.disabled=false;this.attrs={};}
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.disabled=false;this.attrs={};this.dataset={};}
  append(...els){this.children.push(...els)}
  setAttribute(k,v){this.attrs[k]=v}
 }
