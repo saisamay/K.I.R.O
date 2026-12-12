@@ -57,6 +57,23 @@
       let terminalPointer = null;
       let active = false, destroyed = false, done = false;
       let seed = 1;
+      const round = ctx.verified;
+      const trace = [];
+      let traceHints = 0;
+      function record(action) {
+        if (!round) return true;
+        if (trace.length >= Math.min(512, round.maxActions || 512)) {
+          setMsg('Action limit reached. Restart this verified round to try again.');
+          return false;
+        }
+        if (action === 'hint' && traceHints >= Math.min(12, round.maxHints || 12)) {
+          setMsg('No hints left for this verified round.');
+          return false;
+        }
+        if (action === 'hint') traceHints++;
+        trace.push(action);
+        return true;
+      }
 
       const wrap = K.el('div', 'clf');
       const head = K.el('div', 'clf-head');
@@ -188,6 +205,7 @@
       function startAt(index) {
         const color = isEndpoint(index);
         if (color >= 0) {
+          if (!record(['start', index])) return;
           pushUndo();
           /* Clear the old path for this colour before beginning a new one. */
           paths[color] = [index];
@@ -203,6 +221,7 @@
           const path = paths[owner];
           const at = path.indexOf(index);
           if (at >= 0) {
+            if (!record(['start', index])) return;
             pushUndo();
             path.length = at + 1;
             activeColor = owner;
@@ -226,6 +245,7 @@
           ctx.sfx.bad(); setMsg('Paths cannot cross another colour.');
           return;
         }
+        if (!record(['extend', index])) return;
         pushUndo();
         if (decision === 'backtrack') {
           path.length = path.indexOf(index) + 1;
@@ -257,7 +277,10 @@
           const win = K.el('p', 'clf-win', 'Board filled · ' + puzzle.colourCount + ' colours connected in ' + moves + ' moves.');
           wrap.querySelectorAll('.clf-win').forEach((node) => node.remove());
           tools.after(win);
-          ctx.finish({ win: true, score, level, detail: 'Filled the ' + puzzle.size + '×' + puzzle.size + ' board and connected every colour in ' + moves + ' moves.' });
+          ctx.finish({ win: true, score, level,
+            detail: 'Filled the ' + puzzle.size + '×' + puzzle.size + ' board and connected every colour in ' + moves + ' moves.',
+            ...(round ? {proof:{actions:trace.map(action => Array.isArray(action) ? action.slice() : action)}} : {})
+          });
         }
       }
 
@@ -327,7 +350,7 @@
       const offCancel = K.listen(document, 'pointercancel', pointerUp);
 
       undoBtn.addEventListener('click', () => {
-        if (!active || !undoStack.length) return;
+        if (!active || !undoStack.length || !record('undo')) return;
         const snapshot = undoStack.pop();
         paths = snapshot.paths.map((path) => path.slice());
         moves = snapshot.moves;
@@ -342,7 +365,7 @@
       hintBtn.addEventListener('click', () => {
         if (!active || done) return;
         const hint = R.hintPaths(puzzle, paths);
-        if (!hint) return;
+        if (!hint || !record('hint')) return;
         const {color} = hint;
         pushUndo();
         hints++;
@@ -357,7 +380,7 @@
       });
 
       resetBtn.addEventListener('click', () => {
-        if (done) return;
+        if (done || !active || !record('reset')) return;
         paths = R.emptyPaths(puzzle.colourCount);
         activeColor = null;
         moves = 0;
@@ -369,9 +392,11 @@
 
       function newPuzzle(nextLevel, forcedSeed) {
         level = nextLevel;
-        seed = forcedSeed ?? K.hash32('flow:' + ctx.difficulty + ':' + level + ':' + Math.floor(Math.random() * 1e9));
-        puzzle = R.generate(level, ctx.difficulty, K.rng(seed));
+        const difficulty = round ? round.difficulty : ctx.difficulty;
+        seed = forcedSeed ?? K.hash32('flow:' + difficulty + ':' + level + ':' + Math.floor(Math.random() * 1e9));
+        puzzle = R.generate(level, difficulty, K.rng(seed));
         paths = R.emptyPaths(puzzle.colourCount);
+        trace.length = 0; traceHints = 0;
         occupancy = new Map();
         activeColor = null;
         moves = 0; hints = 0; undoStack = []; done = false;
@@ -411,6 +436,18 @@
 
       const engine = {
         start() {
+          if (round) {
+            if (!Number.isInteger(round.seed) || round.seed < 0 || round.seed > 0xffffffff ||
+              !Number.isInteger(round.level) || round.level < 1 || round.level > 20 ||
+              !['easy', 'medium', 'hard'].includes(round.difficulty)) {
+              ctx.fail('Invalid verified Color Flow round.');
+              return;
+            }
+            newPuzzle(round.level, round.seed);
+            active = true;
+            ctx.setStatus('Verified round · connect every pair without crossing paths.', 2600);
+            return;
+          }
           if (hydrate(ctx.saved) && !done) {
             render();
             ctx.setStatus('Saved puzzle restored. Keep connecting colours.', 2200);
@@ -423,8 +460,11 @@
         },
         pause() { active = false; ctx.save(); },
         resume() { active = true; },
-        reset() { newPuzzle(level); active = true; },
-        nextLevel() { newPuzzle(level + 1); active = true; return true; },
+        reset() { newPuzzle(level, round?.seed); active = true; },
+        nextLevel() {
+          if (round) return false;
+          newPuzzle(level + 1); active = true; return true;
+        },
         serialize() {
           return {
             level, seed, moves, hints, done,
