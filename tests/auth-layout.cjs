@@ -8,7 +8,7 @@ const {server} = require('../server.cjs');
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']});
   try {
-    const page = await browser.newPage({viewport:{width:390,height:775},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    const page = await browser.newPage({viewport:{width:390,height:775},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce'});
     // Figma 390x844 includes 44px status and 25px navigation bars; WebView content is 775px.
     await page.route('**/backend-mode.js', route=>route.fulfill({contentType:'text/javascript',body:'window.KiroHosted=true;'}));
     await page.route('**/scroll-firebase.js', route=>route.fulfill({contentType:'text/javascript',body:'export const cloudAuth={ready:async()=>null}'}));
@@ -16,23 +16,25 @@ const {server} = require('../server.cjs');
     const email = page.getByLabel('Email address', {exact:true});
     const password = page.getByLabel('Password', {exact:true});
     await email.waitFor();
-    // Visibility alone does not mean geometry is settled: the Figma entrance
-    // animation translates .auth-main by 14px during its first 220ms.
-    // Wait for the actual animation state, not an arbitrary sleep or screenshot.
+    // Static Figma comparison uses the application's supported reduced-motion
+    // mode, so screenshot capture and layout assertions never sample a moving frame.
+    // The production entrance animations remain enabled for normal-motion users.
     const waitForAuthLayout = async mode => {
-      await page.waitForFunction(expected => {
-        const form = document.querySelector('#auth-form');
-        const main = form?.querySelector('.auth-main');
-        if (!main || form.hidden || form.dataset.mode !== expected) return false;
-        const style = getComputedStyle(main);
-        return style.transform === 'none' && style.opacity === '1'
-          && main.getAnimations().every(animation =>
-            animation.playState === 'finished' || animation.playState === 'idle');
-      }, mode);
+      await page.locator('#auth-form[data-mode="'+mode+'"]').waitFor({state:'visible'});
+      const state = await page.locator('#auth-form .auth-main').evaluate(main => {
+        const style=getComputedStyle(main);
+        return {opacity:Number(style.opacity),transform:style.transform,
+          identity:style.transform==='none'||new DOMMatrixReadOnly(style.transform).isIdentity,
+          animation:style.animationName,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
+      });
+      assert.equal(state.reduced,true,'Static reference must use reduced motion');
+      assert.equal(state.animation,'none','Reduced motion must suppress entrance animation');
+      assert.ok(state.identity && Math.abs(state.opacity-1)<.001,
+        'Auth layout is not at its final visual state: '+JSON.stringify(state));
     };
     await waitForAuthLayout('login');
     const capture = async name => {
-      if (process.env.KIRO_SCREENSHOTS) await page.screenshot({path:path.join(process.env.KIRO_SCREENSHOTS,name+'.png')});
+      if (process.env.KIRO_SCREENSHOTS) await page.screenshot({animations:'disabled',path:path.join(process.env.KIRO_SCREENSHOTS,name+'.png')});
     };
     await capture('kiro-login');
     const bounds = async selector => await page.locator(selector).boundingBox();
@@ -69,6 +71,16 @@ const {server} = require('../server.cjs');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.ok(await page.locator('#auth-submit').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1));
     }
-    console.log('PASS login geometry, signup, password visibility and short-screen reachability');
+    // Verify the normal-motion CSS is still enabled in a separate mode.
+    // This is a configuration check, not a claim about real-device frame rates.
+    await page.setViewportSize({width:390,height:775});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.locator('#auth-toggle').click();
+    await page.locator('#auth-form[data-mode="login"]').waitFor({state:'visible'});
+    assert.equal(await page.locator('#auth-form .auth-main').evaluate(el=>getComputedStyle(el).animationName),'figma-auth-back');
+    await page.locator('#auth-toggle').click();
+    await page.locator('#auth-form[data-mode="signup"]').waitFor({state:'visible'});
+    assert.equal(await page.locator('#auth-form .auth-main').evaluate(el=>getComputedStyle(el).animationName),'figma-auth-forward');
+    console.log('PASS login geometry, signup, password visibility, short-screen reachability and motion preferences');
   } finally {await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
