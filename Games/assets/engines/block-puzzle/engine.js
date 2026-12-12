@@ -49,8 +49,16 @@
     howTo: 'Drag a piece onto the grid, or tap a piece then tap a cell. Complete full rows or columns to clear them and build combos. The run ends when no tray piece fits.',
     difficulties: [{ id: 'normal', label: 'Classic 8×8' }],
     create(ctx) {
+      const challenge = ctx.verified?.challenge || ctx.verified;
+      const verified = challenge && typeof challenge.sessionId === 'string' &&
+        Number.isInteger(challenge.seed) && challenge.seed >= 0 && challenge.seed <= 0xffffffff &&
+        challenge.difficulty === 'normal' && challenge.level === 1;
+      const seed = verified ? challenge.seed : null;
+      const actions = [];
+      let rng = Math.random;
       let board = R.empty();
-      let tray = R.newTray(Math.random);
+      let tray = verified ? [] : R.newTray(rng);
+      let placementTimer = 0;
       let selected = -1;
       let score = 0, combo = 0, totalLines = 0, level = 1;
       let over = false, active = false, destroyed = false, busy = false;
@@ -135,7 +143,7 @@
 
       function refillTray() {
         if (tray.every((shape) => !shape)) {
-          tray = R.newTray(Math.random);
+          tray = R.newTray(rng);
           combo = 0;
           selected = -1;
         }
@@ -158,40 +166,41 @@
         }
         busy = true;
         selected = -1;
-        const color = 1 + ((index + trayFilter()) % COLORS.length);
+        const color = R.colorFor(index, totalLines);
         const result = R.place(board, shape, row, col, color);
+        if (verified) actions.push([index, row, col]);
         const cleared = new Set();
         result.clearedRows.forEach((r) => { for (let c = 0; c < 8; c++) cleared.add(r * 8 + c); });
         result.clearedCols.forEach((c) => { for (let r = 0; r < 8; r++) cleared.add(r * 8 + c); });
         board = result.board;
         tray[index] = null;
         const lines = result.lines || 0;
+        ({combo, totalLines, score, level} = R.scorePlacement({combo, totalLines, score, level}, result));
         if (lines) {
-          combo++;
-          totalLines += lines;
-          score += result.gained * (1 + Math.min(4, combo - 1));
           ctx.sfx.good(); K.haptic(16);
           msg.textContent = lines + ' line' + (lines === 1 ? '' : 's') + ' cleared · combo ×' + (1 + Math.min(4, combo));
-          level = 1 + Math.floor(totalLines / 10);
         } else {
-          combo = 0;
-          score += result.gained;
           ctx.sfx.click();
           msg.textContent = 'Piece placed. ' + shape.cells.length + ' cells covered.';
         }
         renderBoard(cleared);
         renderTray();
-        setTimeout(() => {
+        placementTimer = setTimeout(() => {
           if (destroyed) return;
           busy = false;
           renderBoard();
           refillTray();
           renderTray();
-          ctx.save();
-          if (!R.hasAnyMove(board, tray.filter(Boolean))) {
+          if (!verified) ctx.save();
+          const blocked = !R.hasAnyMove(board, tray.filter(Boolean));
+          const reachedCap = verified && actions.length >= R.VERIFIED_MOVE_LIMIT;
+          if (blocked || reachedCap) {
             over = true; active = false;
-            msg.textContent = 'No piece fits. Final score ' + score + '.';
-            ctx.finish({ win: false, score, level, detail: 'No remaining piece fits. Cleared ' + totalLines + ' lines.' });
+            const reason = blocked ? 'No remaining piece fits.' : 'Verified move limit reached.';
+            msg.textContent = reason + ' Final score ' + score + '.';
+            const outcome = { win: false, score, level, detail: reason + ' Cleared ' + totalLines + ' lines.' };
+            if (verified) outcome.proof = { actions: actions.map(action => action.slice()) };
+            ctx.finish(outcome);
           }
         }, lines ? 340 : 90);
       }
@@ -246,13 +255,14 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          if (verified) { rng = K.rng(seed); actions.length = 0; }
+          const saved = verified ? null : ctx.saved;
           if (saved && Array.isArray(saved.board) && saved.board.length === 64) {
             board = saved.board.map((v) => Number.isFinite(v) && v > 0 ? Math.min(6, Math.max(1, Math.floor(v))) : 0);
             tray = Array.isArray(saved.tray) ? saved.tray.map((id) => {
               if (!id) return null;
               return R.SHAPES.find((shape) => shape.id === id) || null;
-            }) : R.newTray(Math.random);
+            }) : R.newTray(rng);
             while (tray.length < 3) tray.push(null);
             score = Math.max(0, Number(saved.score) || 0);
             combo = Number(saved.combo) || 0;
@@ -260,22 +270,22 @@
             level = Math.max(1, Number(saved.level) || 1);
             over = Boolean(saved.over);
           } else {
-            board = R.empty(); tray = R.newTray(Math.random); score = 0; combo = 0; totalLines = 0; level = 1; over = false;
+            board = R.empty(); tray = R.newTray(rng); score = 0; combo = 0; totalLines = 0; level = 1; over = false;
           }
-          if (over) { board = R.empty(); tray = R.newTray(Math.random); score = 0; combo = 0; totalLines = 0; level = 1; over = false; }
+          if (over) { board = R.empty(); tray = R.newTray(rng); score = 0; combo = 0; totalLines = 0; level = 1; over = false; }
           active = true;
           renderBoard(); renderTray();
           ctx.setScore(score); ctx.setLevel(level);
-          ctx.setStatus('Drag a piece onto the board. Full rows or columns clear.', 2400);
+          ctx.setStatus(verified ? 'Verified round · up to ' + R.VERIFIED_MOVE_LIMIT + ' placements.' : 'Drag a piece onto the board. Full rows or columns clear.', 2400);
         },
-        pause() { active = false; ctx.save(); },
+        pause() { active = false; if (!verified) ctx.save(); },
         resume() { active = true; },
-        reset() { board = R.empty(); tray = R.newTray(Math.random); score = 0; combo = 0; totalLines = 0; level = 1; over = false; busy = false; selected = -1; active = true; renderBoard(); renderTray(); },
+        reset() { clearTimeout(placementTimer); if (verified) { rng = K.rng(seed); actions.length = 0; } board = R.empty(); tray = R.newTray(rng); score = 0; combo = 0; totalLines = 0; level = 1; over = false; busy = false; selected = -1; active = true; renderBoard(); renderTray(); },
         serialize() {
           return { board: board.slice(), tray: tray.map((shape) => shape ? shape.id : null), score, combo, totalLines, level, over };
         },
         destroy() {
-          destroyed = true; active = false;
+          destroyed = true; active = false; clearTimeout(placementTimer);
           if (drag) { drag.ghost.remove(); drag = null; }
           offs.forEach((off) => off());
           wrap.remove();

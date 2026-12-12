@@ -7,6 +7,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const SIZE = 8;
+  const VERIFIED_MOVE_LIMIT = 360;
 
   const SHAPES = [
     { id: 'dot', cells: [[0, 0]] },
@@ -84,5 +85,18 @@
     return [0, 1, 2].map(() => SHAPES[Math.floor(rnd() * SHAPES.length)]);
   }
 
-  return { SIZE, SHAPES, empty, key, at, canPlace, placements, hasAnyMove, place, newTray, trayFor };
+  const colorFor = (slot, totalLines) => 1 + ((slot + totalLines % 6) % 6);
+  function scorePlacement(state, result) {
+    const lines = result.lines || 0;
+    const combo = lines ? state.combo + 1 : 0;
+    const totalLines = state.totalLines + lines;
+    return {
+      combo,
+      totalLines,
+      score: state.score + result.gained * (lines ? 1 + Math.min(4, combo - 1) : 1),
+      level: lines ? 1 + Math.floor(totalLines / 10) : state.level
+    };
+  }
+
+  return { SIZE, VERIFIED_MOVE_LIMIT, SHAPES, colorFor, scorePlacement, empty, key, at, canPlace, placements, hasAnyMove, place, newTray, trayFor };
 });
