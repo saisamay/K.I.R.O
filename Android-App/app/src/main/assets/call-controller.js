@@ -2,7 +2,7 @@
 
 window.createKiroCallController = function ({
  api, element, button, icon, avatar, gameDialog, shell, available, loadSdk,
- getAccount, getEpoch, canRouteAudio, onHistoryChanged
+ getAccount, getEpoch, canRouteAudio, onHistoryChanged, isCallScreen=()=>false
 }) {
  const labels = {
   contacting:'Contacting…', ringing:'Ringing…', incoming:'Incoming call',
@@ -456,7 +456,7 @@ window.createKiroCallController = function ({
  let resumePoll=null;
  function startPolling(epoch){
   clearTimeout(poll);
-  let pending=false;
+  let pending=false,misses=0;
   const tick=async()=>{
    if(epoch!==getEpoch()||!getAccount()||pending||document.hidden)return;
    pending=true;
@@ -464,13 +464,18 @@ window.createKiroCallController = function ({
     if(!available()&&!busy){
      const current=serial,result=await api('call-current',{});
      if(epoch===getEpoch()&&isCurrent(current)&&!busy)update(result.call,result.terminal);
+     misses=0;
     }
-   }catch{}finally{
+   }catch{misses=Math.min(3,misses+1)}finally{
     pending=false;
-    if(epoch===getEpoch()&&!document.hidden)poll=setTimeout(tick,session&&!terminal.has(phase)?5500:6500);
+    if(epoch===getEpoch()&&!document.hidden){
+     const active=session&&!terminal.has(phase);
+     const delay=active?5500:isCallScreen()?6500:Math.min(30000,11000+misses*6500);
+     poll=setTimeout(tick,delay);
+    }
    }
   };
-  resumePoll=()=>{clearTimeout(poll);if(!pending)tick()};
+  resumePoll=()=>{clearTimeout(poll);misses=0;if(!pending)tick()};
   poll=setTimeout(tick,400);
  }
  function clear(){resumePoll=null;clearTimeout(poll);poll=null;close();lastDismissed=null;}

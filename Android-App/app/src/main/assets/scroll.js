@@ -98,6 +98,27 @@ function reloadKiro(){
  location.reload();
 }
 const api=(p,body)=>auth.api(p,body);
+let verifiedStatusMemo=null;
+// Eligibility only controls the UI. The server still rechecks the account,
+// active game version and proof on every verified start/claim.
+function getVerifiedGameStatus(){
+ if(!auth.hosted||!user)return Promise.resolve(null);
+ const uid=user.uid,epoch=accessEpoch,now=Date.now();
+ const prior=verifiedStatusMemo;
+ if(prior?.uid===uid&&prior.epoch===epoch){
+  if(prior.task)return prior.task;
+  if(prior.at&&now-prior.at<45000)return Promise.resolve(prior.value);
+ }
+ const memo={uid,epoch,task:null,at:0,value:null};
+ verifiedStatusMemo=memo;
+ memo.task=api('verified-game-status',{}).then(value=>{
+  if(verifiedStatusMemo!==memo||accessEpoch!==epoch||user?.uid!==uid)return null;
+  if(!Array.isArray(value?.games)){verifiedStatusMemo=null;return null;}
+  memo.at=Date.now();memo.value=value;return value;
+ },()=>{if(verifiedStatusMemo===memo)verifiedStatusMemo=null;return null;}).finally(()=>{memo.task=null});
+ return memo.task;
+}
+
 const message=(text,err=false)=>{const n=!userDialog.hidden?$('#game-action-notice'):$('#notice');if(n){n.textContent=text;n.classList.toggle('error',err)}else status(text)};
 const gameName=cfg=>({neon:'Neon',forest:'Forest',ice:'Ice',sunset:'Sunset'}[cfg?.theme]||'Creator')+' Run';
 function wrap(...items){const n=el('div','','wrap');n.append(...items);screen.replaceChildren(n);return n}
@@ -563,7 +584,7 @@ async function openSharedGame(){const params=new URLSearchParams(location.hash.s
   return;
  }
  if(!id)return;const epoch=accessEpoch;let g=lookup(id);if(auth.hosted&&/^[A-Za-z0-9_-]{1,128}$/.test(id)){try{g=catalogGame((await api('catalog-detail',{gameId:id})).game)}catch{g=null}}if(epoch!==accessEpoch||!user||route!=='home'||!userDialog.hidden)return;history.replaceState(null,'',location.pathname+location.search);if(g)launch(g);else status('This game is no longer available.');}
-function gateReset(){withdrawnGames.clear();mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileListReturn=null;profileActivityFrom='published';profileListName=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioPublishBack=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
+function gateReset(){verifiedStatusMemo=null;withdrawnGames.clear();mathAttempt=null;calls.clear();closeSocialSheet();photoResult=null;dmPeer=null;dmInboxCache=null;dmDrafts.clear();dmPending.clear();dmUnread.clear();discoverState.query='';discoverState.genre='';discoverState.mode='games'; profileTicket++;profilePanel='published';profilePeer=null;profileListReturn=null;profileActivityFrom='published';profileListName=null;profileState=null;profileStateAt=0;pageStack.length=0;pagePositions.clear();route='home';selected='solo';group='';feedPos=0;games=auth.hosted?[]:[...built];savedCatalog.clear();gameActionLocks.clear();aiStudioSelection=null;legacyStudio=false;studioBuild=null;studioDrafts.clear();studioRetry=null;studioPublishBack=null;studioProvider=null;studioMode=null; if(!userDialog.hidden)closeGame();}
 const accountSections=['saved','friends','groups','ledger'];
 const sectionPage=(section,cursor)=>api('account-page',{section,limit:20,...(cursor?{cursor}:{})});
 function redrawAfterSync(){if(!user||!userDialog.hidden||authPane)return;if(route==='scroll')feedPos=$('.game-feed')?.scrollTop??feedPos;const position=screen.scrollTop;render();if(route!=='scroll')screen.scrollTop=position}
@@ -876,6 +897,7 @@ const calls=window.createKiroCallController({
  api,element:el,button:b,icon,avatar:avatarNode,gameDialog:userDialog,shell:$('#shell'),
  available:callUnavailableReason,loadSdk:sdkForCall,getAccount:()=>user,getEpoch:()=>accessEpoch,
  canRouteAudio:()=>nativeSpeaker&&!!window.gameHost,
+ isCallScreen:()=>route==='inbox',
  onHistoryChanged:()=>{
   dmInboxCache=null;
   document.dispatchEvent(new Event('kiro-call-history-changed'));
@@ -1991,7 +2013,7 @@ async function decorateReviewedStarter(proto,raw){
 }
 async function openReviewedStarter(proto){
  const epoch=accessEpoch, view=liveView;
- const result=auth.hosted?await api('verified-game-status',{}).catch(()=>null):null;
+ const result=auth.hosted?await getVerifiedGameStatus().catch(()=>null):null;
  if(epoch!==accessEpoch||view!==liveView||!user)return;
  const eligible=result?.games?.some?.(item=>item.gameId===proto.verifiedId)===true;
  const game={...proto,starter:true,verifiedStarter:eligible,custom:true};
@@ -2014,7 +2036,7 @@ function showKiroStarters(){
    }));
   }
  };
- if(auth.hosted)api('verified-game-status',{}).then(r=>draw(Array.isArray(r.games)?r.games:[]),()=>draw());
+ if(auth.hosted)getVerifiedGameStatus().then(r=>draw(Array.isArray(r.games)?r.games:[]),()=>draw());
  else draw();
 }
 const validStarterSession=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
@@ -2834,6 +2856,9 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   reportSystemBars();calls.place();
   notifyNative();$('#close-game').focus({preventScroll:true});
   try{
+  // Independent of public catalogue validity; no waiting on this for games
+  // that cannot display verified controls. Server validates the later round.
+  const verifiedStatus=auth.hosted&&(g.engine==='v2'||g.mogVerified)?getVerifiedGameStatus():null;
   if(auth.hosted&&g.canonical){
    let fresh;
    try{fresh=catalogGame((await api('catalog-detail',{gameId:g.id})).game)}catch(error){
@@ -2848,7 +2873,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   trace(phase);
   phase='player-controls';
   const modeBar=$('#game-mode'),math=auth.hosted&&g.id==='multiplication-master';
-  const mathUsesPoints=math&&await api('verified-game-status',{}).then(
+  const mathUsesPoints=math&&await (verifiedStatus||getVerifiedGameStatus()).then(
    r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId==='multiplication-master-v1')===true,()=>false);
   if(!current())return;
   modeBar.hidden=!math||mathUsesPoints;modeBar.replaceChildren();
@@ -2870,7 +2895,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   }
   if(isolated){
    if((loadSource&&!g.starter)||skipIsolatedIntro){userDialog.dataset.phase='playing';await openIsolated(g,loadSource,openingSeq,current,report);return;}
-   const creatorVerified=g.mogVerified&&auth.hosted&&await api('verified-game-status',{}).then(r=>r.verifiedCreator===true,()=>false);
+   const creatorVerified=g.mogVerified&&auth.hosted&&await (verifiedStatus||getVerifiedGameStatus()).then(r=>r.verifiedCreator===true,()=>false);
    if(!current())return;
    showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report),[],
     creatorVerified?()=>runVerifiedStarter(g,current):null);
@@ -2906,7 +2931,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
      snake:'snake-arcade-v1',chess:'chess-solo-v1','tic-tac-toe':'tic-tac-toe-v1','color-flow':'color-flow-v1','word-connect':'word-connect-v1','match-three':'match-three-v1'};
     const verifierId=Object.hasOwn(verifiedBuiltins,g.id)?verifiedBuiltins[g.id]:null;
     const exposeVerified=auth.hosted&&verifierId
-     ?await api('verified-game-status',{}).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
+     ?await (verifiedStatus||getVerifiedGameStatus()).then(r=>r?.games?.some(x=>x.gameId===g.id&&x.builtin===true&&x.verifierId===verifierId)===true,()=>false)
      :false;
     if(!current())return;
     function makeConsole(verified=null){
