@@ -1327,17 +1327,21 @@ function showDiscover(){
   }
   const query=q.value.trim().toLowerCase();
   const list=ranked().filter(game=>(!cats.value||game.genre===cats.value)&&(game.title+' '+game.genre+' '+game.description).toLowerCase().includes(query));
-  const starters=auth.hosted?kiroStarters.filter(game=>(!cats.value||game.genre===cats.value)&&
-   [game.title,game.genre,game.description].join(' ').toLowerCase().replaceAll('&','and').includes(query.replaceAll('&','and'))):[];
+  const starterTerms=text=>text.toLowerCase().replaceAll('&','and').replace(/[^a-z0-9 ]/g,' ').trim().split(/\s+/)
+   .filter(Boolean).map(word=>word==='snakes'?'snake':word==='ladders'?'ladder':word);
+  const terms=starterTerms(query);
+  const starters=auth.hosted?kiroStarters.filter(game=>(!cats.value||game.genre===cats.value||game.genre==='Board game'&&cats.value==='Board')&&
+   terms.every(term=>starterTerms([game.title,game.genre,game.description].join(' ')).some(word=>word.startsWith(term)))):[];
   body.replaceChildren();
+  if(!query&&list.length)body.append(grid(list,true));
   if(starters.length){
    const reviewed=el('section','','kiro-reviewed-discover');
    reviewed.append(el('h2','Kiro starter editions'));
    for(const game of starters)reviewed.append(actionRow('game',game.title,'Reviewed Kiro game',()=>openReviewedStarter(game)));
    body.append(reviewed);
   }
-  if(list.length)body.append(grid(list,true));
-  else if(!starters.length)body.append(el('p','No loaded games match.'));
+  if(query&&list.length)body.append(grid(list,true));
+  if(!list.length&&!starters.length)body.append(el('p','No loaded games match.'));
   const more=catalogueMore();if(more)body.append(more);
  };
  const findPlayer=async()=>{
