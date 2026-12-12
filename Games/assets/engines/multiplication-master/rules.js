@@ -29,7 +29,7 @@
     return { a, b, answer: a * b, text: a + ' × ' + b };
   }
 
-  function choices(q, difficulty, random) {
+  function choices(q, difficulty, random, stable = false) {
     const rnd = random || Math.random;
     const values = new Set([q.answer]);
     const offsets = [1, -1, 2, -2, 3, -3, q.a, -q.a, q.b, -q.b];
@@ -42,7 +42,14 @@
       if (candidate !== q.answer || values.size < 1) values.add(candidate);
       if (values.size >= 8) break;
     }
-    return Array.from(values).slice(0, 4).sort(() => rnd() - .5);
+    const options=Array.from(values).slice(0,4);
+    if(!stable)return options.sort(()=>rnd()-.5);
+    // Verified sets consume an exactly specified number of draws. A random
+    // sort comparator can consume different draws on Node and WebView.
+    for(let i=options.length-1;i>0;i--){
+      const j=Math.floor(rnd()*(i+1));[options[i],options[j]]=[options[j],options[i]];
+    }
+    return options;
   }
 
   function scoreFor(difficulty, combo, stage) {
@@ -63,7 +70,7 @@
       const key = q.text;
       if (used.has(key)) continue;
       used.add(key);
-      list.push({ ...q, options: choices(q, difficulty, rnd) });
+      list.push({ ...q, options: choices(q, difficulty, rnd, true) });
     }
     return list;
   }

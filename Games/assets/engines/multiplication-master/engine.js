@@ -42,10 +42,15 @@
       { id: 'practice', label: 'Practice · 10 questions' }
     ],
     create(ctx) {
-      const practice = ctx.difficulty === 'practice';
+      const verified=ctx.verified?.gameId==='multiplication-master'?ctx.verified:null;
+      const difficulty=verified?.difficulty??ctx.difficulty;
+      const actions=[];
+      const issued=verified?M.generateSet(difficulty,10,verified.seed):null;
+      const practice = difficulty === 'practice';
+      const fixedCount=Boolean(issued)||practice;
       let score = 0, streak = 0, bestStreak = 0, correct = 0, attempts = 0;
       let combo = 0, stage = 0, level = 1, done = false;
-      let remaining = practice ? null : (SECONDS[ctx.difficulty] || 60);
+      let remaining = fixedCount ? null : (SECONDS[difficulty] || 60);
       let countdown = null;
       let current = null, options = [];
       let locked = false, active = false, destroyed = false;
@@ -53,7 +58,7 @@
 
       const wrap = K.el('div', 'mm');
       const head = K.el('div', 'mm-head');
-      const progress = K.el('span', '', practice ? 'Question 1 of 10' : 'Multiplication drill');
+      const progress = K.el('span', '', fixedCount ? 'Question 1 of 10' : 'Multiplication drill');
       const streakEl = K.el('span', 'mm-streak', 'Combo ×1');
       head.append(progress, streakEl);
       const prompt = K.el('div', 'mm-prompt', '');
@@ -82,7 +87,7 @@
       }
 
       function updateMeter() {
-        const fraction = practice ? attempts / 10 : remaining / (SECONDS[ctx.difficulty] || 60);
+        const fraction = fixedCount ? attempts / 10 : remaining / (SECONDS[difficulty] || 60);
         fill.style.width = Math.min(100, Math.max(0, fraction * 100)) + '%';
       }
 
@@ -92,14 +97,15 @@
         acc.textContent = correct + ' / ' + attempts + ' correct · ' + percent + '%';
         best.firstChild.textContent = 'Best streak ' + bestStreak;
         streakEl.textContent = 'Combo ×' + (1 + Math.min(5, Math.max(0, combo - 1)) * 0.25).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-        if (practice) progress.textContent = 'Question ' + Math.min(10, attempts + (locked ? 0 : 1)) + ' of 10';
+        if (fixedCount) progress.textContent = 'Question ' + Math.min(10, attempts + (locked ? 0 : 1)) + ' of 10';
       }
 
       function newQuestion() {
         if (done) return;
         locked = false;
-        current = M.question(practice ? 'medium' : ctx.difficulty, stage, Math.random);
-        options = M.choices(current, ctx.difficulty, Math.random);
+        current = issued?issued[attempts]:M.question(practice ? 'medium' : difficulty, stage, Math.random);
+        if(!current){finishRun();return;}
+        options = issued?current.options:M.choices(current, difficulty, Math.random);
         renderEquation();
         prompt.classList.remove('correct', 'wrong');
         optionsEl.replaceChildren();
@@ -111,7 +117,7 @@
           btn.addEventListener('click', () => answer(value, btn));
           optionsEl.append(btn);
         });
-        msg.textContent = practice ? 'Practice: take your time.' : 'Answer before the clock runs out.';
+        msg.textContent = verified?'Verified game: choose an answer.':practice ? 'Practice: take your time.' : 'Answer before the clock runs out.';
         msg.className = 'mm-msg';
         updateStats();
       }
@@ -119,12 +125,13 @@
       function answer(value, button) {
         if (!active || locked || done) return;
         locked = true;
+        if(verified)actions.push(value);
         attempts++;
         const ok = value === current.answer;
         if (ok) {
           correct++; combo++; streak++;
           bestStreak = Math.max(bestStreak, streak);
-          const gained = M.scoreFor(ctx.difficulty, combo, stage);
+          const gained = M.scoreFor(difficulty, combo, stage);
           score += gained;
           ctx.setScore(score);
           prompt.classList.add('correct');
@@ -147,7 +154,7 @@
         clearTimeout(nextTimer);
         nextTimer = setTimeout(() => {
           if (destroyed || done) return;
-          if (practice && attempts >= 10) finishRun();
+          if (fixedCount && attempts >= 10) finishRun();
           else newQuestion();
         }, ok ? 560 : 900);
       }
@@ -162,20 +169,22 @@
           win: true,
           score,
           level,
-          detail: (practice ? 'Practice complete' : 'Time!') + ' · ' + correct + ' correct of ' + attempts + ' · ' + percent + '% accuracy · best streak ' + bestStreak + '.'
+          detail: (verified?'Verified round complete':practice ? 'Practice complete' : 'Time!') + ' · ' + correct + ' correct of ' + attempts + ' · ' + percent + '% accuracy · best streak ' + bestStreak + '.',
+          ...(verified&&actions.length===10?{proof:{actions:actions.slice()}}:{})
         });
       }
 
       function resetRun(nextLevel) {
+        if(verified)actions.length=0;
         level = nextLevel || level;
         score = 0; streak = 0; bestStreak = 0; correct = 0; attempts = 0; combo = 0; stage = 0;
         done = false; locked = false;
         clearTimeout(nextTimer);
         if (countdown) countdown.stop();
-        remaining = practice ? null : (SECONDS[ctx.difficulty] || 60);
+        remaining = fixedCount ? null : (SECONDS[difficulty] || 60);
         ctx.setScore(0); ctx.setLevel(level);
         ctx.setTimer(remaining);
-        if (!practice) {
+        if (!fixedCount) {
           countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); updateMeter(); }, () => finishRun());
           countdown.start();
         }
@@ -193,7 +202,7 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && saved.current && !saved.done && Number.isInteger(saved.current.answer)) {
             level = Math.max(1, Number(saved.level) || 1);
             score = Number(saved.score) || 0;
@@ -204,7 +213,7 @@
             combo = Number(saved.combo) || 0;
             stage = Number(saved.stage) || 0;
             current = saved.current;
-            options = Array.isArray(saved.options) ? saved.options : M.choices(current, ctx.difficulty, Math.random);
+            options = Array.isArray(saved.options) ? saved.options : M.choices(current, difficulty, Math.random);
             remaining = practice ? null : Math.max(1, Number(saved.remaining) || 30);
             locked = false; done = false;
             renderEquation();
@@ -218,7 +227,7 @@
             });
             updateStats();
             ctx.setScore(score); ctx.setLevel(level); ctx.setTimer(remaining);
-            if (!practice) {
+            if (!fixedCount) {
               countdown = K.createCountdown(remaining, (value) => { remaining = value; ctx.setTimer(value); updateMeter(); }, () => finishRun());
               countdown.start();
             }
@@ -226,20 +235,21 @@
             resetRun(level);
           }
           active = true;
-          ctx.setStatus(practice ? 'Practice mode · ten questions, no clock.' : 'Answer as many as you can. Combos multiply your score.', 2400);
+          ctx.setStatus(verified?'Verified challenge · ten questions.':practice ? 'Practice mode · ten questions, no clock.' : 'Answer as many as you can. Combos multiply your score.', 2400);
         },
         pause() { active = false; if (countdown) countdown.pause(); clearTimeout(nextTimer); ctx.save(); },
         resume() {
           active = true;
           if (countdown) countdown.resume();
           if (locked && !done) {
-            if (practice && attempts >= 10) finishRun();
+            if (fixedCount && attempts >= 10) finishRun();
             else newQuestion();
           }
         },
         reset() { resetRun(level); active = true; },
-        nextLevel() { resetRun(level + 1); active = true; return true; },
+        nextLevel() { if(verified)return false;resetRun(level + 1); active = true; return true; },
         serialize() {
+          if(verified)return null;
           return { score, streak, bestStreak, correct, attempts, combo, stage, level, remaining, current, options, done };
         },
         destroy() {
