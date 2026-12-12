@@ -1995,16 +1995,31 @@ function starterEditionRow(game,detail,play){
  row.firstElementChild.replaceWith(cover);
  return row;
 }
+const starterSourceMemo=new Map();
 async function starterSource(proto){
- // Keep preview protection on this same-origin immutable asset. The sandbox
- // receives only the reviewed source, never a cookie or account credential.
- const hosted=staticPrefix!=='',file=hosted?proto.file.replace(/\.html$/,'.source.txt'):proto.file;
- const r=await fetch(staticPrefix+'templates/'+file,{credentials:'same-origin',redirect:'error'});
- const mime=r.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
- if(!r.ok||mime!==(hosted?'text/plain':'text/html'))throw Error('Starter unavailable');
- // The text aliases preserve the approved bytes even when a hosting provider
- // augments .html responses. Exact digests are still checked before decoration.
- return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await r.arrayBuffer());
+ // Cache only the two immutable, first-party sources for this page. The
+ // verified player still compares the downloaded bytes with the issued hash.
+ const bundled=kiroStarters.find(item=>item.verifiedId===proto.verifiedId&&item.file===proto.file);
+ if(!bundled)throw Error('Starter unavailable');
+ const hosted=staticPrefix!=='',file=hosted?bundled.file.replace(/\.html$/,'.source.txt'):bundled.file;
+ const path=staticPrefix+'templates/'+file;
+ if(starterSourceMemo.has(path))return starterSourceMemo.get(path);
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),15000);
+ const request=(async()=>{
+  const r=await fetch(path,{credentials:'same-origin',redirect:'error',signal:controller.signal});
+  const mime=r.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  if(!r.ok||mime!==(hosted?'text/plain':'text/html'))throw Error('Starter unavailable');
+  const raw=await r.arrayBuffer();
+  if(raw.byteLength>120000)throw Error('Starter source is too large.');
+  return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw);
+ })().catch(error=>{
+  starterSourceMemo.delete(path);
+  if(controller.signal.aborted)throw Error('The starter download timed out. Try again.');
+  throw error;
+ }).finally(()=>clearTimeout(timer));
+ starterSourceMemo.set(path,request);
+ return request;
 }
 async function decorateReviewedStarter(proto,raw){
  await loadScript(staticPrefix+'starter-visuals.js');
