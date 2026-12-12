@@ -216,7 +216,11 @@ async function run() {
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const viewport = (() => {
+      const m = /^(\d{3,4})x(\d{3,4})$/.exec(process.env.KIRO_GAME_VIEWPORT || '');
+      return m ? {width:Number(m[1]),height:Number(m[2])} : {width:390,height:844};
+    })();
+    const page = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
     page.setDefaultTimeout(3500);
     const errors = [], requests = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -287,6 +291,24 @@ async function run() {
         assert.ok(requests.includes('/' + prefix + 'engines/' + id + '/engine.js'), 'engine requested outside build fingerprint');
         const before = await state(page);
         assert.ok(before, 'engine did not serialize');
+        const frame=await player.evaluate(node=>{
+          const box=e=>e.getBoundingClientRect();
+          const stage=node.querySelector('.kc-stage'),controls=node.querySelector('.kc-controls');
+          return {
+            viewport:[innerWidth,innerHeight],
+            horizontalOverflow:Math.max(0,node.scrollWidth-node.clientWidth,stage.scrollWidth-stage.clientWidth),
+            stageHeight:Math.round(box(stage).height),controlsBottom:Math.round(box(controls).bottom),
+            minControlHeight:Math.min(...[...controls.querySelectorAll('button')].map(box).filter(b=>b.height>0).map(b=>Math.round(b.height)))
+          };
+        });
+        assert.ok(frame.horizontalOverflow<=2, 'game overflows sideways: '+JSON.stringify(frame));
+        assert.ok(frame.stageHeight>=100 && frame.controlsBottom<=frame.viewport[1]+2, 'game controls clipped: '+JSON.stringify(frame));
+        assert.ok(frame.minControlHeight>=44, 'game controls below touch target: '+JSON.stringify(frame));
+        if(process.env.KIRO_COVER_CAPTURE_DIR){
+          const folder=path.resolve(process.env.KIRO_COVER_CAPTURE_DIR);
+          fs.mkdirSync(folder,{recursive:true});
+          await board.screenshot({path:path.join(folder,id+'.png'),animations:'disabled'});
+        }
         progress.launches = 'PASS';
         await tap(player, 'Resume');
         await row.setup?.(board);

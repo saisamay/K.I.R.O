@@ -53,3 +53,62 @@
 .kc-meta{font-size:11px;color:#a99fc6;text-align:center;padding:0 6px}
 @media(max-width:380px){.kc{padding:6px;border-radius:12px}.kc-stage{min-height:260px}.kc-hud-item b{font-size:15px}.kc-btn{min-width:54px;font-size:11px;padding:8px 7px}.kc-intro{padding:11px}}
 @media(prefers-reduced-motion:reduce){.kc-spinner{animation:none}}
+
+/* A neutral Kiro control rail lets the game art supply the visual identity.
+   Use the actual game stage as the size container so boards can fit a split
+   window, short portrait or landscape without stretching their coordinates. */
+.kc[data-play-state] {
+  --kc-rail: #101318;
+  --kc-rail-edge: #303640;
+  --kc-rail-muted: #b9c0cc;
+  min-height: 0;
+  gap: clamp(3px, 1dvh, 10px);
+}
+.kc .kc-hud { display: flex; gap: 5px; }
+.kc .kc-hud-item {
+  flex: 1 1 0;
+  align-content: center;
+  min-height: 38px;
+  background: var(--kc-rail, #101318);
+  border-color: var(--kc-rail-edge, #303640);
+}
+.kc .kc-hud-item span { color: var(--kc-rail-muted, #b9c0cc); }
+.kc .kc-stage {
+  min-inline-size: 0;
+  touch-action: pan-y;
+}
+/* The outer flex layout, not descendant intrinsic sizes, allocates the stage. */
+@supports (container-type: size) {
+  #game-dialog .kc-stage {
+    container-name: game-stage;
+    container-type: size;
+  }
+}
+.kc .kc-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(64px, 100%), 1fr));
+  gap: 5px;
+  min-inline-size: 0;
+}
+.kc .kc-controls .kc-btn {
+  min-inline-size: 0;
+  padding-inline: min(9px, 1.5vw);
+  border-color: var(--kc-rail-edge, #303640);
+  background: var(--kc-rail, #101318);
+  white-space: normal;
+}
+.kc .kc-controls .kc-btn.kc-primary:not(:disabled) {
+  background: #1459d4;
+  border-color: #3378ed;
+}
+.kc .kc-controls .kc-btn.kc-primary:disabled { display: none; }
+.kc .kc-controls .kc-btn.kc-ghost { background: transparent; }
+.kc .kc-results { overflow: auto; place-items: safe center; }
+@media (max-height: 540px) {
+  .kc .kc-hud-item { min-height: 29px; padding-block: 2px; }
+  .kc .kc-hud-item b { font-size: 14px; }
+  .kc .kc-status { min-height: 0; max-height: 2.75em; overflow: auto; }
+  .kc .kc-status:empty { display: none; }
+  .kc .kc-results { padding: 5px; }
+  .kc .kc-results-card { padding: 8px 10px; }
+}
