@@ -119,9 +119,10 @@ async function run(){
     const box=q=>{const e=document.querySelector(q),r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,bg:getComputedStyle(e).backgroundColor};};
     return {header:box('.top'),bar:box('#tabs'),icon:box('#tabs .kiro-icon'),button:box('#tabs button')};
    });
-   assert.equal(metrics.header.h,56);assert.equal(metrics.header.bg,'rgb(12, 16, 20)');
-   assert.equal(metrics.bar.bg,'rgb(25, 28, 31)');assert.equal(metrics.icon.h,24);assert.equal(metrics.icon.w,24);
-   assert.ok(metrics.button.h>=48);assert.ok(Math.abs(metrics.icon.x+12-60)<=2);
+   // Latest Figma chrome removes the extra padding and uses one black canvas.
+   assert.equal(metrics.header.h,53);assert.equal(metrics.header.bg,'rgb(0, 0, 0)');
+   assert.equal(metrics.bar.bg,'rgb(0, 0, 0)');assert.equal(metrics.icon.h,24);assert.equal(metrics.icon.w,24);
+   assert.ok(metrics.button.h>=48);assert.ok(Math.abs(metrics.icon.x+metrics.icon.w/2-metrics.button.x-metrics.button.w/2)<=2);
    if(screenshotDir){
     await sample.screenshot({path:path.join(screenshotDir,'home-a34-content.png')});
     fs.writeFileSync(path.join(screenshotDir,'home-a34-content.json'),JSON.stringify(metrics,null,2));
@@ -139,7 +140,7 @@ async function run(){
   await page.locator('.kiro-discover .tile img').first().evaluate(image=>image.decode());
   assert.equal(await page.locator('.kiro-discover .tile').count(),15);
   assert.equal(await page.locator('.kc-discover-grid').evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length),3);
-  assert.equal(await page.locator('.kiro-discover .kiro-search').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(37, 41, 46)');
+  assert.equal(await page.locator('.kiro-discover .kiro-search').evaluate(e=>getComputedStyle(e,'::before').backgroundColor),'rgb(38, 38, 38)');
   assert.ok(Math.abs(await page.locator('.kc-discover-grid').evaluate(e=>parseFloat(getComputedStyle(e).columnGap))-6/2.625)<0.02);
   await capture('discover');
   for(const width of [320,360,375,390,412,430,480,600,768]){
@@ -199,7 +200,7 @@ async function run(){
   await button('Save changes').click();
   await page.getByText('Updated test biography').waitFor();
   await button('Settings').click();
-  assert.equal(await page.locator('.kiro-settings .kiro-search').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(43, 48, 54)');
+  assert.equal(await page.locator('.kiro-settings .kiro-search').evaluate(e=>getComputedStyle(e,'::before').backgroundColor),'rgb(38, 38, 38)');
   await capture('settings');
   await page.getByLabel('Search settings').fill('wallet');
   await page.getByText('Wallet and referrals',{exact:true}).waitFor();
@@ -222,6 +223,8 @@ async function run(){
   const puzzle=page.locator('.kc-stage > :not(.kc-loading):not(.kc-intro)').first();
   await puzzle.waitFor();
   const puzzleNode=await puzzle.elementHandle();
+  assert.equal(await page.locator('#game-social-menu').isVisible(),false);
+  await button('Pause').click();
   await page.getByRole('dialog').getByText('Actions',{exact:true}).click();
   await button('Chat').click();
   await page.getByRole('region',{name:'Chat while playing'}).waitFor();

@@ -1450,9 +1450,10 @@ function ownerGameTile(game){
 function openOwnerDrafts(){
  const {panel,sheet}=openSheet('Draft games');
  const epoch=accessEpoch;
- api('game-drafts',{}).then(({games:drafts})=>{
+ api('game-drafts',{}).then(({games:drafts,truncated})=>{
   if(!sheet.isConnected||epoch!==accessEpoch)return;
   if(!drafts.length)panel.append(el('p','No draft games.'));
+  if(truncated)panel.append(el('p','Showing up to 20 drafts. Republish a draft to make room for another.','fine'));
   for(const draft of drafts){
    const row=el('section','','work-card');
    row.append(el('strong',draft.title));

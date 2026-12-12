@@ -571,7 +571,9 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 }
 
 #game-dialog #stage > .kc[hidden],
-#game-dialog[data-phase="playing"] :is(#game-social-menu,#game-mode) { display:none; }
+#game-dialog[data-phase="playing"] #game-mode,
+#game-dialog[data-phase="playing"]:not(:has(.kc[data-play-state="paused"])) #game-social-menu,
+#game-dialog[data-phase="playing"] #game-social-menu .kc-play-actions { display:none; }
 .kiro-game-entry { overflow-y:auto; }
 .kiro-game-entry-copy { padding-inline:12px; overflow-wrap:anywhere; }
 .kiro-game-entry-copy h2 { margin:0; font-size:1rem; }

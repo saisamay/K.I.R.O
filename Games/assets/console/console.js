@@ -106,6 +106,7 @@
 
     function syncControls() {
       if (!el) return;
+      el.root.dataset.playState = state;
       const playing = state === 'playing';
       const paused = state === 'paused';
       const hasEngine = Boolean(engine);
