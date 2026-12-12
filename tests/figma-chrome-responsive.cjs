@@ -72,7 +72,10 @@ async function checkHosted(browser,origin){
  try{
   await page.goto(origin);await page.locator('.home-feed').waitFor();
   assert.equal(await page.locator('.home-feed').getByRole('button',{name:'Stories',exact:true}).count(),0);
-  assert.equal(await page.locator('.home-feed').getByRole('button',{name:/^Save(?:d games)?$/}).count(),0);
+  // The Home header has no Saved shortcut, but each hosted game card has a Save action.
+  assert.equal(await page.locator('#shell .top').getByRole('button',{name:/^Save(?:d games)?$/}).count(),0);
+  const cards=page.locator('.home-feed .home-actions button[aria-label="Save"]');
+  assert.ok(await cards.count()>0,'Home cards retain their individual Save action');
   await navigate('inbox');await page.locator('.dm-row').first().waitFor();
   await viewportAudit(page,'Chats','.dm-inbox',{wrap:true});
   await page.locator('.dm-row').first().click();

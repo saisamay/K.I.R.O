@@ -24,6 +24,26 @@ if (protectedPreview) require(!emailQa && URI(clubUrl).host?.matches(Regex("[a-z
 if (emailQa) require(URI(clubUrl).host?.endsWith(".vercel.app") == true) {
     "Kiro Email QA requires an exact HTTPS Vercel preview origin."
 }
+// Public builds are explicit: never ship a debug-signed or staging-connected APK.
+val publicRelease = providers.gradleProperty("kiroPublicRelease").orNull == "true"
+val publicSigning = listOf("KIRO_RELEASE_KEYSTORE", "KIRO_RELEASE_STORE_PASSWORD",
+    "KIRO_RELEASE_KEY_ALIAS", "KIRO_RELEASE_KEY_PASSWORD").associateWith {
+    providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank)
+}
+if (publicRelease) {
+    require(!emailQa && !protectedPreview && clubUrl.isNotBlank()) {
+        "A public release requires a stable production HTTPS origin and cannot target a QA player."
+    }
+    val host = URI(clubUrl).host.lowercase()
+    require(!host.startsWith("kiro-app-staging") && !host.startsWith("kiro-spark-trial") &&
+        host != "localhost" && !host.endsWith(".local")) {
+        "A public release cannot use a Kiro staging or local origin."
+    }
+    require(publicSigning.values.all { it != null } &&
+        file(publicSigning.getValue("KIRO_RELEASE_KEYSTORE")!!).isFile) {
+        "Configure the owner-controlled release keystore and signing environment first."
+    }
+}
 android {
     namespace = "com.afterglow.arcade"
     compileSdk = 35
@@ -40,6 +60,15 @@ android {
         manifestPlaceholders["emailQaLauncherEnabled"] = emailQa.toString()
         buildConfigField("boolean", "PROTECTED_PREVIEW", protectedPreview.toString())
         buildConfigField("String", "CLUB_URL", "\"" + clubUrl.trimEnd('/') + "\"")
+    }
+    if (publicRelease) {
+        signingConfigs.create("publicRelease") {
+            storeFile = file(publicSigning.getValue("KIRO_RELEASE_KEYSTORE")!!)
+            storePassword = publicSigning.getValue("KIRO_RELEASE_STORE_PASSWORD")!!
+            keyAlias = publicSigning.getValue("KIRO_RELEASE_KEY_ALIAS")!!
+            keyPassword = publicSigning.getValue("KIRO_RELEASE_KEY_PASSWORD")!!
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("publicRelease")
     }
     sourceSets.getByName("main").assets.srcDirs(
         "../../Games/assets", "../../Game-SDK/assets", "../../AI-Game-Builder/assets"
