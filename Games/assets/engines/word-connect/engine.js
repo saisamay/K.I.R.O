@@ -50,8 +50,8 @@
     create(ctx) {
       const verified=ctx.verified?.gameId==='word-connect'?ctx.verified:null;
       const difficulty=verified?.difficulty ?? ctx.difficulty;
-      const actions=[];
-      const record=action=>{if(verified&&actions.length<=verified.maxActions)actions.push(action);};
+      const trace=[];
+      const record=action=>{if(verified&&trace.length<=verified.maxActions)trace.push(action);};
       let level = 1;
       let puzzle = R.levelFor(level, difficulty);
       let wheel = [];
@@ -292,7 +292,7 @@
           ctx.finish({
             win: true, score, level,
             detail: 'Found every target word with ' + bonusWords.size + ' bonus word' + (bonusWords.size === 1 ? '' : 's') + ' and ' + hints + ' hint' + (hints === 1 ? '' : 's') + '.',
-            ...(verified&&actions.length<=verified.maxActions?{proof:{actions:actions.slice()}}:{})
+            ...(verified&&trace.length<=verified.maxActions?{proof:{actions:trace.slice()}}:{})
           });
         }, 600);
       }
@@ -361,7 +361,7 @@
         },
         pause() { active = false; ctx.save(); },
         resume() { active = true; },
-        reset() { actions.length=0; startPuzzle(level); active = true; },
+        reset() { trace.length=0; startPuzzle(level); active = true; },
         nextLevel() { if(verified)return false;startPuzzle(level + 1); active = true; return true; },
         serialize() {
           return { level, found: Array.from(found), bonus: Array.from(bonusWords), hints, done };
