@@ -75,11 +75,11 @@ class MainActivity : ComponentActivity() {
     )
     private var arcade: WebView? = null
     private var backInFlight = false
-    private var authImmersive = false
+    private val authImmersive = mutableStateOf(false)
 
     private fun setAuthImmersive(immersive: Boolean) {
-        if (authImmersive == immersive) return
-        authImmersive = immersive
+        if (authImmersive.value == immersive) return
+        authImmersive.value = immersive
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
         if (immersive) {
@@ -317,7 +317,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             BackHandler { goBack() }
-            Column(Modifier.fillMaxSize().background(Color(getColor(R.color.kiro_chrome_header))).safeDrawingPadding().imePadding()) {
+            // The auth canvas is black. Fill the retained cutout/IME-safe area with
+            // that same canvas so hidden system bars do not leave a visible strip.
+            val shellBackground = if (authImmersive.value) Color.Black else Color(getColor(R.color.kiro_chrome_header))
+            Column(Modifier.fillMaxSize().background(shellBackground).safeDrawingPadding().imePadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = {
