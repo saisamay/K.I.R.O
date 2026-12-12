@@ -1589,7 +1589,7 @@ function renderProfileActivity(root,notice,valid){
  };
  root.append(pageHeading('Game activity',backFromProfileDetail),content);
  content.append(heading,intro,cards,notice);
- const localGames=[...new Map([...games,...legacy].map(g=>[g.id,g])).values()];
+ const localGames=[...new Map([...games,...legacy,...kiroStarters].map(g=>[g.id,g])).values()];
  const played=localGames.filter(game=>d.played[game.id]);
  for(const game of played){
   const best=d.best[game.id],plays=d.played[game.id];
@@ -2065,7 +2065,7 @@ async function runVerifiedStarter(game,current){
   verifiedStarterStop=()=>{window.removeEventListener('message',listener);frame.onload=null;frame.remove();verifiedStarterStop=null;};
   frame.onload=()=>{packet('kiro:verified-run-config',{challenge,...(creator?{approvedSourceHash:actual}:{})});if(challenge.finished&&challenge.winner!=='player')allowReplay();};
   frame.srcdoc=prefix+rendered.replace(/^\s*<!doctype\s+html\s*>/i,'');
-  stage.replaceChildren(frame);status.textContent='Verified round · 500 points earn 1 coin.';
+  stage.replaceChildren(frame);record(game);status.textContent='Verified round · 500 points earn 1 coin.';
  }catch(err){fail(err.message||'Could not open verified play.');}
 }
 function playIsolationCheck(){
