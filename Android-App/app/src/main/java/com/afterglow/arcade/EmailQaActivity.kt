@@ -26,21 +26,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import java.net.URI
-
-internal object StagingAccessLink {
-    private val queryShape = Regex("_vercel_share=[A-Za-z0-9_-]{16,256}")
-    fun validated(origin: String, input: String): String? {
-        if (input.length > 2048) return null
-        val base = runCatching { URI.create(origin) }.getOrNull() ?: return null
-        val link = runCatching { URI.create(input.trim()) }.getOrNull() ?: return null
-        val query = link.rawQuery ?: return null
-        if (base.scheme != "https" || base.host == null || link.scheme != "https" ||
-            base.rawAuthority != link.rawAuthority || link.rawFragment != null ||
-            link.rawPath !in listOf("", "/", "/scroll.html") || !queryShape.matches(query)) return null
-        return origin + "/scroll.html?" + query
-    }
-}
 
 /** QA-only launcher; show native inputs without instantiating an embedded browser. */
 class EmailQaActivity : ComponentActivity() {

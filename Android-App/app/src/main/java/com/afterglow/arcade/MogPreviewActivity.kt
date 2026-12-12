@@ -125,7 +125,8 @@ class MogPreviewActivity : Activity() {
             // The initial document is local, opaque-origin data, not a network resource.
             // Permit only that exact main-frame load; all other requests remain denied.
             val cleanSource = source.replaceFirst(Regex("^\\s*<!doctype\\s+html\\s*>", RegexOption.IGNORE_CASE), "")
-            val secured = "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + cleanSource
+            val secured = "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+                "<style>html,body{-webkit-tap-highlight-color:transparent}</style>" + cleanSource
             val encoded = Base64.encodeToString(secured.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val documentUrl = "data:text/html;base64,$encoded"
             web.webViewClient = object : WebViewClient() {

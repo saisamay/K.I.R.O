@@ -22,6 +22,7 @@
 .kc-controls{display:flex;flex-wrap:wrap;gap:6px}
 .kc-btn{flex:1 1 auto;min-width:64px;min-height:44px;padding:9px 10px;border:1px solid #473c66;border-radius:10px;background:#211a35;color:#f4efff;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .kc-btn:disabled{opacity:.45;cursor:default}
+.kc-btn{-webkit-tap-highlight-color:transparent}
 .kc-btn:focus-visible{outline:2px solid #9dc4ff;outline-offset:2px}
 .kc-primary{border-color:transparent;background:linear-gradient(135deg,var(--kc-accent),#7a5cff);color:#fff}
 .kc-ghost{background:transparent;border-color:#3a3352;color:#cfc7e6}

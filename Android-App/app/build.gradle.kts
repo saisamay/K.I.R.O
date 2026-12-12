@@ -17,6 +17,10 @@ if (providers.gradleProperty("kiroRequireFirebase").orNull == "true") {
     require(clubUrl.isNotBlank()) { "A connected Kiro build requires -PkiroClubUrl=<verified Firebase Hosting origin>." }
 }
 val emailQa = providers.gradleProperty("kiroEmailQa").orNull == "true"
+val protectedPreview = providers.gradleProperty("kiroProtectedPreview").orNull == "true"
+if (protectedPreview) require(!emailQa && URI(clubUrl).host?.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.vercel\\.app")) == true && URI(clubUrl).port == -1) {
+    "Kiro protected preview requires an exact HTTPS Vercel preview origin and the standard launcher."
+}
 if (emailQa) require(URI(clubUrl).host?.endsWith(".vercel.app") == true) {
     "Kiro Email QA requires an exact HTTPS Vercel preview origin."
 }
@@ -28,11 +32,13 @@ android {
         minSdk = 24
         targetSdk = 35
         if (emailQa) applicationIdSuffix = ".staging.verify"
-        versionCode = if (emailQa) 6 else 4
-        versionName = if (emailQa) "0.2.4-staging" else "0.2.2"
-        manifestPlaceholders["kiroAppLabel"] = if (emailQa) "Kiro Email QA" else "Kiro"
+        else if (protectedPreview) applicationIdSuffix = ".staging.games"
+        versionCode = if (emailQa || protectedPreview) 6 else 4
+        versionName = if (emailQa || protectedPreview) "0.2.4-staging" else "0.2.2"
+        manifestPlaceholders["kiroAppLabel"] = if (emailQa) "Kiro Email QA" else if (protectedPreview) "Kiro Games QA" else "Kiro"
         manifestPlaceholders["standardLauncherEnabled"] = (!emailQa).toString()
         manifestPlaceholders["emailQaLauncherEnabled"] = emailQa.toString()
+        buildConfigField("boolean", "PROTECTED_PREVIEW", protectedPreview.toString())
         buildConfigField("String", "CLUB_URL", "\"" + clubUrl.trimEnd('/') + "\"")
     }
     sourceSets.getByName("main").assets.srcDirs(

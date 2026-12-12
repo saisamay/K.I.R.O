@@ -60,6 +60,9 @@ html[data-kiro-shell-insets="native"] #shell {
 button, input, select, textarea { background:var(--surface); border-color:var(--line); }
 button, input, select { min-height:var(--touch); }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+/* Android's touch highlight can flash blue before the game or next tab draws.
+   This does not change button colors or the keyboard focus ring. */
+#shell :is(button,a), #game-dialog :is(button,a) { -webkit-tap-highlight-color:transparent; }
 button.brand-button { background:var(--blue); color:var(--accent-ink); }
 button.subtle, button.kiro-icon-button { background:transparent; }
 button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--touch); min-width:var(--touch); padding:0; border:0; border-radius:14px; }
