@@ -47,13 +47,22 @@
       { id: 'hard', label: 'Hard · 18 moves' }
     ],
     create(ctx) {
-      let level = 1;
-      let board = R.newBoard(Math.random);
-      let score = 0, moves = MOVES[ctx.difficulty] || 22;
-      let target = Math.round(R.scoreFor(ctx.difficulty) * (1 + (level - 1) * 0.22));
+      const challenge = ctx.verified?.challenge || ctx.verified;
+      const verified = challenge && typeof challenge.sessionId === 'string' &&
+        Number.isInteger(challenge.seed) && challenge.seed >= 0 && challenge.seed <= 0xffffffff &&
+        ['easy', 'medium', 'hard'].includes(challenge.difficulty) &&
+        Number.isInteger(challenge.level) && challenge.level >= 1 && challenge.level <= 20;
+      const difficulty = verified ? challenge.difficulty : ctx.difficulty;
+      const swaps = [];
+      let level = verified ? challenge.level : 1;
+      let rng = Math.random;
+      let board = verified ? R.empty() : R.newBoard(rng);
+      let score = 0, moves = MOVES[difficulty] || 22;
+      let target = Math.round(R.scoreFor(difficulty) * (1 + (level - 1) * 0.22));
       let selected = -1;
       let busy = false, active = false, destroyed = false, done = false;
-      let flashTimer = 0, revertTimer = 0;
+      let flashTimer = 0, revertTimer = 0, finishTimer = 0;
+      let rejectedBoard = null;
       let pointerStart = null;
       let lastGain = 0;
       let awaitingResolve = false;
@@ -127,7 +136,7 @@
         if (destroyed) return;
         awaitingResolve = false;
         if (!R.hasMove(board)) {
-          board = R.shuffle(board, Math.random);
+          board = R.shuffle(board, rng);
           render();
           setMsg('No moves left on the board — gems reshuffled.');
         }
@@ -137,11 +146,11 @@
         } else if (!done && moves <= 0) {
           finish(false);
         }
-        ctx.save();
+        if (!verified) ctx.save();
       }
 
       function resolveBoard(next, firstCleared) {
-        const result = R.resolve(next, Math.random);
+        const result = R.resolve(next, rng);
         board = result.board;
         score += result.gained;
         lastGain = result.gained;
@@ -167,7 +176,7 @@
         if (!found.size) {
           /* Show the rejected swap briefly, then restore. */
           busy = true;
-          const before = board.slice();
+          rejectedBoard = board.slice();
           board = swapped.board;
           render();
           cells[a].classList.add('bad'); cells[b].classList.add('bad');
@@ -175,7 +184,8 @@
           setMsg('That swap does not make a line of three.', 'bad');
           revertTimer = setTimeout(() => {
             if (destroyed) return;
-            board = before;
+            board = rejectedBoard;
+            rejectedBoard = null;
             cells.forEach((cell) => cell.classList.remove('bad'));
             busy = false;
             selected = -1;
@@ -186,6 +196,7 @@
         busy = true;
         selected = -1;
         moves--;
+        if (verified) swaps.push([a, b]);
         board = swapped.board;
         render();
         const cleared = Array.from(found);
@@ -254,21 +265,24 @@
         setMsg(detail, win ? 'good' : 'bad');
         ctx.setStatus(detail);
         ctx.sfx[win ? 'win' : 'bad']();
-        setTimeout(() => {
-          if (destroyed) return;
-          ctx.finish({ win, score, level, detail });
+        const finished = { win, score, level, detail };
+        if (verified) finished.proof = { actions: swaps.map(pair => pair.slice()) };
+        finishTimer = setTimeout(() => {
+          if (!destroyed) ctx.finish(finished);
         }, 420);
       }
 
       function newRun(nextLevel, keepBoard) {
         level = nextLevel;
         score = 0;
-        moves = MOVES[ctx.difficulty] || 22;
-        target = Math.round(R.scoreFor(ctx.difficulty) * (1 + (level - 1) * 0.22));
+        moves = MOVES[difficulty] || 22;
+        target = Math.round(R.scoreFor(difficulty) * (1 + (level - 1) * 0.22));
         selected = -1; busy = false; done = false; pointerStart = null;
-        clearTimeout(flashTimer); clearTimeout(revertTimer);
+        clearTimeout(flashTimer); clearTimeout(revertTimer); clearTimeout(finishTimer);
+        rejectedBoard = null; awaitingResolve = false; resumeResolve = false;
+        if (verified) { rng = K.rng(challenge.seed); swaps.length = 0; }
         cells.forEach((cell) => cell.classList.remove('flash', 'bad', 'sel'));
-        if (!keepBoard) board = R.newBoard(Math.random);
+        if (!keepBoard) board = R.newBoard(rng);
         ctx.setLevel(level);
         ctx.setScore(0);
         setMsg('Tap two adjacent gems, or swipe one.');
@@ -277,31 +291,37 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && Array.isArray(saved.board) && saved.board.length === 64 && saved.board.every((value) => Number.isInteger(value) && value >= 1 && value <= R.TYPES)) {
             board = saved.board.slice();
             score = Math.max(0, Number(saved.score) || 0);
             moves = Math.max(0, Number(saved.moves) || 0);
             level = Math.max(1, Number(saved.level) || 1);
-            target = Math.max(1, Number(saved.target) || Math.round(R.scoreFor(ctx.difficulty)));
+            target = Math.max(1, Number(saved.target) || Math.round(R.scoreFor(difficulty)));
             done = Boolean(saved.done);
             if (done) newRun(level + 1);
             else { render(); setMsg('Saved board restored.'); }
           } else {
-            newRun(1);
+            newRun(verified ? challenge.level : 1);
           }
           active = true;
           ctx.setLevel(level);
-          if (!ctx.saved) ctx.setStatus('Swap adjacent gems to clear lines and reach the target.', 2400);
+          if (!saved) ctx.setStatus(verified ? 'Verified round · score confirmed at the end.' : 'Swap adjacent gems to clear lines and reach the target.', 2400);
         },
-        pause() { active = false; clearTimeout(flashTimer); clearTimeout(revertTimer); if (awaitingResolve) { awaitingResolve = false; resumeResolve = true; } busy = false; ctx.save(); },
+        pause() {
+          active = false; clearTimeout(flashTimer); clearTimeout(revertTimer);
+          if (rejectedBoard) { board = rejectedBoard; rejectedBoard = null; selected = -1; clearFlash(); render(); }
+          if (awaitingResolve) { awaitingResolve = false; resumeResolve = true; }
+          busy = false; pointerStart = null;
+          if (!verified) ctx.save();
+        },
         resume() { active = true; if (resumeResolve) { resumeResolve = false; afterResolve(); } else if (!done && score >= target) finish(true); else if (!done && moves <= 0) finish(false); },
         reset() { newRun(level); active = true; },
-        nextLevel() { newRun(level + 1); active = true; return true; },
+        nextLevel() { if (verified) return false; newRun(level + 1); active = true; return true; },
         serialize() { return { board: board.slice(), score, moves, target, level, done }; },
         destroy() {
           destroyed = true; active = false;
-          clearTimeout(flashTimer); clearTimeout(revertTimer);
+          clearTimeout(flashTimer); clearTimeout(revertTimer); clearTimeout(finishTimer);
           offDown(); offUp();
           wrap.remove();
         }
