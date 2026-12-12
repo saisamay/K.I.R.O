@@ -468,3 +468,71 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
  .auth-pane { animation:none; }
  .auth-field span { transition:none; }
 }
+
+/* Figma 15:67 and 17:2; coordinates exclude the mock system bars. */
+.totp-step .figma-step-title { font-size:20px; }
+.totp-step .figma-step-heading { font-size:24px; }
+.totp-step [hidden] { display:none !important; }
+.totp-step .figma-step-heading:focus { outline:none; }
+.totp-step .figma-step-body { gap:0; padding:22px 16px 16px; }
+.totp-step .figma-step-description { margin-top:14px; }
+.totp-step .auth-status { order:0; }
+.totp-step .auth-status:not(:empty) { margin-top:12px; }
+.totp-step :is(.auth-primary,.auth-secondary) {
+ width:100%; min-height:48px; margin:0; padding:9px 13px; border-radius:9px;
+ font:600 16px/1.2 Inter,system-ui,sans-serif; letter-spacing:normal; order:0;
+}
+.totp-step .auth-primary { background:var(--auth-action); color:#fff; }
+.totp-step .auth-secondary { min-height:44px; border:1px solid var(--auth-border); background:transparent; color:var(--auth-text); font-size:15px; }
+.totp-step .auth-secondary:active { background:var(--auth-field); }
+.totp-step :is(button,summary):focus-visible { outline:2px solid var(--auth-outline); outline-offset:2px; }
+.totp-shield { width:52px; height:52px; margin:2px 0 23px; display:grid; place-items:center; background:#262626; border-radius:14px; }
+.totp-shield img { width:26px; height:26px; }
+.totp-code { margin-top:41px; }
+.totp-factor { margin-top:18px !important; }
+.totp-factor + .totp-code { margin-top:16px; }
+.totp-code label, .totp-manual-label { display:block; margin:0; font:600 14px/1.2 Inter,system-ui,sans-serif; }
+.totp-code-field { position:relative; margin-top:12px; }
+.totp-code-field input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:text; }
+.totp-slots { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; }
+.totp-slots span {
+ display:grid; place-items:center; min-width:0; height:56px; border:1px solid var(--auth-border); border-radius:9px;
+ background:var(--auth-field); color:var(--auth-hint); font:400 20px/1 Inter,system-ui,sans-serif;
+}
+.totp-slots .totp-slot-filled { color:var(--auth-text); }
+.totp-slots .totp-slot-current { border-color:var(--auth-outline); }
+.totp-code-field:focus-within .totp-slot-current { box-shadow:inset 0 0 0 1px var(--auth-outline); }
+.totp-code-field:has(input[aria-invalid=true]) .totp-slots span { border-color:var(--danger); }
+.totp-step .totp-code-hint { margin-top:16px; }
+.totp-controls { display:flex; flex-direction:column; gap:10px; margin-top:29px; }
+.totp-note {
+ padding:12px 13px; border:1px solid var(--auth-border); border-radius:10px; background:var(--auth-field);
+}
+.totp-note h3 { margin:0 0 5px; font:600 14px/1.2 Inter,system-ui,sans-serif; }
+.totp-note p { margin:0; color:var(--auth-hint); font:400 13px/1.25 Inter,system-ui,sans-serif; }
+.totp-code-help { display:flex; gap:12px; min-height:91px; margin-top:40px; }
+.totp-code-help img { width:20px; height:20px; margin-top:2px; flex:none; }
+.totp-enroll-code .figma-step-body > .auth-secondary { margin-top:10px; }
+.totp-setup .figma-step-actions .auth-primary { font-size:16px; }
+.totp-setup .figma-step-actions { padding-bottom:max(28px,env(safe-area-inset-bottom)); }
+.totp-figure { display:grid; gap:14px; justify-items:center; margin:31px 0 0; }
+.totp-step .totp-qr { width:min(200px,100%); height:auto; aspect-ratio:1; padding:5px; }
+.totp-figure figcaption { text-align:center; color:var(--auth-hint); font:400 12px/1.2 Inter,system-ui,sans-serif; }
+.totp-manual-label { margin-top:32px; }
+.totp-step .totp-manual {
+ margin-top:12px; background:var(--auth-field); border:1px solid var(--auth-border);
+ border-radius:9px; color:var(--auth-text);
+}
+.totp-step .totp-manual summary {
+ display:flex; justify-content:space-between; gap:8px; align-items:center; min-height:46px; padding:8px 13px;
+ cursor:pointer; list-style:none; color:var(--auth-text); font:500 14px/1.2 Inter,system-ui,sans-serif;
+}
+.totp-manual summary::-webkit-details-marker { display:none; }
+.totp-manual summary img { width:20px; height:20px; flex:none; }
+.totp-manual[open] summary img { transform:rotate(90deg); }
+.totp-step .totp-manual code { display:block; margin:0; padding:0 13px 12px; border:0; overflow-wrap:anywhere; user-select:text; }
+.totp-setup-note { min-height:72px; margin-top:24px; padding-bottom:4px; }
+@media (max-height:580px) {
+ .totp-step .totp-code { margin-top:22px; }
+ .totp-step .totp-code-help { margin-top:20px; }
+}

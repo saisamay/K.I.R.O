@@ -128,6 +128,7 @@ window.KiroBack=()=>{
  if(route==='inbox'&&dmPeer&&userDialog.hidden){dmPeer=null;showDirectInbox();return true;}
  if(!userDialog.hidden){const chat=document.getElementById('kiro-game-chat');if(chat){chat.remove();return true;}return closeGame();}
  if(!user){
+  if(authPane?.authBack){authPane.authBack();return true}
   if(authMode==='signup'){authMode='login';authForm();return true}
   return false;
  }
@@ -192,7 +193,7 @@ $('#auth-form').onsubmit=async e=>{
  finally{authBusy=false;submit.disabled=toggle.disabled=reset.disabled=false;submit.setAttribute('aria-busy','false');submit.textContent=authMode==='signup'?'Sign up':'Log in'}
 };
 function clearVerificationPane(){
- if(authPane){authPane.remove();authPane=null;$('#auth-form').hidden=false;$('#auth-form').style.removeProperty('display');}
+ if(authPane){authPane.dispose?.();authPane.remove();authPane=null;$('#auth-form').hidden=false;$('#auth-form').style.removeProperty('display');}
 
  if(!verificationPane)return;
  verificationPane.dispose();verificationPane.element.remove();verificationPane=null;
@@ -268,39 +269,137 @@ function gate(title,description){
  const pane=el('section','','auth-pane auth-gate');authPane=pane;pane.append(el('p','Kiro','wordmark'),el('h1',title),el('p',description));$('#login').append(pane);
  const feedback=authFeedback();
  const input=(label,type='text',max=60)=>{const {box,input}=authField(label,type,max);pane.append(box);return input};
- const action=(label,fn,kind='primary',onError)=>{const btn=el('button',label,'auth-'+kind);btn.type='button';btn.onclick=async()=>{if(authPane!==pane)return;const buttons=[...pane.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);btn.setAttribute('aria-busy','true');setFeedback(feedback,'');try{await fn()}catch(e){if(authPane===pane){setFeedback(feedback,e.message||'Try again.','error');onError?.(e)}}finally{buttons.forEach(x=>x.disabled=false);btn.setAttribute('aria-busy','false')}};pane.append(btn);return btn};
+ const action=(label,fn,kind='primary',onError)=>{const btn=el('button',label,'auth-'+kind);btn.type='button';btn.onclick=async()=>{if(authPane!==pane||btn.disabled)return;const buttons=[...pane.querySelectorAll('button')];buttons.forEach(x=>x.disabled=true);btn.setAttribute('aria-busy','true');setFeedback(feedback,'');try{await fn()}catch(e){if(authPane===pane){setFeedback(feedback,e.message||'Try again.','error');onError?.(e)}}finally{buttons.forEach(x=>x.disabled=false);btn.setAttribute('aria-busy','false')}};pane.append(btn);return btn};
  const cancel=()=>action('Sign out / change account',async()=>{await auth.cancelTotp();await auth.close();await access(null)},'text');
  pane.append(feedback);return {pane,input,action,cancel,feedback};
 }
+function totpStep(g,kind,backAction){
+ const back=el('button');back.type='button';
+ const layout=figmaAuthStep(g.pane,'Two-factor authentication',back);
+ g.pane.classList.add('totp-step','totp-'+kind);
+ back.onclick=()=>{if(authPane===g.pane&&!g.pane.querySelector('[aria-busy=true]'))backAction()};
+ g.pane.authBack=()=>back.click();
+ return layout;
+}
+function totpIcon(name,alt=''){
+ const img=el('img');img.src='ui/figma-totp-'+name+'.svg';img.alt=alt;return img;
+}
+function totpCode(helpId){
+ const wrapper=el('div','','totp-code'),label=el('label','Authentication code');
+ const input=el('input');input.id='totp-code';input.name='totp-code';input.type='text';input.inputMode='numeric';
+ input.autocomplete='one-time-code';input.spellcheck=false;input.enterKeyHint='go';
+ input.setAttribute('aria-describedby',helpId);label.htmlFor=input.id;
+ const slots=el('div','','totp-slots');slots.setAttribute('aria-hidden','true');
+ const digits=Array.from({length:6},()=>el('span','–'));
+ slots.append(...digits);
+ const field=el('div','','totp-code-field');field.append(slots,input);wrapper.append(label,field);
+ const paint=()=>digits.forEach((slot,i)=>{slot.textContent=input.value[i]||'–';slot.classList.toggle('totp-slot-current',i===Math.min(input.value.length,5));slot.classList.toggle('totp-slot-filled',i<input.value.length)});
+ input.addEventListener('input',()=>{
+  const raw=input.value,caret=(raw.slice(0,input.selectionStart??raw.length).match(/[0-9]/g)||[]).length;
+  const cleaned=raw.replace(/[^0-9]/g,'').slice(0,6);
+  if(raw!==cleaned){input.value=cleaned;input.setSelectionRange(Math.min(caret,6),Math.min(caret,6))}
+  input.removeAttribute('aria-invalid');paint();
+ });
+ const clear=()=>{input.value='';paint()};
+ paint();return {wrapper,input,clear};
+}
+function totpCodeStep(g,{enrolling=false,submit,back,secondary}){
+ const {body}=totpStep(g,enrolling?'enroll-code':'challenge',back);
+ const ornament=el('div','','totp-shield');ornament.append(totpIcon('shield'));
+ const heading=el('h2','Enter your code','figma-step-heading');
+ const description=el('p',enrolling?'Enter the 6-digit code from the new Kiro entry in your authenticator app.':'Open your authenticator app and enter the 6-digit code for your Kiro account.','figma-step-description');
+ const hint=el('p','Codes refresh automatically in your authenticator app.','figma-step-note totp-code-hint');hint.id='totp-code-hint';g.feedback.id='totp-code-status';
+ const code=totpCode('totp-code-hint totp-code-status');
+ const markInvalid=()=>{code.input.setAttribute('aria-invalid','true');code.input.focus()};
+ const verify=g.action(enrolling?'Verify and enable':'Verify code',async()=>{
+  if(!/^\d{6}$/.test(code.input.value)){setFeedback(g.feedback,'Enter all six digits.','error');markInvalid();return}
+  await submit(code.input.value);code.clear();
+ },'primary',markInvalid);
+ code.input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();verify.click()}});
+ const controls=el('div','','totp-controls');controls.append(verify,secondary);
+ const help=el('aside','','totp-note totp-code-help'),content=el('div');
+ content.append(el('h3','Having trouble?'),el('p','Make sure your device time is set automatically, then try a new code.'));
+ help.append(totpIcon('help'),content);
+ body.append(ornament,heading,description,code.wrapper,hint,g.feedback,controls,help);
+ g.pane.querySelector('.figma-step-actions').hidden=true;
+ return {body,code,verify,help,heading};
+}
 function challengeGate(next){
  setAuthState('totp-challenge');
- const g=gate('Two-factor verification','Enter the six-digit code from your authenticator app.');
- const select=control('select','Authenticator');for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}
- const selectBox=el('div','','kiro-field');selectBox.append(el('small','Authenticator','auth-select-label'),select);g.pane.append(selectBox);
- const code=g.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
- code.addEventListener('input',()=>code.removeAttribute('aria-invalid'));
- g.action('Verify and log in',async()=>{const started=performance.now();const result=await auth.resolveTotp(select.value,code.value.trim());measure('totpMs',started);code.value='';await access(result)},'primary',()=>{code.setAttribute('aria-invalid','true');code.focus()});g.cancel();
+ const g=gate('Two-factor authentication','');
+ const change=g.cancel();change.className='auth-secondary';
+ const select=control('select','Authenticator');
+ for(const f of next.factors){const o=el('option',f.name);o.value=f.uid;select.append(o)}
+ const layout=totpCodeStep(g,{back:()=>change.click(),secondary:change,submit:async value=>{
+  const started=performance.now();const result=await auth.resolveTotp(select.value,value);measure('totpMs',started);await access(result)
+ }});
+ if(next.factors.length>1){
+  const box=el('label','','kiro-field totp-factor');box.append(el('small','Authenticator'),select);
+  layout.body.insertBefore(box,layout.code.wrapper);
+  select.addEventListener('change',()=>{layout.code.clear();layout.code.input.removeAttribute('aria-invalid');setFeedback(g.feedback,'')});
+ }
+}
+function showTotpSetup(next,onboarding,data,qrSource,confirmCode=false){
+ const g=gate('Two-factor authentication','');
+ const deadline=Date.parse(data.deadline);
+ let timer,clearPrivate=()=>{};
+ const expired=()=>Number.isFinite(deadline)&&deadline<=Date.now();
+ const restart=async()=>{await auth.cancelTotp();if(authPane===g.pane)enrollGate(next,onboarding)};
+ const restartButton=g.action('Generate new QR code',restart,'secondary');
+ const change=g.cancel();change.className='auth-secondary totp-extra';
+ const update=()=>{
+  if(authPane!==g.pane)return;
+  if(expired()){
+   clearPrivate();setFeedback(g.feedback,'This setup session expired. Generate a new QR code to continue.','error');
+   const primary=g.pane.querySelector('.auth-primary');if(primary)primary.hidden=true;
+   restartButton.hidden=false;
+  }else if(Number.isFinite(deadline)){timer=setTimeout(update,Math.min(2147483647,deadline-Date.now()))}
+ };
+ g.pane.dispose=()=>{clearTimeout(timer);clearPrivate()};
+ restartButton.hidden=true;
+ if(confirmCode){
+  const back=()=>expired()?restartButton.click():showTotpSetup(next,onboarding,data,qrSource);
+  const backButton=g.action('Back to QR code',back,'secondary');
+  const layout=totpCodeStep(g,{enrolling:true,back,secondary:backButton,submit:async value=>{
+   if(expired()){update();return}
+   const result=await auth.finishTotp(value);mfaChoice.add(result.uid);await access(result)
+  }});
+  layout.help.before(restartButton,change);
+  clearPrivate=()=>{layout.code.clear();backButton.hidden=true};
+  layout.heading.tabIndex=-1;layout.heading.focus();
+ }else{
+  const back=()=>restartButton.click();
+  const {body,actions}=totpStep(g,'setup',back);
+  const heading=el('h2','Set up authenticator','figma-step-heading');
+  const description=el('p','Scan this QR code with your authenticator app to add your Kiro account.','figma-step-description');
+  const figure=el('figure','','totp-figure'),image=el('img');image.alt='Private Kiro authenticator setup QR code';image.className='totp-qr';image.src=qrSource;
+  figure.append(image,el('figcaption','Private QR code · generated for your account'));
+  const manual=el('details','','totp-manual'),summary=el('summary','Enter a setup key instead');
+  summary.append(totpIcon('key'));const secret=el('code');manual.append(summary,secret);
+  manual.addEventListener('toggle',()=>{secret.textContent=manual.open&&!expired()?data.key:''});
+  const note=el('aside','','totp-note totp-setup-note');
+  note.append(el('h3','Finish setting up 2FA'),el('p','Continue and enter the 6-digit code from your app to enable two-factor authentication.'));
+  const proceed=g.action('Continue to verification',()=>{if(!expired())showTotpSetup(next,onboarding,data,qrSource,true)},'primary');
+  body.append(heading,description,figure,el('p','Can’t scan the QR code?','totp-manual-label'),manual,note,g.feedback);
+  actions.append(proceed,restartButton,change);change.hidden=true;
+  clearPrivate=()=>{image.removeAttribute('src');figure.hidden=true;secret.textContent='';manual.hidden=true};
+  heading.tabIndex=-1;heading.focus();
+ }
+ update();
 }
 function enrollGate(next, onboarding=false){
  setAuthState('totp-enrollment');
  const g=gate('Secure your account','Optional: use an authenticator app for two-factor authentication.');
  const password=g.input('Confirm password','password',100);password.autocomplete='current-password';
- g.action('Set up authenticator',async()=>{let data;try{data=await auth.beginTotp(password.value)}finally{password.value=''}
-  if(authPane!==g.pane)return;
-  const setup=gate('Connect authenticator','In Microsoft Authenticator, tap + → Other account, then scan this QR code. Use the new Kiro entry, not an existing Microsoft account.');
+ g.action('Set up authenticator',async()=>{
   await loadScript('qrcode.js');
-  const qr=window.qrcode(0,'M');qr.addData(data.uri,'Byte');qr.make();
-  const image=el('img');image.alt='Scan this private Kiro authenticator setup code';image.className='totp-qr';image.src=qr.createDataURL(5,20);setup.pane.append(image);
-  const manual=el('details');manual.append(el('summary','Setting up on the same phone? Enter key manually'));const secret=el('code',data.key);secret.style.overflowWrap='anywhere';manual.append(secret);setup.pane.append(manual);
-  setup.pane.append(el('p','Keep this setup key private. Enable automatic date and time on your phone. Use a fresh six-digit code from the new Kiro entry.','auth-qr-note'));
-  if(Number.isFinite(Date.parse(data.deadline))){
-   const expired=Date.parse(data.deadline)<Date.now();
-   setup.pane.append(el('p',expired?'This setup code has expired. Generate a new QR code to continue.':'Setup expires at '+new Date(data.deadline).toLocaleTimeString()+'. Start again if expired.',expired?'auth-qr-note auth-danger':'auth-qr-note'));
-  }
-  const code=setup.input('Authenticator code','text',6);code.inputMode='numeric';code.autocomplete='one-time-code';
-  code.addEventListener('input',()=>code.removeAttribute('aria-invalid'));
-  setup.action('Verify and enable',async()=>{const result=await auth.finishTotp(code.value.replace(/\s/g,''));code.value='';secret.textContent='';image.removeAttribute('src');mfaChoice.add(result.uid);await access(result)},'primary',()=>{code.setAttribute('aria-invalid','true');code.focus()});
-  setup.action('Generate new QR code',async()=>{await auth.cancelTotp();secret.textContent='';image.removeAttribute('src');enrollGate(next,onboarding)},'secondary');setup.cancel();
+  if(authPane!==g.pane)return;
+  let data;try{data=await auth.beginTotp(password.value)}finally{password.value=''}
+  if(authPane!==g.pane)return;
+  try{
+   const qr=window.qrcode(0,'M');qr.addData(data.uri,'Byte');qr.make();
+   showTotpSetup(next,onboarding,data,qr.createDataURL(4,16));
+  }catch(error){await auth.cancelTotp();throw error}
  },'primary');
  g.action('Skip for now',async()=>{
   const epoch=accessEpoch;

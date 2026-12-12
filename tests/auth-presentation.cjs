@@ -33,19 +33,21 @@ async function authPage(browser, flow) {
       export const cloudAuth={
         ready:()=>${flow === 'startup' ? 'new Promise(resolve=>{window.finishRestore=resolve})' : flow === 'welcome' ? 'account' : flow === 'verify'
           ? "({...account,verified:false,verificationSent:false})"
-          : flow === 'challenge'
+          : flow === 'challenge-single'
             ? "({challenge:true,factors:[{uid:'demo',name:'Authenticator app'}]})"
+          : flow === 'challenge'
+            ? "({challenge:true,factors:[{uid:'demo',name:'Authenticator app'},{uid:'backup',name:'Backup app'}]})"
             : flow === 'enroll'
               ? "({...account,totp:false})"
               : 'null'},
-        close:async()=>{},
+        close:async()=>log('close'),
         reset:async email=>log('reset',email),
         checkVerification:async()=>log('check',{...account,verified:false}),
         resendVerification:async()=>log('resend',true),
-        resolveTotp:async(uid,code)=>{if(code==='000000')throw Object.assign(Error('That code is not valid.'),{code:'auth/invalid-verification-code'});return log('resolveTotp',{uid,code})},
+        resolveTotp:async(uid,code)=>{if(code==='000000')throw Object.assign(Error('That code is not valid.'),{code:'auth/invalid-verification-code'});log('resolveTotp',{uid,code});return account},
         beginTotp:async password=>{log('beginTotp',{password});return window.__beginTotpFixture},
-        cancelTotp:async()=>{},
-        finishTotp:async code=>log('finishTotp',code),
+        cancelTotp:async()=>log('cancelTotp'),
+        finishTotp:async code=>{if(code==='000000')throw Error('Code rejected. Try a fresh code.');log('finishTotp',code);return account},
         async api(path){
           window.authCalls.push(path);
           if(path==='session-bootstrap') return ${flow === 'welcome' ? 'new Promise(resolve=>{window.finishBootstrap=resolve})' : "{complete:false,uid:'fixture'}"};
@@ -207,47 +209,105 @@ async function run() {
       await page.close();
     }
 
-    // TOTP challenge: select and code use measured fields, invalid codes stay inline with error tone.
+    if(process.env.KIRO_AUTH_CAPTURE_DIR){
+      const {page}=await authPage(browser,'challenge-single');
+      await page.setViewportSize({width:390,height:775});
+      await page.locator('.totp-challenge').waitFor();
+      await page.screenshot({path:path.join(process.env.KIRO_AUTH_CAPTURE_DIR,'totp-challenge.png'),scale:'css',animations:'disabled'});
+      await page.close();
+    }
+    // TOTP challenge: a single accessible input, flexible slots, factor selection and retry.
     {
-      const {page} = await authPage(browser, 'challenge');
-      const pane = page.locator('.auth-gate');
+      const {page} = await authPage(browser,'challenge');
+      const pane=page.locator('.totp-challenge');
       await pane.waitFor();
-      assert.equal(await css(page, '.auth-gate', 'background-color'), CANVAS);
-      await assertHeight(page, '.auth-gate select', 60);
-      await assertHeight(page, '.auth-gate input', 60);
-      assert.equal(await css(page, '.auth-gate .auth-primary', 'background-color'), ACTION);
-      assert.equal(await css(page, '.auth-gate .auth-text', 'background-color'), 'rgba(0, 0, 0, 0)');
-      await page.locator('.auth-gate input').fill('000000');
-      await page.getByRole('button', {name:'Verify and log in'}).click();
-      await page.waitForFunction(() => document.querySelector('.auth-status')?.dataset.tone === 'error');
-      assert.equal(await css(page, '.auth-status', 'background-color'), FIELD);
-      assert.equal(await css(page, '.auth-status', 'border-color'), DANGER);
-      assert.equal(await page.locator('.auth-gate input').getAttribute('aria-invalid'), 'true');
-      await assertNoOverflow(page, 'totp challenge');
-      await assertPrimaryReachable(page, '.auth-gate .auth-primary', 'totp challenge');
+      assert.equal(await css(page,'.totp-challenge','background-color'),'rgb(0, 0, 0)');
+      assert.equal(await pane.getByRole('textbox',{name:'Authentication code'}).count(),1);
+      assert.equal(await pane.locator('.totp-slots span').count(),6);
+      await assertHeight(page,'.totp-slot-current',56);
+      const code=pane.getByRole('textbox',{name:'Authentication code'});
+      await pane.getByRole('button',{name:'Verify code'}).click();
+      await pane.getByText('Enter all six digits.').waitFor();
+      await code.fill('000 000');
+      assert.equal(await code.inputValue(),'000000');
+      await code.press('Enter');
+      await pane.getByText('That code is not valid.').waitFor();
+      assert.equal(await code.getAttribute('aria-invalid'),'true');
+      await assertNoOverflow(page,'totp challenge');
+      await assertPrimaryReachable(page,'.totp-challenge .auth-primary','totp challenge');
+      await pane.getByRole('combobox',{name:'Authenticator'}).selectOption('backup');
+      assert.equal(await code.inputValue(),'');
+      await code.fill('12a 34-56');
+      assert.equal(await code.inputValue(),'123456');
+      assert.equal(await pane.locator('.totp-slots').textContent(),'123456');
+      await pane.getByRole('button',{name:'Verify code'}).click();
+      await page.locator('.kiro-onboarding-fields').waitFor();
+      assert.ok((await page.evaluate(()=>window.authCalls)).includes('resolveTotp'));
+      await page.close();
+    }
+    {
+      const {page}=await authPage(browser,'challenge');
+      await page.locator('.totp-challenge').getByRole('button',{name:'Go back'}).click();
+      await page.locator('#auth-submit').waitFor();
+      assert.ok((await page.evaluate(()=>window.authCalls)).includes('close'));
       await page.close();
     }
 
-    // TOTP enrollment: QR never exceeds the viewport, manual key wraps and setup notes use the shared palette.
+    // Enrollment: generated QR, hidden manual secret, two steps and correct back/expiry handling.
     {
-      const {page} = await authPage(browser, 'enroll');
-      const pane = page.locator('.auth-gate');
-      await pane.waitFor();
-      assert.equal(await css(page, '.auth-gate .auth-primary', 'background-color'), ACTION);
-      await page.locator('.auth-gate input').fill('fixture password');
-      await page.getByRole('button', {name:'Set up authenticator'}).click();
-      await page.locator('.totp-qr').waitFor();
-      assert.ok((await page.evaluate(() => window.authCalls)).includes('beginTotp'));
-      for (const width of [320, 360, 390, 411]) {
-        await page.setViewportSize({width, height:845});
-        const qr = await page.locator('.totp-qr').boundingBox();
-        assert.ok(qr.width <= width - 32 + 1, `QR overflows ${width}px viewport`);
-        const header = await page.locator('.auth-gate h1').textContent();
-        assert.equal(header, 'Connect authenticator');
+      const {page}=await authPage(browser,'enroll');
+      async function start(){
+        await page.getByLabel('Confirm password').fill('fixture password');
+        await page.getByRole('button',{name:'Set up authenticator'}).click();
+        await page.locator('.totp-setup').waitFor();
       }
-      assert.equal(await css(page, '.auth-gate .auth-qr-note', 'color'), HINT);
-      assert.equal(await page.locator('.auth-gate details summary').evaluate(el => el.getBoundingClientRect().height >= 44), true);
-      await assertNoOverflow(page, 'totp enrollment');
+      await start();
+      const pane=page.locator('.totp-setup');
+      const qr=pane.locator('.totp-qr');
+      assert.match(await qr.getAttribute('src'),/^data:image\/gif;base64,/);
+      await qr.evaluate(img=>img.decode());
+      for(const [icon,expected] of [['key',20],['shield',26],['help',20]]){
+        const svg=await page.request.get(new URL('ui/figma-totp-'+icon+'.svg',page.url()).href);
+        assert.ok(svg.ok());
+        assert.match(await svg.text(),new RegExp('<svg[^>]*width="'+expected+'"'));
+      }
+      if(process.env.KIRO_AUTH_CAPTURE_DIR){
+        await page.setViewportSize({width:390,height:775});
+        await page.screenshot({path:path.join(process.env.KIRO_AUTH_CAPTURE_DIR,'totp-setup.png'),scale:'css',animations:'disabled'});
+      }
+      assert.equal(await pane.locator('code').textContent(),'');
+      assert.equal(await css(page,'.totp-manual summary','padding-left'),'13px');
+      assert.equal(await css(page,'.totp-manual summary','color'),'rgb(245, 245, 245)');
+      await pane.getByText('Enter a setup key instead').click();
+      await pane.getByText('JBSWY3DPEHPK3PXP').waitFor();
+      await pane.getByText('Enter a setup key instead').click();
+      await page.waitForFunction(()=>document.querySelector('.totp-manual code')?.textContent==='');
+      await assertNoOverflow(page,'totp enrollment');
+      await assertPrimaryReachable(page,'.totp-setup .auth-primary','totp enrollment');
+      await pane.getByRole('button',{name:'Continue to verification'}).click();
+      const verify=page.locator('.totp-enroll-code');
+      await verify.waitFor();
+      assert.equal(await page.evaluate(()=>window.KiroBack()),true);
+      await pane.waitFor();
+      await pane.getByRole('button',{name:'Go back'}).click();
+      await page.getByLabel('Confirm password').waitFor();
+      await page.evaluate(()=>window.__beginTotpFixture.deadline=new Date(Date.now()-1).toISOString());
+      await start();
+      await pane.getByText(/setup session expired/).waitFor();
+      assert.equal(await pane.locator('.totp-qr').getAttribute('src'),null);
+      assert.equal(await pane.getByRole('button',{name:'Continue to verification'}).count(),0);
+      await pane.getByRole('button',{name:'Generate new QR code'}).click();
+      await page.getByLabel('Confirm password').waitFor();
+      await page.evaluate(()=>window.__beginTotpFixture.deadline=new Date(Date.now()+300000).toISOString());
+      await start();
+      await pane.getByRole('button',{name:'Continue to verification'}).click();
+      const input=verify.getByRole('textbox',{name:'Authentication code'});
+      await input.fill('000000');await input.press('Enter');
+      await verify.getByText('Code rejected. Try a fresh code.').waitFor();
+      await input.fill('123456');await input.press('Enter');
+      await page.locator('.kiro-onboarding-fields').waitFor();
+      const calls=await page.evaluate(()=>window.authCalls);
+      assert.ok(calls.includes('finishTotp')&&calls.includes('cancelTotp'));
       await page.close();
     }
 

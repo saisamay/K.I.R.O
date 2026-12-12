@@ -127,7 +127,7 @@ async function run() {
     await page.evaluate(()=>localStorage.clear());
     await page.goto(origin+'/scroll.html?totp');
     await page.locator('[autocomplete="one-time-code"]').fill('000000');
-    await page.getByRole('button',{name:'Verify and log in'}).click();
+    await page.getByRole('button',{name:'Verify code'}).click();
     await page.waitForFunction(()=>requests.some(r=>r.path==='home-data'));
     assert.equal(await page.evaluate(()=>requests.filter(r=>r.path==='session-bootstrap').length),1);
     for(const flow of ['cold','warm','password','onboard']){
