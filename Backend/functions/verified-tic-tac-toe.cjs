@@ -3,6 +3,7 @@
 // Pure replay adapter. Route integration must first load a server-issued,
 // account/version-bound challenge and persist a single-use wallet receipt.
 // The two-player local mode is practice and never invokes this verifier.
+const {createCatalogTraceVerifier}=require('./verified-catalog-trace.cjs');
 const GAME_ID='tic-tac-toe', VERIFIER_ID='tic-tac-toe-v1';
 const wins=Object.freeze({easy:75,medium:95,hard:125});
 const bad=reason=>({ok:false,reason});
@@ -31,4 +32,9 @@ function createTicTacToeReplay(rules){
    outcome:end.draw?'draw':end.player==='X'?'win':'loss'};
  };
 }
-module.exports={GAME_ID,VERIFIER_ID,createTicTacToeReplay};
+function createTicTacToeVerifier(db,rules,options){
+ const verify=createTicTacToeReplay(rules);
+ return createCatalogTraceVerifier(db,{gameId:GAME_ID,verifierId:VERIFIER_ID,maxActions:5,
+  choose:()=>({difficulty:'medium',level:1}),replay:(challenge,actions)=>verify(challenge,{moves:actions})},options);
+}
+module.exports={GAME_ID,VERIFIER_ID,createTicTacToeReplay,createTicTacToeVerifier};

@@ -44,6 +44,12 @@
       { id: 'hard', label: 'Hard · perfect AI' }
     ],
     create(ctx) {
+      const verified=ctx.verified?.gameId==='tic-tac-toe'?ctx.verified:null;
+      const difficulty=verified?.difficulty??ctx.difficulty;
+      const actions=[];
+      let seed=verified?.seed;
+      const random=verified?()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}:Math.random;
+      const finish=result=>ctx.finish({...result,...(verified?{proof:{actions:actions.slice()}}:{})});
       let board = Array(9).fill(null);
       let turn = 'X';
       let mode = 'computer';
@@ -63,6 +69,7 @@
       vsComputer.setAttribute('aria-pressed', 'true');
       local.setAttribute('aria-pressed', 'false');
       modes.append(vsComputer, local);
+      if(verified)modes.hidden=true;
       const boardEl = K.el('div', 'ttt-board');
       boardEl.setAttribute('role', 'grid');
       const turnEl = K.el('p', 'ttt-turn', 'Your move · X');
@@ -113,16 +120,16 @@
         if (end.draw) {
           stats.draws++;
           ctx.setStatus('Draw. Nobody could break through.');
-          ctx.finish({ win: false, score: 40, level, detail: 'Draw. A hard-mode draw is a strong result.' });
+          finish({ win: false, score: 40, level, detail: 'Draw. A hard-mode draw is a strong result.' });
         } else if (mode === 'computer' && end.player === 'O') {
           stats.losses++;
           ctx.setStatus('Computer wins this round.');
-          ctx.finish({ win: false, score: 0, level, detail: 'The computer connected three.' });
+          finish({ win: false, score: 0, level, detail: 'The computer connected three.' });
         } else {
           stats.wins++;
-          const bonus = ctx.difficulty === 'hard' ? 120 : ctx.difficulty === 'medium' ? 90 : 70;
+          const bonus = difficulty === 'hard' ? 120 : difficulty === 'medium' ? 90 : 70;
           ctx.setStatus(end.player + ' wins!');
-          ctx.finish({ win: true, score: bonus + stats.wins * 5, level, detail: end.player + ' connected ' + end.line.map((i) => i + 1).join('–') + '.' });
+          finish({ win: true, score: bonus + stats.wins * 5, level, detail: end.player + ' connected ' + end.line.map((i) => i + 1).join('–') + '.' });
         }
         render();
         return true;
@@ -135,7 +142,7 @@
         aiTimer = setTimeout(() => {
           if (destroyed || !active || finished || mode !== 'computer' || turn !== 'O') return;
           aiPending = false;
-          const move = G.moveFor(board, 'O', 'X', ctx.difficulty, Math.random);
+          const move = G.moveFor(board, 'O', 'X', difficulty, random);
           if (move >= 0) board[move] = 'O';
           turn = 'X';
           if (!evaluateEnd()) { ctx.sfx.click(); render(); }
@@ -146,6 +153,7 @@
         if (!active || finished) return;
         if (board[index]) return;
         if (mode === 'computer' && turn !== 'X') return;
+        if(verified)actions.push(index);
         board[index] = turn;
         ctx.sfx.click();
         turn = G.other(turn);
@@ -155,7 +163,7 @@
       }
 
       function setMode(next) {
-        if (finished) return;
+        if (verified || finished) return;
         mode = next;
         clearTimeout(aiTimer);
         aiPending = false;
@@ -178,7 +186,7 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && Array.isArray(saved.board) && saved.board.length === 9) {
             board = saved.board.map((v) => v === 'X' || v === 'O' ? v : null);
             turn = saved.turn === 'O' ? 'O' : 'X';
@@ -203,9 +211,9 @@
         },
         pause() { active = false; aiPending = false; clearTimeout(aiTimer); ctx.save(); },
         resume() { active = true; if (mode === 'computer' && turn === 'O' && !finished) scheduleAI(); },
-        reset() { resetBoard(true); active = true; ctx.setLevel(level); },
-        nextLevel() { level++; ctx.setLevel(level); resetBoard(true); active = true; return true; },
-        serialize() { return { board: board.slice(), turn, mode, stats: { ...stats }, level, winLine: winLine.slice(), finished }; },
+        reset() { if(verified){seed=verified.seed;actions.length=0;} resetBoard(!verified); active = true; ctx.setLevel(level); },
+        nextLevel() { if(verified)return false;level++; ctx.setLevel(level); resetBoard(true); active = true; return true; },
+        serialize() { if(verified)return null;return { board: board.slice(), turn, mode, stats: { ...stats }, level, winLine: winLine.slice(), finished }; },
         destroy() { destroyed = true; active = false; clearTimeout(aiTimer); wrap.remove(); }
       };
       return engine;
