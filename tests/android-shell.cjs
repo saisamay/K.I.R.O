@@ -40,6 +40,7 @@ const assert=require('node:assert/strict'),{chromium}=require(process.env.PLAYWR
   assert.equal(full.stageWidth,full.viewport[0]);
   await click('Close game');
   await page.waitForFunction(()=>nativeEvents.filter(x=>x.type==='shell:system-bars').at(-1)?.mode==='normal');
+  await page.locator('.game-feed').evaluate(feed=>{feed.scrollTop=0});
   const screen=page.locator('#screen');
   assert.ok((await screen.boundingBox()).height>650);
   assert.equal(await page.locator('#tabs').isVisible(),true);
