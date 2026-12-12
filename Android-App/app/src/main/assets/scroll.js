@@ -2036,7 +2036,7 @@ function showKiroStarters(){
    }));
   }
  };
- if(auth.hosted)getVerifiedGameStatus().then(r=>draw(Array.isArray(r.games)?r.games:[]),()=>draw());
+ if(auth.hosted)getVerifiedGameStatus().then(r=>draw(Array.isArray(r?.games)?r.games:[]),()=>draw());
  else draw();
 }
 const validStarterSession=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
@@ -2895,7 +2895,7 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   }
   if(isolated){
    if((loadSource&&!g.starter)||skipIsolatedIntro){userDialog.dataset.phase='playing';await openIsolated(g,loadSource,openingSeq,current,report);return;}
-   const creatorVerified=g.mogVerified&&auth.hosted&&await (verifiedStatus||getVerifiedGameStatus()).then(r=>r.verifiedCreator===true,()=>false);
+   const creatorVerified=g.mogVerified&&auth.hosted&&await (verifiedStatus||getVerifiedGameStatus()).then(r=>r?.verifiedCreator===true,()=>false);
    if(!current())return;
    showGameInstructions(g,()=>openIsolated(g,loadSource,openingSeq,current,report),[],
     creatorVerified?()=>runVerifiedStarter(g,current):null);
