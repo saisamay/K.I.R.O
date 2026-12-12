@@ -5,28 +5,37 @@
   if (!K || !R || !globalThis.KiroEngines) return;
 
   K.styles('connect-four', `
-  .cf{display:flex;flex-direction:column;gap:8px;width:100%;max-width:430px;padding:9px;align-items:center}
-  .cf-top{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%}
-  .cf-modes{display:flex;gap:4px}
-  .cf-modes button{min-height:34px;padding:4px 9px;font-size:10px}
-  .cf-modes button[aria-pressed=true]{border-color:#ffcf6a;color:#ffe6a8;background:#3a2e14}
-  .cf-turn{display:flex;align-items:center;gap:5px;font-size:11px;color:#e8dcc4}
-  .cf-disc{width:14px;height:14px;border-radius:50%;box-shadow:0 1px 3px #0008 inset,0 -1px 2px #ffffff28 inset}
-  .cf-disc.p1{background:radial-gradient(circle at 34% 30%,#ff8f8f,#c62d3d)}
-  .cf-disc.p2{background:radial-gradient(circle at 34% 30%,#ffe08a,#c99a1f)}
-  .cf-board{position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:100%;max-width:360px;padding:9px;border-radius:14px;background:linear-gradient(160deg,#2b3f8f,#1a2559);box-shadow:0 14px 30px #0008;touch-action:manipulation}
-  .cf-cell{position:relative;aspect-ratio:1;border-radius:50%;background:#0d1330;box-shadow:0 3px 6px #0009 inset,0 -1px 3px #ffffff12;overflow:hidden}
-  .cf-cell button{position:absolute;inset:0;border:0;border-radius:50%;background:transparent;cursor:pointer;padding:0;min-height:0}
-  .cf-cell .cf-fill{position:absolute;inset:6%;border-radius:50%;transform:translateY(-260%);transition:transform .34s cubic-bezier(.4,1.5,.6,1);box-shadow:0 2px 4px #0008 inset}
-  .cf-cell .cf-fill.p1{background:radial-gradient(circle at 34% 30%,#ff9a9a,#c62d3d 70%)}
-  .cf-cell .cf-fill.p2{background:radial-gradient(circle at 34% 30%,#ffe9a8,#c99a1f 70%)}
-  .cf-cell .cf-fill.in{transform:translateY(0)}
-  .cf-cell.win .cf-fill{box-shadow:0 0 0 3px #fff9,0 0 16px #fff8 inset}
-  .cf-board .cf-hint{position:absolute;top:-4px;bottom:-4px;width:calc(100% / 7);border-radius:8px;background:#ffffff12;pointer-events:none;opacity:0;transition:opacity .1s}
-  .cf-board .cf-hint.on{opacity:1}
-  .cf-msg{font-size:11.5px;color:#d9d2c2;text-align:center;min-height:1.3em}
-  .cf-ctrls{display:flex;gap:6px;width:100%}
-  .cf-ctrls button{flex:1;min-height:38px;font-size:11px}
+  .cf{box-sizing:border-box;display:grid;width:min(100%,430px);margin:auto;justify-items:center;gap:clamp(5px,1.3svh,12px);padding:clamp(7px,1.8vw,13px);color:#fff3d9;border:1px solid #d89a5b42;border-radius:17px;background:radial-gradient(ellipse at 20% 5%,#ad6c3f45,transparent 68%),repeating-linear-gradient(172deg,#fbb37008 0px,#ffb97600 2px 8px,#2d13091a 10px 12px),linear-gradient(150deg,#53321f,#2a1b18 80%);box-shadow:0 8px 24px #1a0d0870}
+  .cf button:focus-visible{outline:2px solid #fff6d5;outline-offset:2px;z-index:2}
+  .cf-modes,.cf-ctrls{display:flex;gap:6px;width:100%}
+  .cf-modes button,.cf-ctrls button{box-sizing:border-box;min-width:0;min-height:44px;flex:1;padding:5px 8px;border:1px solid #eabb7d59;border-radius:9px;background:linear-gradient(#805134,#4d2b20);color:#fff1d4;font:700 12px/1.2 system-ui,sans-serif;box-shadow:inset 0 1px #ffc78d55,0 2px 3px #150c0b9c;touch-action:manipulation}
+  .cf-modes button[aria-pressed=true]{color:#29170b;background:linear-gradient(#ffdc9c,#d09353);border-color:#ffdc9c;box-shadow:inset 0 1px #fff2cc}
+
+  .cf{grid-template-areas:"header" "board" "message" "controls"}
+  .cf-top{grid-area:header;display:grid;gap:5px;width:100%;min-width:0;grid-template-columns:minmax(0,1fr);justify-items:center}
+  .cf-turn{display:flex;align-items:center;gap:6px;border:1px solid #c28b57;border-radius:99px;background:#352217;padding:3px 10px;color:#ffebc3;font:700 12px/1.2 system-ui,sans-serif;text-align:center;min-height:21px;max-width:100%;overflow-wrap:anywhere}
+  .cf-disc{display:block;width:13px;min-width:13px;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 1px #ffebca,0 1px 2px #27170d}
+  .cf .p1{--disc-shade:#953d2b;--disc-light:#f39978;--disc-mid:#cd583f}.cf .p2{--disc-shade:#a57238;--disc-light:#fff2bb;--disc-mid:#e7b96b}
+  .cf-disc,.cf-fill.p1,.cf-fill.p2{background:radial-gradient(circle at 35% 30%,var(--disc-light),var(--disc-mid) 62%,var(--disc-shade) 89%)}
+  .cf-board{grid-area:board;position:relative;box-sizing:border-box;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(2px,1vw,6px);width:min(100%,363px,max(196px,calc(80svh - 172px)));padding:clamp(5px,2vw,12px);border:1px solid #e0a66e;border-radius:12px;background:repeating-linear-gradient(93deg,#4b1f122a 0px 1px,transparent 2px 8px),linear-gradient(150deg,#c68b56,#825132 58%,#6f3d28);box-shadow:inset 0 1px #ffd69e,inset 0 -4px #462419,0 6px 11px #190d0aa6;touch-action:manipulation}
+  .cf-cell{position:relative;aspect-ratio:1;border-radius:50%;background:linear-gradient(145deg,#251711 20%,#54301f 78%);border:1px solid #dda76c92;box-shadow:inset 0 3px 6px #190c06,0 1px #ffe3a24a;overflow:hidden}
+  .cf-cell button{position:absolute;inset:0;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
+  .cf-cell button:focus-visible{outline-offset:-2px}
+  .cf-fill{position:absolute;inset:6%;border-radius:50%;transform:translateY(-260%);transition:transform .34s cubic-bezier(.4,1.35,.6,1);box-shadow:inset 0 1px #fff4d6d9,inset 0 -1px 2px #572f22,0 1px 3px #211109b9}
+  .cf-fill::after{content:"";position:absolute;inset:13%;border:1px solid #4a23135e;border-radius:50%;box-shadow:0 1px #fff8dc67;pointer-events:none}
+  .cf-fill.in{transform:translateY(0)}
+  .cf-cell.win .cf-fill{box-shadow:inset 0 0 0 2px #fff9d6,0 0 6px #ffe894}
+  .cf-hint{position:absolute;inset-block:0;width:calc(100% / 7);border-radius:8px;background:#fff4ca21;pointer-events:none;opacity:0}
+  .cf-hint.on{opacity:1}
+  .cf-msg{grid-area:message;margin:0;color:#ffe8c2;text-align:center;font:500 11.5px/1.2 system-ui,sans-serif;min-height:1.2em}
+  .cf-ctrls{grid-area:controls}
+  .cf-ctrls button:disabled{opacity:.67}
+  @media(max-height:570px){
+    .cf{grid-template-columns:minmax(0,1.5fr) minmax(85px,1fr);grid-template-areas:"board header" "board message" "board controls";align-items:center;max-width:472px}
+    .cf-board{width:min(100%,max(158px,calc(94svh - 87px)))}.cf-modes,.cf-ctrls{gap:3px}.cf-modes button,.cf-ctrls button{padding-inline:4px;font-size:11px;overflow-wrap:anywhere}
+  }
+  @media(prefers-reduced-motion:reduce){.cf-fill{transition:none}}
+  @media(orientation:landscape) and (max-height:440px){.cf{padding:6px;gap:4px}.cf-board{width:min(100%,max(128px,calc(115svh - 272px)))}}
   `);
 
   globalThis.KiroEngines.register('connect-four', {
