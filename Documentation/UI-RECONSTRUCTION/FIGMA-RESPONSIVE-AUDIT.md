@@ -35,3 +35,7 @@ The table separates layout/geometry checks from matching every component. A synt
 Run `node tests/figma-chrome-responsive.cjs` with Playwright. The test exercises 15 rendered states, including a local preview and fixture-backed hosted states, at 320, 360, 390, 411, 430, 600, and 768px, plus a 420px-high keyboard-sized viewport. It checks page/content bounds, the black chrome, and all five visible tap targets. Set `KIRO_UI_CAPTURE_DIR` to save fixture-only browser captures. Do not treat the viewport check as pixel-perfect or native visual acceptance.
 
 Recheck the top status/gesture areas on the physical Samsung with Android system bars visible, with the keyboard open, and on Home after sign-in. Do not change system display settings or test voice/video until the single-device checks and connected APK are ready.
+
+## Physical follow-up
+
+On the Samsung running Android 16, test-app screenshots returned true black at sampled top and bottom edge points on the immersive login, the login with Android bars visible, and the signed-in Home. Kiro's five-tab bar stayed present on Home. The physical WebView opened Game Scroll, launched a game and returned with Android Back. This was an isolated offline QA install, not live Firebase or two-device acceptance. Deployed private staging remained on its previously approved revision.
