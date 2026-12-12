@@ -217,7 +217,7 @@
         finishTimer = setTimeout(() => {
           if (destroyed) return;
           ctx.finish({ win, score, level, detail: detail + ' Score ' + score + '.',
-            ...(verified && win ? {proof:{actions:trace.slice()}} : {})
+            ...(verified && verified.snapshot().finish && score > 0 ? {proof:{actions:trace.slice()}} : {})
           });
         }, 480);
       }

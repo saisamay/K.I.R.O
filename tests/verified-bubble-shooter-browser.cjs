@@ -31,28 +31,38 @@ async function run(){
   const initial=await mount(sample.round);
   assert.equal(initial.level,sample.round.level,'issued level overrides local progress');
   assert.deepEqual(initial.grid,rules.createVerifiedRound(sample.round).snapshot().grid);
-  const box=await page.locator('canvas[aria-label]').boundingBox();
-  for(const action of sample.actions){
-   if(action==='swap')await page.getByRole('button',{name:'Swap bubble'}).tap();
-   else {
-    const rise=42;
-    await page.touchscreen.tap(box.x+box.width*(180+action*rise/1000)/360,box.y+box.height*(478-rise)/520);
-    await page.clock.runFor(3000);
+  async function tapTrace(trace){
+   const box=await page.locator('canvas[aria-label]').boundingBox();
+   for(const action of trace){
+    if(action==='swap')await page.getByRole('button',{name:'Swap bubble'}).tap();
+    else {
+     const rise=42;
+     await page.touchscreen.tap(box.x+box.width*(180+action*rise/1000)/360,box.y+box.height*(478-rise)/520);
+     await page.clock.runFor(3000);
+    }
    }
+   return page.evaluate(()=>window.finished);
   }
-  const result=await page.evaluate(()=>window.finished);
+  const result=await tapTrace(sample.actions);
   assert.equal(result?.win,true,'all touchscreen shots must clear the board');
   const replay=replayBubbleShooter(rules,sample.round,result.proof.actions);
   assert.equal(replay.points,sample.points);
   assert.equal(result.score,replay.points);
   assert.equal(replay.shots,sample.shots);
   assert.equal(result.proof.actions.filter(a=>a==='swap').length,sample.actions.filter(a=>a==='swap').length);
+  await mount(sample.round);
+  const loss=await tapTrace([...sample.actions.slice(0,9),...Array(15).fill(0)]);
+  assert.equal(loss?.win,false);
+  assert.match(loss.detail,/The bubbles reached the bottom/);
+  const scoreLoss=replayBubbleShooter(rules,sample.round,loss.proof.actions);
+  assert.deepEqual(scoreLoss,{points:540,shots:22});
+  assert.equal(loss.score,scoreLoss.points);
   await mount(null);
   const practice=await page.evaluate(()=>window.engine.serialize());
   assert.equal(practice.level,10,'practice still resumes its own local progression');
   assert.equal(await page.evaluate(()=>window.finished),null);
   assert.deepEqual(errors,[]);
-  console.log('PASS Bubble Shooter: actual touchscreen release and swap; full seeded replay reproduced',replay);
+  console.log('PASS Bubble Shooter: actual touchscreen release and swap; full seeded clear and overflow replay reproduced',replay,scoreLoss);
  }finally{await browser.close();}
 }
 

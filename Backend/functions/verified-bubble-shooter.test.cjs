@@ -21,7 +21,7 @@ test('seeded golden replay derives the same terminal score and geometry with or 
  assert.equal(run.swap(),false);
 });
 
-test('rejects arbitrary score, supplied hit, out-of-range angles, unbounded logs and unfinished/lost games',()=>{
+test('rejects arbitrary score, supplied hit, out-of-range angles, unbounded logs, unfinished games and zero-point losses',()=>{
  const bad=[{actions,points},[...actions,0],[['shot',0]],[{x:0,y:0}],new Array(1),
   new Array(MAX_ACTIONS+1).fill(0),[AIM_LIMIT+1],[-AIM_LIMIT-1],[0.5],[Infinity],actions.slice(0,-1),[0]];
  for(const trace of bad)
@@ -29,7 +29,18 @@ test('rejects arbitrary score, supplied hit, out-of-range angles, unbounded logs
  const stalled=rules.createVerifiedRound(round), zeroes=[];
  while(!stalled.snapshot().finish){zeroes.push(0);stalled.shoot(0);}
  assert.notEqual(stalled.snapshot().finish,'cleared');
- assert.throws(()=>replayBubbleShooter(rules,round,zeroes),/not been cleared/);
+ assert.throws(()=>replayBubbleShooter(rules,round,zeroes),/earned no verified points/);
+});
+
+test('awards legal nonzero points from a terminal overflow but not an equivalent unfinished run',()=>{
+ const trace=[...actions.slice(0,9),...Array(15).fill(0)];
+ const partial=trace.slice(0,-1);
+ const game=rules.createVerifiedRound(round);
+ for(const action of trace)action==='swap'?game.swap():game.shoot(action);
+ assert.equal(game.snapshot().finish,'overflow');
+ assert.deepEqual(replayBubbleShooter(rules,round,trace),{points:540,shots:22});
+ assert.throws(()=>replayBubbleShooter(rules,round,partial),/not complete/);
+ assert.throws(()=>replayBubbleShooter(rules,round,[...trace,0]),/already completed/);
 });
 
 function setup(){

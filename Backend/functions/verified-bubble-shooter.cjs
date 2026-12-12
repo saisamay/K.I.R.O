@@ -45,8 +45,10 @@ function replay(rules, round, actions) {
     terminal = result.finish;
     shots = result.shots;
   }
-  if (terminal !== 'cleared') deny('Bubble Shooter board has not been cleared', 409);
-  return {points: game.snapshot().points, shots};
+  if (!terminal) deny('Bubble Shooter run is not complete', 409);
+  const {points} = game.snapshot();
+  if (!Number.isSafeInteger(points) || points <= 0) deny('Bubble Shooter run earned no verified points', 409);
+  return {points, shots};
 }
 
 function createBubbleShooterRewardVerifier(db, rules, {
