@@ -1960,9 +1960,13 @@ const kiroStarters=Object.freeze([
 async function starterSource(proto){
  // Keep preview protection on this same-origin immutable asset. The sandbox
  // receives only the reviewed source, never a cookie or account credential.
- const r=await fetch(staticPrefix+'templates/'+proto.file,{credentials:'same-origin',redirect:'error'});
- if(!r.ok||!r.headers.get('Content-Type')?.includes('text/html'))throw Error('Starter unavailable');
- return r.text();
+ const hosted=staticPrefix!=='',file=hosted?proto.file.replace(/\.html$/,'.source.txt'):proto.file;
+ const r=await fetch(staticPrefix+'templates/'+file,{credentials:'same-origin',redirect:'error'});
+ const mime=r.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+ if(!r.ok||mime!==(hosted?'text/plain':'text/html'))throw Error('Starter unavailable');
+ // The text aliases preserve the approved bytes even when a hosting provider
+ // augments .html responses. Exact digests are still checked before decoration.
+ return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await r.arrayBuffer());
 }
 async function decorateReviewedStarter(proto,raw){
  await loadScript(staticPrefix+'starter-visuals.js');

@@ -43,7 +43,7 @@ const catalog = [...games, community];
 const isolatedSource = '<!doctype html><button id="counter">0</button><script>counter.onclick=()=>counter.textContent=1</script>';
 const profile = { name: 'Deployed Pilot', username: 'deployed_pilot', coins: 0 };
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const types = { '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const name = url.pathname === '/' ? 'scroll.html' : decodeURIComponent(url.pathname.slice(1));
@@ -456,6 +456,8 @@ async function run() {
         const packet=await page.evaluate(()=>window.previewPackets.at(-1));
         assert.equal(packet.title,title);
         const asset=fs.readFileSync(path.join(root,prefix,'templates',id+'.html'),'utf8');
+        assert.equal(fs.readFileSync(path.join(root,prefix,'templates',id+'.source.txt'),'utf8'),asset,'source transport must preserve approved bytes');
+        assert.ok(requests.includes('/'+prefix+'templates/'+id+'.source.txt'),'native play must load the inert source, not CDN HTML');
         assert.match(packet.html,new RegExp('data-kiro-starter-visual="'+(id==='dino-run'?'dino':'canopy')+'"'));
         const scripts=html=>[...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(x=>x[0]);
         assert.ok(scripts(asset).length>0,'reviewed original needs its game script');

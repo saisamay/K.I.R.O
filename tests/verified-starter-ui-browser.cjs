@@ -27,7 +27,7 @@ export const cloudAuth={
   throw Error('Unexpected endpoint '+type);
  }
 };`;
-const types={'.html':'text/html','.js':'application/javascript','.css':'text/css','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const types={'.txt':'text/plain; charset=utf-8','.html':'text/html','.js':'application/javascript','.css':'text/css','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const serve=http.createServer((req,res)=>{
  const q=new URL(req.url,'http://127.0.0.1'),f=path.resolve(bundle,q.pathname.slice(1)||'scroll.html');
  if(!f.startsWith(bundle+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return res.writeHead(404).end();

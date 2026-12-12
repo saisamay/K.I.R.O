@@ -21,3 +21,11 @@ and checked availability of verified play. The browser touchscreen baseline
 also exercised first input for all 15 at normal portrait, short portrait and
 landscape. A terminal phone check for Multiplication Master does not constitute
 terminal phone reward verification of every title or of arbitrary creator games.
+
+### Signed-in Samsung follow-up
+
+The actual hosting path appended the same 163 bytes to each of the two served HTML
+templates. The verified player correctly rejected both modified responses.
+Fingerprint the raw source as inert text to eliminate hosting changes without
+loosening the exact source hash, script CSP or reward verification. CI exercises
+the text transport and checks byte-for-byte equivalence to the reviewed originals.
