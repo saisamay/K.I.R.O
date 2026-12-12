@@ -297,10 +297,13 @@ async function run() {
           return {
             viewport:[innerWidth,innerHeight],
             horizontalOverflow:Math.max(0,node.scrollWidth-node.clientWidth,stage.scrollWidth-stage.clientWidth),
-            stageHeight:Math.round(box(stage).height),controlsBottom:Math.round(box(controls).bottom),
+            stageHeight:Math.round(box(stage).height),stageWidth:Math.round(box(stage).width),
+            stageColor:getComputedStyle(stage).backgroundColor,controlsBottom:Math.round(box(controls).bottom),
             minControlHeight:Math.min(...[...controls.querySelectorAll('button')].map(box).filter(b=>b.height>0).map(b=>Math.round(b.height)))
           };
         });
+        assert.equal(frame.stageColor,'rgb(0, 0, 0)', 'shared player chrome must stay black');
+        assert.equal(frame.stageWidth,frame.viewport[0],'gameplay stage must reach both screen edges');
         assert.ok(frame.horizontalOverflow<=2, 'game overflows sideways: '+JSON.stringify(frame));
         assert.ok(frame.stageHeight>=100 && frame.controlsBottom<=frame.viewport[1]+2, 'game controls clipped: '+JSON.stringify(frame));
         assert.ok(frame.minControlHeight>=44, 'game controls below touch target: '+JSON.stringify(frame));
@@ -385,7 +388,7 @@ async function run() {
     }
     const lines = [...preReloadLines, ...await page.evaluate(() => window.diagnosticPackets)];
     if (!process.env.KIRO_GAME) {
-      await tap(page.locator('#tabs'), 'Home');
+      await tap(page.locator('#tabs'), 'Discover');
       await tap(page.locator('#screen'), 'Saved games');
       await page.getByRole('heading', {name:'Saved games'}).waitFor();
       for (const {title} of games) {
