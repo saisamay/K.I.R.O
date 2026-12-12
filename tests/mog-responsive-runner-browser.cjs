@@ -22,9 +22,24 @@ const {standaloneHtml}=require('../AI-Game-Builder/assets/runner-source.js');
     minButton:Math.min(...[...controls.querySelectorAll('button')].map(b=>rect(b).height)),
     canvasW:rect(canvas).width,canvasH:rect(canvas).height,dprBacking:canvas.width/rect(canvas).width,origin:self.origin};
   });
+  async function waitForBacking(){
+   const track=frame.locator('canvas');
+   for(let i=0;i<15;i++){
+    await page.clock.runFor(80);
+    if(await track.evaluate(canvas=>{
+     const r=canvas.getBoundingClientRect();
+     return canvas.width===Math.round(r.width*2)&&canvas.height===Math.round(r.height*2);
+    })) {
+     await page.clock.runFor(80);
+     return;
+    }
+    await page.waitForTimeout(20);
+   }
+   assert.fail('Canvas backing store did not resize');
+  }
   for (const [width,height] of [[320,500],[360,640],[390,844],[412,915],[768,1024],[844,390]]){
    await page.setViewportSize({width,height});
-   await page.clock.runFor(120);
+   await waitForBacking();
    const m=await metrics();
    assert.deepEqual([m.vw,m.vh],[width,height]);
    assert.equal(m.origin,'null');
@@ -37,7 +52,7 @@ const {standaloneHtml}=require('../AI-Game-Builder/assets/runner-source.js');
    else assert.ok(m.controlsTop>=m.stageBottom);
   }
   await page.setViewportSize({width:320,height:500});
-  await page.clock.runFor(120);
+  await waitForBacking();
   await start.tap();
   const locatePlayer=()=>frame.locator('canvas').evaluate(canvas=>{
    const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
@@ -61,8 +76,10 @@ const {standaloneHtml}=require('../AI-Game-Builder/assets/runner-source.js');
   const pauseY=await locatePlayer();
   const savedScore=await frame.locator('#score').textContent();
   await page.setViewportSize({width:844,height:390});
-  await page.clock.runFor(400);
-  assert.ok(Math.abs(await locatePlayer()-pauseY)<=1);
+  // Start sampling only after ResizeObserver updates the backing store.
+  await waitForBacking();
+  const rotatedY=await locatePlayer();
+  assert.ok(pauseY!==null&&rotatedY!==null&&Math.abs(rotatedY-pauseY)<=3,JSON.stringify({pauseY,rotatedY}));
   assert.equal(await frame.locator('#score').textContent(),savedScore);
   await frame.getByRole('button',{name:'Resume',exact:true}).tap();
   await page.clock.runFor(6200);

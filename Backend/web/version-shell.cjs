@@ -12,7 +12,7 @@ const engines=fs.readdirSync(path.join(root,'engines'),{withFileTypes:true})
   .filter(file=>file==='engine.js'||file==='rules.js')
   .map(file=>'engines/'+entry.name+'/'+file));
 const starterSources=['templates/dino-run.html','templates/snakes-ladders.html'];
-const files=[...new Set([...assets,...covers,...engines,'console/console.js','starter-visuals.js',...starterSources,'ui/figma-auth-back.svg','ui/figma-totp-shield.svg','ui/figma-totp-help.svg','ui/figma-totp-key.svg'])].sort();
+const files=[...new Set([...assets,...covers,...engines,'console/console.js','starter-visuals.js','runner-source.js',...starterSources,'ui/figma-auth-back.svg','ui/figma-totp-shield.svg','ui/figma-totp-help.svg','ui/figma-totp-key.svg'])].sort();
 const digest=createHash('sha256').update('kiro-starter-text-transport-v1');
 for(const file of files)digest.update(file).update(createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest());
 const prefix='shell/'+digest.digest('hex').slice(0,24)+'/';
