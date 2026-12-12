@@ -1,6 +1,65 @@
 /* Tower Stack: precise overlap trimming, perfect bonuses, pseudo-3D canvas. */
 (function () {
   'use strict';
+  const TOWER_RULES = (() => {
+    // Exact 0.001 px units, 10-ms ticks. All game logic is shared by the
+    // verified browser renderer and trusted backend, independent of the RAF.
+    const UNIT = 1000, W = 360 * UNIT, TICK_MS = 10;
+    const MAX_DROPS = 512, MAX_TICKS = 180000, MAX_GAP = 6000;
+    function random(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let z = Math.imul(a ^ (a >>> 15), a | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function step(s) {
+      s.x += s.dir * s.speed * TICK_MS;
+      if (s.x <= 0) { s.x = 0; s.dir = 1; }
+      if (s.x + s.width >= W) { s.x = W - s.width; s.dir = -1; }
+    }
+    function launch(s) {
+      const fromLeft = s.blocks.length % 2 === 0;
+      s.x = fromLeft ? 0 : W - s.width;
+      s.dir = fromLeft ? 1 : -1;
+      // Seed determines the starting phase on the first approach, not hidden
+      // positions, speeds, collision outcomes, or bonus values.
+      const phase = Math.floor(s.random() * 30);
+      for (let i = 0; i < phase; i++) step(s);
+    }
+    function create(seed) {
+      if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('Invalid Tower Stack seed');
+      const s = { blocks: [{ x: 70 * UNIT, width: 220 * UNIT }], score: 0, streak: 0,
+        width: 220 * UNIT, speed: 135, x: 0, dir: 1, ending: false, random: random(seed) };
+      launch(s);
+      return s;
+    }
+    function drop(s) {
+      if (s.ending) throw new Error('Tower Stack already finished');
+      const prev = s.blocks[s.blocks.length - 1];
+      const left = Math.max(s.x, prev.x), right = Math.min(s.x + s.width, prev.x + prev.width);
+      const overlap = right - left;
+      if (overlap <= 0) { s.ending = true; return 'miss'; }
+      const perfect = Math.abs(s.x - prev.x) <= 2400;
+      s.streak = perfect ? s.streak + 1 : 0;
+      if (perfect) {
+        s.score += 2 + Math.min(6, s.streak);
+        s.blocks.push({ ...prev, perfect: true });
+      } else {
+        s.score++;
+        s.width = overlap;
+        s.blocks.push({ x: left, width: overlap });
+      }
+      s.speed = Math.min(360, 135 + s.blocks.length * 6.5);
+      launch(s);
+      return perfect ? 'perfect' : 'trim';
+    }
+    return Object.freeze({UNIT,TICK_MS,MAX_DROPS,MAX_TICKS,MAX_GAP,create,step,drop});
+  })();
+  if (typeof module === 'object' && module.exports) module.exports = TOWER_RULES;
+  if (typeof globalThis !== 'undefined') globalThis.KiroTowerRules = TOWER_RULES;
   const K = globalThis.KiroShared;
   if (!K || !globalThis.KiroEngines) return;
 
@@ -37,6 +96,15 @@
     howTo: 'A block slides across the tower. Tap the playfield or press Space to drop it. Overlap keeps width; perfect drops keep full width and build a bonus streak.',
     difficulties: [{ id: 'normal', label: 'Normal' }],
     create(ctx) {
+      const verified = ctx.verified?.gameId === 'tower-stack' ? ctx.verified : null;
+      if (verified && (verified.verifierId !== 'tower-stack-v1' || verified.difficulty !== 'normal' ||
+          !Number.isSafeInteger(verified.seed) || verified.seed < 0 || verified.seed > 0xffffffff ||
+          !Number.isSafeInteger(verified.maxActions) || verified.maxActions < 1 || verified.maxActions > TOWER_RULES.MAX_DROPS)) {
+        throw Error('Invalid verified Tower Stack challenge');
+      }
+      let fixed = null, frameTime = 0, gap = 0, totalTicks = 0;
+      const evidence = [];
+      const savePractice = () => { if (!verified) ctx.save(); };
       let blocks = [];
       let movingX = 0, dir = 1, width = 220, speed = 135;
       let score = 0, perfectStreak = 0, combo = 0, best = 0;
@@ -97,7 +165,12 @@
         heightEl.textContent = 'Height 0';
         streakEl.textContent = 'Perfect streak 0';
         drop.disabled = false;
-        launchMoving();
+        if (verified) {
+          fixed = TOWER_RULES.create(verified.seed);
+          frameTime = gap = totalTicks = 0;
+          evidence.length = 0;
+          syncFixed();
+        } else launchMoving();
         draw();
       }
 
@@ -107,8 +180,58 @@
         dir = fromLeft ? 1 : -1;
       }
 
+      function syncFixed() {
+        const unit = TOWER_RULES.UNIT;
+        movingX = fixed.x / unit;
+        width = fixed.width / unit;
+        score = fixed.score;
+        perfectStreak = combo = fixed.streak;
+      }
+
+      function finishFixed(detail, withProof) {
+        active = false; done = true;
+        if (loop) loop.pause();
+        drop.disabled = true;
+        ctx.sfx.bad();
+        ctx.finish({ win: false, score, level: blocks.length, detail,
+          ...(withProof ? { proof: { actions: evidence.slice() } } : {})
+        });
+        draw();
+      }
+
+      function verifiedDrop() {
+        if (!gap) return;
+        const prior = blocks[blocks.length - 1];
+        const from = movingX, fromWidth = width, newHeight = blocks.length;
+        evidence.push(gap);
+        gap = 0;
+        const result = TOWER_RULES.drop(fixed);
+        if (result === 'miss') {
+          finishFixed('The tower toppled at height ' + blocks.length + ' with a score of ' + score + '.', true);
+          return;
+        }
+        const placed = fixed.blocks[fixed.blocks.length - 1];
+        blocks.push({ x: placed.x / TOWER_RULES.UNIT, width: placed.width / TOWER_RULES.UNIT, perfect: placed.perfect });
+        syncFixed();
+        if (result === 'perfect') {
+          flash = { x: prior.x + prior.width / 2, at: performance.now() };
+          ctx.sfx.good(); K.haptic(12);
+        } else {
+          if (from < prior.x) debris.push({ x: from, width: prior.x - from, y: blockY(newHeight) - BLOCK_H, vy: 20, rot: -.4, color: newHeight });
+          else if (from + fromWidth > prior.x + prior.width) debris.push({ x: prior.x + prior.width, width: from + fromWidth - (prior.x + prior.width), y: blockY(newHeight) - BLOCK_H, vy: 20, rot: .4, color: newHeight });
+          ctx.sfx.click(); K.haptic(6);
+        }
+        best = Math.max(best, score);
+        bestEl.textContent = 'Best ' + best;
+        streakEl.textContent = 'Perfect streak ' + perfectStreak;
+        ctx.setScore(score); ctx.setLevel(blocks.length);
+        heightEl.textContent = 'Height ' + (blocks.length - 1);
+        if (evidence.length >= verified.maxActions) finishFixed('The verified run reached its drop limit. No points were submitted.', false);
+      }
+
       function dropBlock() {
         if (!active || done) return;
+        if (verified) { verifiedDrop(); return; }
         const prev = blocks[blocks.length - 1];
         const left = Math.max(movingX, prev.x);
         const right = Math.min(movingX + width, prev.x + prev.width);
@@ -146,7 +269,7 @@
         heightEl.textContent = 'Height ' + (blocks.length - 1);
         speed = Math.min(360, 135 + blocks.length * 6.5);
         launchMoving();
-        ctx.save();
+        savePractice();
       }
 
       // The underlying one-axis overlap stays unchanged. Only its presentation is
@@ -223,9 +346,23 @@
       loop = K.createLoop((dt) => {
         if (!active || done) { draw(); return; }
         started = true;
-        movingX += dir * speed * dt;
-        if (movingX <= 0) { movingX = 0; dir = 1; }
-        if (movingX + width >= W) { movingX = W - width; dir = -1; }
+        if (verified) {
+          frameTime += dt * 1000;
+          while (frameTime + 1e-7 >= TOWER_RULES.TICK_MS) {
+            frameTime -= TOWER_RULES.TICK_MS;
+            if (gap === TOWER_RULES.MAX_GAP || totalTicks === TOWER_RULES.MAX_TICKS) {
+              finishFixed('The verified run reached its time limit. No points were submitted.', false);
+              return;
+            }
+            TOWER_RULES.step(fixed);
+            gap++; totalTicks++;
+          }
+          syncFixed();
+        } else {
+          movingX += dir * speed * dt;
+          if (movingX <= 0) { movingX = 0; dir = 1; }
+          if (movingX + width >= W) { movingX = W - width; dir = -1; }
+        }
         debris.forEach((piece) => { piece.vy += 620 * dt; piece.y += piece.vy * dt; piece.rot += dt * 2.4; });
         debris = debris.filter((piece) => piece.y < H + 80);
         draw();
@@ -243,7 +380,7 @@
 
       const engine = {
         start() {
-          const saved = ctx.saved;
+          const saved = verified ? null : ctx.saved;
           if (saved && saved.done) { reset(); }
           else if (saved && Array.isArray(saved.blocks) && saved.blocks.length) {
             blocks = saved.blocks.filter((b) => Number.isFinite(b.x) && Number.isFinite(b.width) && b.width > 1).map((b) => ({ x: b.x, width: b.width, perfect: Boolean(b.perfect) }));
@@ -269,10 +406,11 @@
           loop.start();
           draw();
         },
-        pause() { active = false; if (loop) loop.pause(); ctx.save(); },
+        pause() { active = false; if (loop) loop.pause(); savePractice(); },
         resume() { active = true; if (loop) loop.resume(); },
         reset() { reset(); active = true; loop.start(); },
         serialize() {
+          if (verified) return null;
           return { blocks: blocks.map((b) => ({ x: b.x, width: b.width, perfect: Boolean(b.perfect) })), width, movingX, dir, speed, score, perfectStreak, combo, done, best };
         },
         destroy() {
