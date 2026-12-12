@@ -1399,30 +1399,73 @@ function forgetGame(id){
  }
 }
 
-function ownerGameActions(game){
+function ownerActionNotice(node,text){
+ if(!node)return;
+ node.textContent=text;
+ setTimeout(()=>{if(node.isConnected&&node.textContent===text)node.textContent='';},3000);
+}
+function ownerDeleteButton(label,action){
+ const x=b(label,action,'kiro-delete-action');
+ x.prepend(icon('trash'));return x;
+}
+function confirmOwnerDelete(body,title,trigger,onDelete,isDraft=false){
+ const previous=[...body.childNodes];
+ const error=el('p','','error');error.setAttribute('role','alert');
+ const cancel=b('Cancel',()=>{body.replaceChildren(...previous);trigger.focus({preventScroll:true});});
+ const confirm=ownerDeleteButton('Delete permanently',async()=>{
+  if(confirm.disabled)return;
+  confirm.disabled=cancel.disabled=true;
+  error.textContent='';
+  try{await onDelete();}
+  catch(e){if(error.isConnected)error.textContent=e.message;}
+  finally{confirm.disabled=cancel.disabled=false;if(error.isConnected&&error.textContent)confirm.focus({preventScroll:true});}
+ });
+ body.replaceChildren(el('h3','Delete '+title+'?'),el('p',isDraft?
+  'This permanently removes this private draft and its editable versions. This cannot be undone.':
+  'This permanently removes the game and editable versions. This cannot be undone.'),cancel,confirm,error);
+ cancel.focus({preventScroll:true});
+}
+function ownerGameActions(game,trigger,fromHold){
  if(game.ownerUid!==user?.uid)return;
  const {panel,sheet}=openSheet(game.title),epoch=accessEpoch;
+ sheet.returnFocus=trigger;
+ if(fromHold){
+  // The tile becomes inert when the sheet opens. Some touch engines retarget
+  // the opening finger's release click to the new sheet or its backdrop.
+  const stopRelease=event=>{event.preventDefault();event.stopImmediatePropagation();unblock();};
+  const unblock=()=>{
+   sheet.removeEventListener('click',stopRelease,true);
+   sheet.removeEventListener('pointerdown',unblock,true);
+   sheet.removeEventListener('keydown',unblock,true);
+  };
+  sheet.addEventListener('click',stopRelease,true);
+  sheet.addEventListener('pointerdown',unblock,true);
+  sheet.addEventListener('keydown',unblock,true);
+ }
+ const body=el('div','','kiro-owner-actions'),error=el('p','','error');
+ error.setAttribute('role','alert');panel.append(body);
+ const active=()=>sheet.isConnected&&epoch===accessEpoch;
  const change=async action=>{
-  const buttons=[...panel.querySelectorAll('button')];
-  buttons.forEach(button=>button.disabled=true);
-  try{
-   await api('game-'+action,{gameId:game.id});
-   if(epoch!==accessEpoch)return;
-   forgetGame(game.id);
-   if(sheet.isConnected)closeSocialSheet();
+  await api('game-'+action,{gameId:game.id});
+  if(epoch!==accessEpoch)return;
+  forgetGame(game.id);
+  const closed=active();
+  if(closed){sheet.returnFocus=null;closeSocialSheet();}
+  if(route==='profile'&&profilePanel==='published'&&!profilePeer){
    showProfile();
-   status(action==='delete'?'Game deleted.':'Saved to drafts.');
-  }finally{buttons.forEach(button=>button.disabled=false);}
+   if(closed)$('#screen [data-owner-drafts]')?.focus({preventScroll:true});
+   ownerActionNotice($('#screen #notice'),action==='delete'?'Game deleted.':'Game moved to Draft games.');
+  }
  };
- const remove=b('Delete',()=>{
-  const confirm=b('Delete permanently',()=>change('delete'),'kiro-delete-action');
-  confirm.prepend(icon('trash'));
-  const cancel=b('Cancel',closeSocialSheet);
-  panel.replaceChildren(el('h2','Delete '+game.title+'?'),el('p','This permanently removes the game and editable versions. This cannot be undone.'),cancel,confirm);
-  cancel.focus();
- },'kiro-delete-action');
- remove.prepend(icon('trash'));
- panel.append(b('Save to draft',()=>change('draft')),remove);
+ const save=b('Save to draft',async()=>{
+  if(save.disabled)return;
+  save.disabled=remove.disabled=true;error.textContent='';
+  try{await change('draft');}
+  catch(e){if(active()){error.textContent=e.message;}}
+  finally{save.disabled=remove.disabled=false;if(active())save.focus({preventScroll:true});}
+ });
+ const remove=ownerDeleteButton('Delete',()=>confirmOwnerDelete(body,game.title,remove,()=>change('delete')));
+ body.append(save,remove,error);
 }
 
 function ownerGameTile(game){
@@ -1430,46 +1473,74 @@ function ownerGameTile(game){
  const wrap=el('div','','kiro-owner-tile');
  let timer,origin,handled=false;
  const button=tile(game,()=>{if(!handled)launch(game);handled=false});
+ button.setAttribute('aria-keyshortcuts','Shift+F10 ContextMenu');
+ button.setAttribute('aria-description','Press and hold for game options, or use Shift+F10 or the Menu key.');
  const cancel=()=>{clearTimeout(timer);origin=null;};
- const open=()=>{cancel();handled=true;ownerGameActions(game)};
+ const open=(fromHold=false)=>{cancel();if(!button.isConnected)return;handled=true;ownerGameActions(game,button,fromHold)};
  button.addEventListener('pointerdown',event=>{
   cancel();handled=false;
   if(!event.isPrimary||event.button!==0)return;
-  origin={x:event.clientX,y:event.clientY};
-  timer=setTimeout(open,550);
+  origin={x:event.clientX,y:event.clientY,type:event.pointerType};
+  timer=setTimeout(()=>open(true),550);
  });
  button.addEventListener('pointermove',event=>{
   if(origin&&Math.hypot(event.clientX-origin.x,event.clientY-origin.y)>8){handled=true;cancel();}
  });
  for(const type of ['pointerup','pointercancel','pointerleave','blur'])button.addEventListener(type,cancel);
- button.addEventListener('contextmenu',event=>{event.preventDefault();if(!handled)open()});
- button.addEventListener('keydown',()=>{handled=false});
- const menu=iconButton('menu','Actions for '+game.title,()=>ownerGameActions(game));
- wrap.append(button,menu);return wrap;
+ button.addEventListener('contextmenu',event=>{
+  event.preventDefault();
+  if(!handled&&origin?.type==='touch')open(true);
+ });
+ button.addEventListener('keydown',event=>{
+  if(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey)){
+   event.preventDefault();event.stopPropagation();if(!event.repeat)open();
+  }else handled=false;
+ });
+ wrap.append(button);return wrap;
 }
 
 function openOwnerDrafts(){
  const {panel,sheet}=openSheet('Draft games');
- const epoch=accessEpoch;
- api('game-drafts',{}).then(({games:drafts,truncated})=>{
-  if(!sheet.isConnected||epoch!==accessEpoch)return;
-  if(!drafts.length)panel.append(el('p','No draft games.'));
-  if(truncated)panel.append(el('p','Showing up to 20 drafts. Republish a draft to make room for another.','fine'));
-  for(const draft of drafts){
-   const row=el('section','','work-card');
-   row.append(el('strong',draft.title));
-   if(draft.projectId)row.append(b('Open in Studio',()=>{aiStudioSelection=draft.projectId;closeSocialSheet();go('mog')}));
-   row.append(b('Republish',async()=>{
-    await api('game-republish',{gameId:draft.id});
-    if(epoch!==accessEpoch)return;
-    withdrawnGames.delete(draft.id);savedCatalog.delete(draft.id);model?.missingSaved?.delete(draft.id);
-    cache.drop('catalog');cache.drop('home');
-    if(sheet.isConnected)closeSocialSheet();
-    model.mineReady=false;await loadMine();await refreshCatalog(model,epoch);showProfile();
-   }));
-   panel.append(row);
+ const epoch=accessEpoch,notice=el('p','','fine'),body=el('div','','kiro-owner-actions');
+ const active=()=>sheet.isConnected&&epoch===accessEpoch;
+ notice.setAttribute('role','status');
+ panel.append(el('p','Draft games are private. Only you can see them.','fine'),notice,body);
+ const load=async feedback=>{
+  if(!active())return;
+  body.replaceChildren(el('p','Loading drafts…','fine'));
+  if(feedback)ownerActionNotice(notice,feedback);
+  try{
+   const {games:drafts,truncated}=await api('game-drafts',{});
+   if(!active())return;
+   body.replaceChildren();
+   if(!drafts.length)body.append(el('p','No draft games.'));
+   if(truncated)body.append(el('p','Showing up to 20 drafts. Delete or republish a draft to see more.','fine'));
+   for(const draft of drafts){
+    const row=el('section','','work-card kiro-draft-row');
+    row.append(el('strong',draft.title));
+    if(draft.projectId)row.append(b('Open in Studio',()=>{aiStudioSelection=draft.projectId;closeSocialSheet();go('mog')}));
+    row.append(b('Republish',async()=>{
+     await api('game-republish',{gameId:draft.id});
+     if(epoch!==accessEpoch)return;
+     withdrawnGames.delete(draft.id);savedCatalog.delete(draft.id);model?.missingSaved?.delete(draft.id);
+     cache.drop('catalog');cache.drop('home');
+     if(sheet.isConnected)closeSocialSheet();
+     model.mineReady=false;await loadMine();await refreshCatalog(model,epoch);showProfile();
+    }));
+    const remove=ownerDeleteButton('Delete draft',()=>confirmOwnerDelete(body,draft.title,remove,async()=>{
+     await api('game-delete',{gameId:draft.id});
+     if(epoch!==accessEpoch)return;
+     forgetGame(draft.id);
+     if(active()){sheet.focus({preventScroll:true});await load('Draft deleted.');}
+    },true));
+    remove.setAttribute('aria-label','Delete draft '+draft.title);row.append(remove);
+    body.append(row);
+   }
+  }catch(error){
+   if(active())body.replaceChildren(el('p',error.message,'error'),b('Retry',()=>load()));
   }
- }).catch(error=>{if(sheet.isConnected)panel.append(el('p',error.message,'error'))});
+ };
+ load();
 }
 
 function avatarNode(name,jpeg){
@@ -1565,7 +1636,7 @@ function showProfile(){
    const tiles=el('div','','grid');
    tiles.append(...(auth.hosted?made.map(ownerGameTile):made.map((g,i)=>tile(fromGame(g.config,g.id||('mine-'+i),name)))));
    tiles.setAttribute('aria-label','Published games by '+name);section.append(tiles);
-  }else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}if(auth.hosted)section.append(b('Draft games',openOwnerDrafts));const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
+  }else{const empty=el('div','','first-game');empty.append(icon('game'),el('h2','Create your first game'),b('Create',showCreateSheet,'brand-button'));section.append(empty)}if(auth.hosted){const drafts=b('Draft games',openOwnerDrafts);drafts.dataset.ownerDrafts='';section.append(drafts);}const mineMore=catalogueMore(true);if(mineMore)section.append(mineMore);
  }
  if(auth.hosted&&(!profileState?.profile||Date.now()-profileStateAt>30000)&&(profilePanel==='published'||profilePanel==='saved'||profilePanel==='activity'||profilePanel==='settings'||profilePanel==='followers'||profilePanel==='following')){
   overview(uid).then(result=>{if(!valid())return;profileState=result;profileStateAt=Date.now();cache.put('profile',{profile:{name:result.profile.name,username:result.profile.username,bio:result.profile.bio},avatar:result.avatar,followers:result.followers,following:result.following});counts.followers.textContent=String(result.followers);counts.following.textContent=String(result.following);avatar.replaceWith(avatarNode(name,result.avatar));updateChrome();},error=>{if(valid())message('Profile details could not sync. '+error.message,true)});

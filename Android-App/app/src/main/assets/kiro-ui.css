@@ -585,6 +585,9 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 
 .kiro-owner-tile { position:relative; min-width:0; }
 .kiro-owner-tile .tile { width:100%; touch-action:pan-y; }
-.kiro-owner-tile > .kiro-icon-button { position:absolute; top:2px; right:2px; min-width:44px; min-height:44px; background:#000b; color:#fff; }
-.kiro-delete-action { color:var(--danger,#ff6978); }
+.kiro-owner-actions { display:grid; gap:8px; }
+.kiro-owner-actions > :is(.fine,.error):empty { display:none; }
+.kiro-draft-row { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.kiro-draft-row strong { flex-basis:100%; overflow-wrap:anywhere; }
+button.kiro-delete-action { color:var(--danger,#ff6978); }
 .kiro-delete-action svg { width:20px; height:20px; vertical-align:middle; margin-inline-end:8px; }
