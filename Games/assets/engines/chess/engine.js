@@ -35,6 +35,7 @@
   K.styles('chess', `
 .ch{--ch-grain:repeating-linear-gradient(89deg,#7233091a 0 1px,#ffdfa321 2px,transparent 4px 7px);display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:min(100%,440px);padding:8px;color:#fff0d6;background:linear-gradient(140deg,#25211c,#171411);border:1px solid #9e80534c;border-radius:15px;box-shadow:0 10px 28px #0006}
   .ch-side{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:6px;min-width:0}
+  .ch-verified{color:#ffe5b5;font:800 10px/1.2 system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase}
   .ch-top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px}
   .ch-modes{display:flex;gap:4px;flex:1}
   .ch-modes button,.ch-actions button{flex:1;min-width:0;min-height:44px;padding:4px 6px;border-radius:8px;border:1px solid #805b39;color:#f4dbb5;background:#392b21;font:700 11px/1.2 system-ui,sans-serif}
@@ -92,6 +93,21 @@
       { id: 'hard', label: 'Hard computer' }
     ],
     create(ctx) {
+      const challenge = ctx.verified;
+      const verified = challenge != null && challenge !== false;
+      const maxMoves = 60;
+      if (verified && (challenge.gameId !== 'chess' ||
+          (challenge.rulesVersion != null && challenge.rulesVersion !== 1) ||
+          !['easy', 'medium'].includes(challenge.difficulty) ||
+          !Number.isInteger(challenge.seed) || challenge.seed < 0 || challenge.seed > 0xffffffff ||
+          (challenge.maxActions != null && challenge.maxActions !== maxMoves) ||
+          (challenge.level != null && challenge.level !== 1))) {
+        throw new TypeError('Invalid verified Chess challenge');
+      }
+      const difficulty = verified ? challenge.difficulty : ctx.difficulty;
+      const random = verified ? K.rng('chess:verified-v1:' + difficulty + ':' + challenge.seed) : Math.random;
+      const moves = [];
+      let verifiedStarted = false;
       let state = C.initial();
       let mode = 'computer';
       let history = [];
@@ -124,7 +140,8 @@
       const clockW = K.el('span', 'ch-clock', '5:00');
       const clockB = K.el('span', 'ch-clock', '5:00');
       clockWrap.append(clockW, clockB);
-      top.append(modes, clockWrap);
+      if (verified) top.append(K.el('span', 'ch-verified', 'Verified round · Solo vs Kiro'));
+      else top.append(modes, clockWrap);
 
       const boardWrap = K.el('div', 'ch-board-wrap');
       const boardEl = K.el('div', 'ch-board');
@@ -158,7 +175,8 @@
       actions.append(undoBtn, clockBtn);
       statusEl.setAttribute('role', 'status');
       const side = K.el('div', 'ch-side');
-      side.append(top, statusEl, historyEl, actions);
+      side.append(top, statusEl, historyEl);
+      if (!verified) side.append(actions);
       wrap.append(boardWrap, side);
       ctx.root.append(wrap);
 
@@ -218,7 +236,7 @@
         if (over) return;
         const turnName = state.turn === 'w' ? 'White' : 'Black';
         const check = C.inCheck(state, state.turn) ? ' · check!' : '';
-        if (mode === 'computer' && state.turn === 'b') statusEl.textContent = 'Computer thinking…' + check;
+        if (mode === 'computer' && state.turn === 'b') statusEl.textContent = (verified ? 'Kiro thinking…' : 'Computer thinking…') + check;
         else if (mode === 'computer') statusEl.textContent = 'Your move · White' + check;
         else statusEl.textContent = turnName + ' to move' + check;
       }
@@ -235,8 +253,10 @@
           const winner = status.winner;
           detail = (winner === 'w' ? 'White' : 'Black') + ' wins by checkmate.';
           if (mode === 'local') { win = true; score = 160; }
-          else if (winner === 'w') { win = true; score = ctx.difficulty === 'hard' ? 240 : 200; }
+          else if (winner === 'w') { win = true; score = difficulty === 'hard' ? 240 : 200; }
           else { win = false; score = 0; }
+        } else if (verified && status.reason === 'move limit') {
+          detail = 'Round ended at the move limit. No points earned.';
         } else {
           detail = 'Draw by ' + status.reason + '.';
           win = false; score = 70;
@@ -244,12 +264,17 @@
         statusEl.textContent = detail;
         ctx.setStatus(detail);
         ctx.sfx[win ? 'win' : 'bad']();
-        ctx.finish({ win, score, level, detail });
+        const result = { win, score, level, detail };
+        if (verified) result.proof = { actions: moves.slice() };
+        ctx.finish(result);
       }
 
       function checkEnd() {
         const status = C.gameStatus(state);
         if (status.over) { complete(status); return true; }
+        if (verified && state.turn === 'w' && moves.length === maxMoves) {
+          complete({ reason: 'move limit' }); return true;
+        }
         updateStatus();
         return false;
       }
@@ -257,8 +282,12 @@
       function commit(move) {
         const before = state;
         const label = C.moveLabel(before, move);
-        stack.push({ state: before, history: history.slice(), lastMove, clocks: { ...clocks } });
-        if (stack.length > 60) stack.shift();
+        if (!verified) {
+          stack.push({ state: before, history: history.slice(), lastMove, clocks: { ...clocks } });
+          if (stack.length > 60) stack.shift();
+        } else if (before.turn === 'w') {
+          moves.push(C.squareName(move.from) + C.squareName(move.to) + (move.promotion || '').toLowerCase());
+        }
         state = C.applyMove(before, move);
         history.push(label);
         lastMove = { from: move.from, to: move.to };
@@ -269,7 +298,7 @@
         if (checkEnd()) return;
         if (mode === 'computer' && state.turn === 'b') scheduleAI();
         const now = Date.now();
-        if (now - lastSave > 1200) { lastSave = now; ctx.save(); }
+        if (!verified && now - lastSave > 1200) { lastSave = now; ctx.save(); }
       }
 
       function clickSquare(index) {
@@ -306,7 +335,10 @@
           const btn = K.button('', '');
           btn.append(pieceStamp(letter.toLowerCase(), state.turn));
           btn.setAttribute('aria-label', 'Promote to ' + letter);
-          btn.addEventListener('click', () => { promo.hidden = true; promoMoves = []; commit(move); });
+          btn.addEventListener('click', () => {
+            if (verified && (!active || destroyed || over || !promoMoves.includes(move))) return;
+            promo.hidden = true; promoMoves = []; commit(move);
+          });
           promoRow.append(btn);
         }
         promo.hidden = false;
@@ -319,13 +351,13 @@
         updateStatus();
         aiTimer = setTimeout(() => {
           if (destroyed || !active || over || mode !== 'computer' || state.turn !== 'b') return;
-          const move = C.chooseMove(state, ctx.difficulty, Math.random);
+          const move = C.chooseMove(state, difficulty, random);
           if (move) commit(move);
         }, 260);
       }
 
       function setMode(next) {
-        if (over) return;
+        if (verified || over) return;
         mode = next;
         clearTimeout(aiTimer);
         resetBoard(true);
@@ -346,7 +378,7 @@
         renderHistory();
         render();
         updateStatus();
-        startClock();
+        if (!verified) startClock();
       }
 
       function startClock() {
@@ -363,6 +395,7 @@
       }
 
       undoBtn.addEventListener('click', () => {
+        if (verified) return;
         if (!active || !stack.length) { ctx.setStatus('Nothing to undo.', 1200); return; }
         clearTimeout(aiTimer);
         let snapshot = stack.pop();
@@ -378,6 +411,7 @@
       });
 
       clockBtn.addEventListener('click', () => {
+        if (verified) return;
         clockOn = !clockOn;
         clockBtn.setAttribute('aria-pressed', String(clockOn));
         clockBtn.classList.toggle('kc-primary', clockOn);
@@ -417,6 +451,14 @@
 
       const engine = {
         start() {
+          if (verified) {
+            if (verifiedStarted) return;
+            verifiedStarted = true;
+            active = true;
+            resetBoard(true);
+            ctx.setStatus('You play White. Tap a piece to begin your solo round against Kiro.', 2400);
+            return;
+          }
           if (hydrate(ctx.saved)) {
             renderHistory(); render();
             if (over) statusEl.textContent = 'Saved finished game. Replay from the results screen.';
@@ -431,11 +473,12 @@
           if (!ctx.saved) ctx.setStatus(mode === 'computer' ? 'You play White. Tap a piece to begin.' : 'Two players share this device.', 2400);
           if (!over && mode === 'computer' && state.turn === 'b') scheduleAI();
         },
-        pause() { active = false; clearTimeout(aiTimer); clearInterval(clockTimer); ctx.save(); },
+        pause() { active = false; clearTimeout(aiTimer); clearInterval(clockTimer); if (!verified) ctx.save(); },
         resume() { active = true; if (!over && clockOn) startClock(); if (!over && mode === 'computer' && state.turn === 'b') scheduleAI(); },
-        reset() { clockOn = false; clockBtn.setAttribute('aria-pressed', 'false'); resetBoard(true); active = true; },
-        nextLevel() { level++; ctx.setLevel(level); clockOn = false; clockBtn.setAttribute('aria-pressed', 'false'); resetBoard(true); active = true; return true; },
+        reset() { if (verified) return false; clockOn = false; clockBtn.setAttribute('aria-pressed', 'false'); resetBoard(true); active = true; },
+        nextLevel() { if (verified) return false; level++; ctx.setLevel(level); clockOn = false; clockBtn.setAttribute('aria-pressed', 'false'); resetBoard(true); active = true; return true; },
         serialize() {
+          if (verified) return null;
           return {
             state: { board: state.board.slice(), turn: state.turn, castling: state.castling, ep: state.ep, halfmove: state.halfmove, fullmove: state.fullmove },
             mode, history: history.slice(), lastMove, clockOn, clocks: { ...clocks }, level, over
