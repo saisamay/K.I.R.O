@@ -24,6 +24,8 @@ const {seededWaterSort,replayWaterSort}=require('../Backend/functions/verified-w
 const {createWordReplay}=require('../Backend/functions/verified-word-connect.cjs');
 const water=require('../Games/assets/engines/water-sort/rules.js');
 const words=require('../Games/assets/engines/word-connect/rules.js');
+const math=require('../Games/assets/engines/multiplication-master/rules.js');
+const {createMathReplay}=require('../Backend/functions/verified-multiplication.cjs');
 
 async function main() {
   const project = initializeApp({projectId:'demo-kiro'});
@@ -60,7 +62,9 @@ async function main() {
     const account = db.collection('users').doc(owner.uid);
     const startCoins = (await call(owner,'wallet-summary')).coins;
     const games={'2048':'2048','water-sort':'Water Sort','word-connect':'Word Connect','match-three':'Match Three',
-      'color-flow':'Color Flow',snake:'Snake','connect-four':'Connect Four'};
+      'color-flow':'Color Flow',snake:'Snake','connect-four':'Connect Four','tic-tac-toe':'Tic Tac Toe',
+      'block-puzzle':'Block Puzzle','tower-stack':'Tower Stack','multiplication-master':'Multiplication Master',
+      chess:'Chess','bubble-shooter':'Bubble Shooter','hidden-objects':'Hidden Objects'};
     for(const [gid,title] of Object.entries(games)){
       const game=db.collection('games').doc(gid);
       await game.set({status:'approved',source:'builtin',ownerUid:peer.uid,activeVersionId:'1',publishedAt:Date.now(),
@@ -77,6 +81,7 @@ async function main() {
       assert.match(challenge.sourceHash,/^[a-f0-9]{64}$/);
     }
     await call(null,'verified-game-status',{},401);
+    await call(owner,'math-start',{difficulty:'easy'},409);
     const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     page.setDefaultTimeout(12000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -92,7 +97,7 @@ async function main() {
     const dialog=page.locator('#game-dialog');
     let total=0;
     const resultRoute='/verified-play-finish';
-    for(const gid of ['water-sort','word-connect']){
+    for(const gid of ['water-sort','word-connect','multiplication-master']){
       await page.locator('.kiro-discover-results').getByRole('button',{name:games[gid],exact:true}).tap();
       const starts=page.waitForResponse(r=>r.url().endsWith('/verified-play-start'));
       await dialog.getByRole('button',{name:'Start verified round',exact:true}).tap();
@@ -105,6 +110,14 @@ async function main() {
        const basic=water.solve(state.tubes,4,60000).map(a=>a.slice(0,2));
        expected=replayWaterSort(water,challenge,basic).points;
        for(const [a,b] of basic){for(const i of [a,b])await dialog.getByRole('button',{name:new RegExp('^Tube '+(i+1)+',')}).tap();}
+      }else if(gid==='multiplication-master'){
+       const questions=math.generateSet(challenge.difficulty,10,challenge.seed);
+       const answers=questions.map(q=>q.answer);
+       expected=createMathReplay(math)(challenge,answers).points;
+       for(const [i,a] of answers.entries()){
+        await dialog.getByLabel(questions[i].text+' equals what?',{exact:true}).waitFor();
+        await dialog.getByRole('button',{name:'Answer '+a,exact:true}).tap();
+       }
       }else{
        const puzzle=words.levelFor(challenge.level,challenge.difficulty);
        expected=createWordReplay(words)(challenge,puzzle.words).points;
@@ -124,7 +137,7 @@ async function main() {
     }
     assert.equal((await account.get()).data().coins,startCoins+Math.floor(total/500));
     assert.deepEqual(errors,[]);
-    console.log('PASS: seven guarded catalog games issue real loopback challenges; Water Sort and Word Connect play to terminal and settle '+total+' shared points through the browser.');
+    console.log('PASS: catalog challenges issue on real loopback Firebase; Water Sort, Word Connect and Multiplication Master settle '+total+' shared points through the browser.');
   } finally {
     await browser.close();
     server.closeAllConnections();

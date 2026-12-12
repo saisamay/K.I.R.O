@@ -12,9 +12,13 @@ const {createMultiplicationVerifier}=require('./verified-multiplication.cjs');
 const {createBlockPuzzleRewardVerifier}=require('./verified-block-puzzle.cjs');
 const {createTowerStackVerifier}=require('./verified-tower-stack.cjs');
 const {createChessRewardVerifier}=require('./verified-chess.cjs');
+const {createHiddenObjectsRewardVerifier}=require('./verified-hidden-objects.cjs');
+const {createBubbleShooterRewardVerifier}=require('./verified-bubble-shooter.cjs');
 const {createWordConnectVerifier}=require('./verified-word-connect.cjs');
 
 const manifest=Object.freeze({
+ 'hidden-objects':{file:'engine.js',verifierId:'hidden-objects-v1',sourceHash:'d553dcaa133c3e0999c9a6f5495d52e2a35bf3a2be5f89d53e06a1e5a87ade85'},
+ 'bubble-shooter':{file:'rules.js',verifierId:'bubble-shooter-v1',sourceHash:'3f470a7c1176ca8993387cd6983f53d428db79a10ec574a854eeac4e295f8212'},
  chess:{file:'rules.js',verifierId:'chess-solo-v1',sourceHash:'83fea0787d4638102a55a26921dd0bb3d26d1f07297fc4d87237ddc6f1a186cc'},
  'block-puzzle':{file:'rules.js',verifierId:'block-puzzle-v1',sourceHash:'25b4b26ca88101b66aed389ac5b35a6722d7072b78850edffc5ca4d804ace13c'},
  'tower-stack':{file:'engine.js',verifierId:'tower-stack-v1',sourceHash:'554538841054d20342c82b57912ec9a5ea0e097edede8a0dcd9fda862b0c7ede'},
@@ -45,7 +49,7 @@ function createVerifiedBuiltins(db,{clock=Date.now,root=resolve(__dirname,'../..
    adapter={issue:uid=>impl.issue(uid),verify:(uid,s,actions)=>impl.verify(uid,s,{columns:actions})};
   }else{
    const make={'color-flow':createColorFlowRewardVerifier,'match-three':createMatchThreeRewardVerifier,
-    'word-connect':createWordConnectVerifier,'tic-tac-toe':createTicTacToeVerifier,'multiplication-master':createMultiplicationVerifier,'block-puzzle':createBlockPuzzleRewardVerifier,'tower-stack':createTowerStackVerifier}[id];
+    'word-connect':createWordConnectVerifier,'tic-tac-toe':createTicTacToeVerifier,'multiplication-master':createMultiplicationVerifier,'block-puzzle':createBlockPuzzleRewardVerifier,'tower-stack':createTowerStackVerifier,'hidden-objects':createHiddenObjectsRewardVerifier,'bubble-shooter':createBubbleShooterRewardVerifier}[id];
    adapter=make(db,require(file),{clock});
   }
   if(id==='tower-stack'){const issue=adapter.issue;adapter={...adapter,issue:async uid=>({level:1,...await issue(uid)})};}
