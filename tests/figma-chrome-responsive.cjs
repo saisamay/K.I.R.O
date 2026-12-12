@@ -71,12 +71,8 @@ async function checkHosted(browser,origin){
  const navigate=route=>page.evaluate(name=>window.KiroNavigate(name),route);
  try{
   await page.goto(origin);await page.locator('.home-feed').waitFor();
-  await page.getByRole('button',{name:'Stories',exact:true}).click();
-  await page.getByText('Water Sort challenge').waitFor();
-  await viewportAudit(page,'Stories list (not a full-screen viewer)','.home-stories',{wrap:true});
-  await page.keyboard.press('Escape');
-  if(await page.locator('.home-stories').isVisible())await page.evaluate(()=>window.KiroBack());
-  await page.locator('.home-stories').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.home-feed').getByRole('button',{name:'Stories',exact:true}).count(),0);
+  assert.equal(await page.locator('.home-feed').getByRole('button',{name:/^Save(?:d games)?$/}).count(),0);
   await navigate('inbox');await page.locator('.dm-row').first().waitFor();
   await viewportAudit(page,'Chats','.dm-inbox',{wrap:true});
   await page.locator('.dm-row').first().click();
