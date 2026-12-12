@@ -2166,6 +2166,36 @@ function showAiStudio(root){
   communityBody.append(b('Load community AI games',loadCommunity));
   meta.replaceChildren(balance,receipt,projects,provider,...(picked?[mode]:[]));
   actions.replaceChildren(cost,generate);
+  if(info.verifiedCreatorEnabled){
+   const option=b('Create a verified game',()=>{
+    const {panel}=openSheet('Create a verified game');
+    const title=control('input','Game title'),instruction=control('textarea','Game instructions'),palette=control('select','Art theme');
+    title.maxLength=80;title.placeholder='Your game title';instruction.maxLength=200;instruction.rows=3;
+    instruction.value=prompt.value.trim().slice(0,200)||'Tap Jump to clear obstacles and collect energy orbs.';
+    const styles={neon:['#101632','#45ffe2','#ffdb64'],forest:['#081e1e','#8ae58f','#ffc672'],
+     sunset:['#31153c','#ff9b74','#ffe0a1']};
+    for(const name of Object.keys(styles)){const o=el('option',name[0].toUpperCase()+name.slice(1));o.value=name;palette.append(o)}
+    const note=el('p','Customize the Dino Run template. The shared Kiro player verifies the rules, so published games can earn coins.','fine');
+    const error=el('p','','fine');error.setAttribute('role','status');
+    let op=null,priorInput=null;
+    const create=b('Save as a draft',async()=>{
+     const name=title.value.trim(),how=instruction.value.trim(),theme=styles[palette.value];
+     if(!name||!how){error.textContent='Add a title and instructions.';return;}
+     const declaration={rulesetId:'dino-run-starter',rulesetVersion:'v1',title:name,instructions:how,
+      art:{background:theme[0],palette:theme.slice(1),sprite:['..0000..','.000001.','.000000.','..0000..','..000...','..00000.','..0..0..','.00..00.']},
+      levels:[{presetId:'district',name:'District',instructions:how}]};
+     const signature=JSON.stringify(declaration);
+     if(signature!==priorInput){priorInput=signature;op=crypto.randomUUID();}
+     create.disabled=true;
+     try{const result=await api('mog-template-draft',{operationId:op,declaration});
+      if(!valid())return;
+      aiStudioSelection=result.projectId;closeSocialSheet();showStatus('Verified game draft saved. Preview before publishing.');draw();
+     }catch(e){if(valid()&&error.isConnected)error.textContent=e.message||'Could not save the draft.';create.disabled=false;}
+    },'brand-button');
+    panel.append(note,title,instruction,palette,error,create);title.focus({preventScroll:true});
+   },'brand-button');
+   actions.append(option);
+  }
   details.replaceChildren(publishHost,...(info.publicationEnabled?[communitySection]:[]));
   const intent=studioIntent;studioIntent=null;
   if(intent==='projects'||(intent==='publish'||intent==='refine')&&!picked)projects.focus();
@@ -2189,7 +2219,7 @@ function showAiStudio(root){
   else details.append(el('p','Offline preview requires the updated Android 9+ APK.','fine'));
 
   if(picked){const versions=control('select','Source version');for(let n=picked.version;n>=Math.max(1,picked.version-19);n--){const o=el('option','Version '+n);o.value=String(n);versions.append(o)}const source=el('pre','','source-code');details.append(el('h3','Saved game · version '+picked.version),versions,b('Inspect generated source',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())source.textContent=v.html}),...(nativeMogPreview?[b('Play isolated preview',async()=>{const v=await api('mog-version',{projectId:picked.id,version:Number(versions.value)});if(valid())playSource(v.html,picked.title)},'brand-button')]:[el('p','Install the updated Android APK (Android 9+) to test isolated preview.','fine')]),source,el('p','AI drafts are private. Source never runs in the Kiro account WebView and never awards coins.','fine'));}
-  details.append(el('p',info.publicationEnabled?'AI games publish directly and open only in the isolated Android player. Generated games never award coins.':'Your games are private. Public publishing and AI collaboration are not enabled yet.','fine'));
+  details.append(el('p',info.publicationEnabled?(info.verifiedCreatorEnabled?'Publish a reviewed template to enable verified points. Freeform AI projects remain practice drafts.':'AI games publish directly and open only in the isolated Android player. Generated games never award coins.'):'Your games are private. Public publishing and AI collaboration are not enabled yet.','fine'));
  }
  const inflight=studioBuild;if(inflight?.epoch===epoch)watch(inflight);
  draw();

@@ -103,7 +103,8 @@ async function main() {
       await dialog.getByRole('button',{name:'Start verified round',exact:true}).tap();
       const {challenge}=await (await starts).json();
       await dialog.locator('.kc[data-play-state=playing]').waitFor();
-      const done=page.waitForResponse(r=>r.url().endsWith(resultRoute));
+      console.log('Playing '+gid+' through the hosted player');
+      const done=page.waitForResponse(r=>r.url().endsWith(resultRoute),{timeout:35000}).catch(e=>e);
       let expected;
       if(gid==='water-sort'){
        const state=water.generate(challenge.level,challenge.difficulty,seededWaterSort(challenge.seed));
@@ -115,7 +116,10 @@ async function main() {
        const answers=questions.map(q=>q.answer);
        expected=createMathReplay(math)(challenge,answers).points;
        for(const [i,a] of answers.entries()){
-        await dialog.getByLabel(questions[i].text+' equals what?',{exact:true}).waitFor();
+        console.log('Math question '+(i+1)+': '+questions[i].text);
+        await dialog.locator('.mm-prompt[aria-label='+JSON.stringify(questions[i].text+' equals what?')+']').waitFor({timeout:3500}).catch(async e=>{
+          console.log('Visible math panel:',(await dialog.innerText()).slice(0,650),'browser errors:',errors);throw e;
+        });
         await dialog.getByRole('button',{name:'Answer '+a,exact:true}).tap();
        }
       }else{
@@ -126,7 +130,8 @@ async function main() {
         await dialog.getByRole('button',{name:'Submit',exact:true}).tap();
        }
       }
-      const response=await done, posted=response.request().postDataJSON();
+      const response=await done;if(response instanceof Error)throw response;
+      const posted=response.request().postDataJSON();
       const body=await response.json();assert.equal(response.status(),200,JSON.stringify(body));
       total+=expected;
       assert.equal(body.result.points,expected);

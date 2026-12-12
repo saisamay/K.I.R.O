@@ -12,7 +12,7 @@
   "functions": {
     "api/kiro.js": {
       "maxDuration": 60,
-      "includeFiles": "AI-Game-Builder/assets/templates/**"
+      "includeFiles": "{AI-Game-Builder/assets/templates/**,Games/assets/engines/**,Games/assets/shared/core.js}"
     }
   },
   "headers": [

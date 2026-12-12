@@ -41,3 +41,17 @@ test('invalid or disabled modes fail closed and pinned asset bytes are required'
  assert.equal(local[canopyId],approved[canopyId].sourceHash);
  assert.deepEqual(createStarterFactory({KIRO_VERIFIED_STARTERS:'1',VERCEL_ENV:'production'})({},{}).status('owner').games,[]);
 });
+
+test('catalog pilot is off by default and only exact allowed testers can see private preview games',()=>{
+ const db={collection(){return {doc(){return {}}}}};
+ const config={VERCEL_ENV:'preview',KIRO_VERIFIED_STARTERS:'1',KIRO_VERIFIED_SUDOKU:'1',
+  KIRO_VERIFIED_BUILTINS:'1',KIRO_VERIFIED_STARTER_TEST_UIDS:'qa-gated'};
+ const economy={settleVerifiedPoints(){}};
+ const without=createStarterFactory(config)(db,economy);
+ assert.equal(without.status('qa-gated').games.some(g=>g.builtin),false);
+ const withOptin={...config,KIRO_VERIFIED_ALLOW_PREVIEW:'1'};
+ const pilot=createStarterFactory(withOptin)(db,economy);
+ assert.ok(pilot.status('qa-gated').games.some(g=>g.builtin&&g.gameId==='sudoku'));
+ assert.deepEqual(pilot.status('not-listed').games,[]);
+ assert.deepEqual(createStarterFactory({...withOptin,VERCEL_ENV:'production'})(db,economy).status('qa-gated').games,[]);
+});

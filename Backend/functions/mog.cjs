@@ -2,11 +2,16 @@
 const {deny}=require('./request.cjs');
 const {coverJpeg}=require('./game-cover.cjs');
 const {balance,active,hash,day}=require('./economy.cjs');
+const {createCreatorRewardGate}=require('./creator-reward-pilot.cjs');
+const {createDinoCreatorTemplate}=require('./mog-dino-template.cjs');
 const {CONTRACT_VERSION}=require('./mog-game-contract.cjs');
 const {PRICES,configured,cap,fallbackGeminiModel,generate,validateGeneratedSource,validatePublicationSource,validateNewPublicationSource,gameQualityDiagnostics,probeProviders}=require('./mog-provider.cjs');
 const MOG_ATTEMPTS_PER_DAY=6,MOG_SUCCESS_PER_DAY=3;
 function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),wallClock=Date.now}={}){
  const {user,state,credit,row}=economy;
+ const verifiedCreator=createCreatorRewardGate(env);
+ let creatorTemplate;
+
  const app=uid=>db.collection('creatorApplications').doc(uid);
  const project=(uid,id)=>user(uid).collection('mogProjects').doc(id);
  const op=(uid,id)=>user(uid).collection('mogOperations').doc(id);
@@ -27,7 +32,7 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  // Global private-creation switch; authenticated active accounts only. Publication is separately gated.
  const generationEnabled=()=>env.MOG_SOURCE_PILOT_ENABLED==='1';
  const mayPublish=admin=>admin===true&&publicationEnabled();
- async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,MOG_ATTEMPTS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0)),successes=Math.max(0,MOG_SUCCESS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogCompleted||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),publicationCategories:Object.entries(categories).map(([id,name])=>({id,name})),remaining:limits,attemptsRemaining:attempts,successesRemaining:successes,resetAt:(today+1)*86400000}}
+ async function ready(uid,admin=false){const today=day(clock());const [u,a,s,g,j]=await Promise.all([user(uid).get(),app(uid).get(),state(uid).get(),budgets('gemini',today).get(),budgets('janus',today).get()]);const limits={gemini:Math.max(0,cap('gemini',env)-(g.data()?.used||0)),janus:Math.max(0,cap('janus-fast',env)-(j.data()?.used||0))},attempts=Math.max(0,MOG_ATTEMPTS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogAttempts||0:0)),successes=Math.max(0,MOG_SUCCESS_PER_DAY-(s.data()?.mogDay===today?s.data()?.mogCompleted||0:0));return {providers:configured(env),prices:PRICES,coins:balance(u.data()),creator:a.data()?.status==='approved',previewEnabled:false,sourcePilotEnabled:generationEnabled()&&active(u.data()),generationEnabled:generationEnabled()&&active(u.data()),publicationEnabled:publicationEnabled(),verifiedCreatorEnabled:verifiedCreator(uid)&&active(u.data()),publicationCategories:Object.entries(categories).map(([id,name])=>({id,name})),remaining:limits,attemptsRemaining:attempts,successesRemaining:successes,resetAt:(today+1)*86400000}}
  async function list(uid){const docs=(await user(uid).collection('mogProjects').orderBy('updatedAt','desc').limit(20).get()).docs;return {projects:docs.filter(d=>d.data().status!=='deleted').map(d=>({id:d.id,...d.data()}))}}
  async function version(uid,projectId,n){const p=(await project(uid,projectId).get()).data();if(!p||p.status==='deleted'||n>p.version)deny('Project unavailable',404);const v=(await project(uid,projectId).collection('versions').doc(String(n)).get()).data();if(!v)deny('Version unavailable',404);return {projectId,version:n,html:v.html,prompt:v.prompt,provider:v.provider,quality:{contract:v.sourceContract||null,...gameQualityDiagnostics(v.html)}}}
  async function settle(uid,operationId,output,failure='Reservation expired or project changed',providerHttpStatus=null){
@@ -94,6 +99,31 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
    try{output=await attempt({...env,...(alternative?{MOG_GEMINI_MODEL:alternative}:{}),MOG_GEMINI_REQUEST_TIMEOUT_MS:remaining})}catch(second){return fail(second)}
   }
   return settle(uid,b.operationId,output);
+ }
+ async function templateDraft(uid,b){
+  if(!verifiedCreator(uid))deny('Verified creator templates are unavailable',404);
+  const id=b.operationId,p=project(uid,id),v=p.collection('versions').doc('1');
+  const identity={ownerUid:uid,projectId:id,gameId:gameId(uid,id),versionId:'1'};
+  if(!creatorTemplate)creatorTemplate=createDinoCreatorTemplate();
+  let compiled;
+  try{compiled=creatorTemplate.build(identity,b.declaration);}
+  catch(error){if(error.code==='invalid-creator-reward-spec')deny('Invalid verified game customization',400);throw error;}
+  const signature=compiled.registration.bindingHash,time=clock(),today=day(time);
+  return db.runTransaction(async t=>{
+   const s=state(uid),[account,existing,previous,limit]=await Promise.all([row(t,user(uid)),row(t,p),row(t,v),row(t,s)]);
+   if(!active(account))deny('Active account required',403);
+   if(existing){if(existing.status==='deleted'||previous?.creatorDinoInputHash!==signature)deny('Template operation already used',409);}
+   else {
+    const count=limit?.creatorTemplatesDay===today?limit.creatorTemplatesCount||0:0;
+    if(count>=3)deny('Daily verified template limit reached',429);
+    const spec=compiled.registration.spec;
+    t.create(p,{title:spec.title,version:1,createdAt:time,updatedAt:time,status:'draft',creatorTemplate:compiled.templateId});
+    t.create(v,{html:compiled.artifact.html,prompt:spec.instructions,provider:'kiro-template',model:compiled.templateId,
+     createdAt:time,validation:'quarantined',sourceContract:CONTRACT_VERSION,creatorDinoInput:spec,creatorDinoInputHash:signature});
+    t.set(s,{creatorTemplatesDay:today,creatorTemplatesCount:count+1},{merge:true});
+   }
+   return {projectId:id,version:1,status:'completed',templateId:compiled.templateId};
+  });
  }
  // Direct posting by the owner: source validation and canonical activation are atomic.
  async function submit(uid,b){
@@ -183,6 +213,6 @@ function createMog(db,economy,{clock=Date.now,env=process.env,provider=generate,
  async function publications(){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const docs=(await db.collection('mogPublications').where('status','==','published').limit(50).get()).docs;const activeRows=await Promise.all(docs.map(async d=>{const p=d.data();return await currentPublication(p)?publicPublication(p):null}));return {games:activeRows.filter(Boolean).sort(byNewest)}}
  async function publicationSource(id){if(!publicationEnabled())deny('AI publishing is not enabled in this environment',403);const p=(await publication(id).get()).data();if(!await currentPublication(p))deny('Published game unavailable',404);if(hash(p.sourceHtml)!==p.sourceHash)deny('Published source changed',409);return {...publicPublication(p),sourceHtml:validatePublicationSource(p.sourceHtml)}}
  async function diagnostics(uid,admin){if(!generationEnabled()||!active((await user(uid).get()).data()))deny('Active account required',403);const r=await probeProviders(env);if(admin===true)return r;const {credits,...janus}=r.janus;return {gemini:r.gemini,janus};}
- return {ready,list,version,build,recover,submit,submissions,reviewList,reviewSource,review,publications,publicationSource,diagnostics};
+ return {ready,list,version,build,templateDraft,recover,submit,submissions,reviewList,reviewSource,review,publications,publicationSource,diagnostics};
 }
 module.exports={createMog};

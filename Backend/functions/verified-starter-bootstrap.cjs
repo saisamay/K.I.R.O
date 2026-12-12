@@ -8,7 +8,7 @@ const {createDinoRewardVerifier}=require('./dino-proof.cjs');
 const {deny}=require('./request.cjs');
 const {createSudokuRewardVerifier}=require('./verified-sudoku.cjs');
 const {createVerifiedBuiltins}=require('./verified-catalog-builtins.cjs');
-const sudokuRulesFile=resolve(__dirname,'../../Games/assets/engines/sudoku/rules.js');
+const engineRoots=[resolve(__dirname,'../../Games/assets/engines'),resolve(__dirname,'../public/engines')];
 const sudokuSourceHash='9feceedfd9d9bdd53f852ba8f387366cb1113649915d5b8e0f2930f2bfa5ba25';
 
 const approved=Object.freeze({
@@ -35,9 +35,19 @@ function createStarterFactory(env=process.env,dirs=[
  const allow=new Set(String(env.KIRO_VERIFIED_STARTER_TEST_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,128}$/.test(x)).slice(0,10));
  const active=env.KIRO_VERIFIED_STARTERS==='1'&&(local||preview&&allow.size>0);
  const assets=active?reviewedAssets(dirs):{};
- // Built-ins under integration are explicitly loopback-emulator-only.
- const sudokuRules=active&&local&&env.KIRO_VERIFIED_SUDOKU==='1'&&sourceHash(readFileSync(sudokuRulesFile))===sudokuSourceHash
-  ?require(sudokuRulesFile):null;
+ // A separate preview opt-in plus the existing exact tester allowlist is
+ // required. Setting any of these variables on production cannot activate play.
+ const pilot=active&&(local||preview&&env.KIRO_VERIFIED_ALLOW_PREVIEW==='1');
+ let sudokuRules=null;
+ if(pilot&&env.KIRO_VERIFIED_SUDOKU==='1'){
+  for(const root of engineRoots){
+   const file=resolve(root,'sudoku/rules.js');
+   let body;
+   try{body=readFileSync(file);}catch(error){if(error.code==='ENOENT')continue;throw error;}
+   if(sourceHash(body)===sudokuSourceHash)sudokuRules=require(file);
+   break;
+  }
+ }
  return (db,economy,{clock=Date.now}={})=>{
   const dino=assets['dino-run-starter']?createDinoRewardVerifier(db,{
    trustedFirstParty:true,gameId:'dino-run-starter',versionId:'v1',verifierId:approved['dino-run-starter'].verifierId,
@@ -45,7 +55,13 @@ function createStarterFactory(env=process.env,dirs=[
   },{clock}):null;
   const canopy=assets['canopy-climb']?createCanopyRuntime(db,economy,{clock}):null;
   const builtins=sudokuRules?{sudoku:{adapter:createSudokuRewardVerifier(db,sudokuRules,{clock}),sourceHash:sudokuSourceHash,verifierId:'sudoku-v1'}}:{};
-  if(active&&local&&env.KIRO_VERIFIED_BUILTINS==='1')Object.assign(builtins,createVerifiedBuiltins(db,{clock}));
+  if(pilot&&env.KIRO_VERIFIED_BUILTINS==='1'){
+   // Unknown/missing bytes cannot become eligible. Pin the engine root once.
+   for(const root of engineRoots){
+    const pinned=createVerifiedBuiltins(db,{clock,root});
+    if(Object.keys(pinned).length){Object.assign(builtins,pinned);break;}
+   }
+  }
   const service=createVerifiedStarterService({enabled:active&&Boolean(dino||canopy||Object.keys(builtins).length),dino,canopy,economy,assets,builtins,clock});
   const permitted=uid=>active&&(local||allow.has(uid));
   function guard(fn,uid,b){if(!permitted(uid))deny('Verified play is unavailable for this account',404);return fn(uid,b);}

@@ -182,6 +182,7 @@ return async(req,res)=>{
   if(path==='mog-list')return res.json(await mog.list(uid));
   if(path==='mog-version')return res.json(await mog.version(uid,b.projectId,b.version));
   if(path==='mog-recover')return res.json({operation:await mog.recover(uid)});
+  if(path==='mog-template-draft')return res.json(await mog.templateDraft(uid,b));
   if(path==='mog-build')return res.json(await mog.build(uid,b,auth.admin===true));
   if(path==='mog-submit'){const posted=await mog.submit(uid,b);officialCatalog.invalidate();return res.json(posted);}
   if(path==='game-drafts')return res.json(await ownerDrafts(db,uid));
