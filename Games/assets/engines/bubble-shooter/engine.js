@@ -41,8 +41,12 @@
       let pops = [];
       let falling = [];
       let msgTimer = 0;
-      const colorCount = ctx.difficulty === 'hard' ? 6 : ctx.difficulty === 'easy' ? 4 : 5;
-      const ceilingEvery = ctx.difficulty === 'hard' ? 6 : ctx.difficulty === 'easy' ? 8 : 7;
+      const round = ctx.verified;
+      const difficulty = round ? round.difficulty : ctx.difficulty;
+      const ceilingEvery = difficulty === 'hard' ? 6 : difficulty === 'easy' ? 8 : 7;
+      const colorCount = difficulty === 'hard' ? 6 : difficulty === 'easy' ? 4 : 5;
+      let verified = null, flight = null, finishTimer = 0;
+      const trace = [];
 
       const wrap = K.el('div', 'bs');
       const head = K.el('div', 'bs-head');
@@ -89,6 +93,16 @@
 
       function buildLevel(nextLevel) {
         level = nextLevel;
+        clearTimeout(finishTimer);
+        if (round) {
+          verified = B.createVerifiedRound(round);
+          if (!verified) return false;
+          const state = verified.snapshot();
+          ({grid, current, next, shots} = state);
+          score = state.points; over = false; ball = null; flight = null;
+          pops = []; falling = []; trace.length = 0; aim = 0; aiming = false;
+          updateHud(); draw(); return true;
+        }
         grid = B.emptyGrid();
         const rows = Math.min(8, 3 + Math.min(5, level));
         for (let row = 0; row < rows; row++) {
@@ -104,11 +118,23 @@
         draw();
         ctx.setScore(0);
         ctx.setLevel(level);
+        return true;
       }
 
       function shoot() {
         if (!active || over || ball) return;
         const angle = Math.max(-1.32, Math.min(1.32, aim));
+        if (verified) {
+          if (trace.length >= B.MAX_ACTIONS) { end(false, 'Action limit reached.'); return; }
+          const quantized = Math.max(-B.AIM_LIMIT, Math.min(B.AIM_LIMIT, Math.round(Math.tan(angle) * 1000)));
+          const result = verified.shoot(quantized, true);
+          if (!result) return;
+          trace.push(quantized);
+          ({current, next, shots} = result);
+          ball = {x:SHOOT.x,y:SHOOT.y-R-8,color:result.color};
+          flight = {result, elapsed:0};
+          ctx.sfx.click(); updateHud(); return;
+        }
         ball = { x: SHOOT.x, y: SHOOT.y - R - 8, vx: Math.sin(angle) * 640, vy: -Math.cos(angle) * 640, color: current };
         current = next;
         next = randomColor();
@@ -188,14 +214,39 @@
         setMsg(detail, 0);
         ctx.sfx[win ? 'win' : 'bad']();
         updateHud();
-        setTimeout(() => {
+        finishTimer = setTimeout(() => {
           if (destroyed) return;
-          ctx.finish({ win, score, level, detail: detail + ' Score ' + score + '.' });
+          ctx.finish({ win, score, level, detail: detail + ' Score ' + score + '.',
+            ...(verified && win ? {proof:{actions:trace.slice()}} : {})
+          });
         }, 480);
       }
 
       function updateBall(dt) {
         if (!ball) return;
+        if (flight) {
+          const {result} = flight;
+          flight.elapsed += dt;
+          const index = Math.floor(flight.elapsed * 650 / Math.hypot(1.2,Number(trace.at(-1)) * .0012));
+          if (index < result.trail.length) {
+            [ball.x,ball.y] = result.trail[index];
+            return;
+          }
+          ball = null; flight = null;
+          grid = result.grid; score = result.points;
+          result.popped.forEach(([r,c,color]) => pops.push({x:cx(r,c),y:cy(r),color,at:performance.now()}));
+          result.dropped.forEach(([r,c,color]) => falling.push({x:cx(r,c),y:cy(r),color,vy:40}));
+          if (result.popped.length) {
+            ctx.sfx.good(); K.haptic(10);
+            setMsg('Popped '+result.popped.length+(result.dropped.length?' · '+result.dropped.length+' dropped':'')+' · +'+result.gained,1600);
+          } else if (result.ceiling) setMsg('The ceiling dropped a new row!',1600);
+          if (result.finish) {
+            end(result.finish === 'cleared', result.finish === 'cleared'?'Board cleared!':
+              result.finish === 'shot-limit'?'Shot limit reached.':'The bubbles reached the bottom.');
+            return;
+          }
+          updateHud(); ctx.save(); return;
+        }
         const speed = Math.hypot(ball.vx, ball.vy);
         const steps = Math.max(1, Math.ceil(speed * dt / 7));
         const step = dt / steps;
@@ -376,7 +427,12 @@
       ];
 
       nextBtn.addEventListener('click', () => {
-        if (ball || over) return;
+        if (ball || over || !active) return;
+        if (verified) {
+          if (trace.length >= B.MAX_ACTIONS) { end(false, 'Action limit reached.'); return; }
+          if (!verified.swap()) return;
+          trace.push('swap');
+        }
         const temp = current; current = next; next = temp;
         updateHud();
         setMsg('Bubbles swapped.', 1100);
@@ -390,6 +446,12 @@
 
       const engine = {
         start() {
+          if (round) {
+            if (!buildLevel(round.level)) {ctx.fail('Invalid verified Bubble Shooter round.');return;}
+            active = true; loop.start();
+            ctx.setStatus('Verified round · aim and release. Match three to pop.', 2400);
+            return;
+          }
           const saved = ctx.saved;
           if (saved && Array.isArray(saved.grid) && saved.grid.length === B.ROWS) {
             const valid = saved.grid.every((row) => Array.isArray(row) && row.length === B.COLS && row.every((value) => Number.isInteger(value) && value >= 0 && value <= 6));
@@ -419,13 +481,14 @@
         pause() { active = false; aiming = false; loop.pause(); ctx.save(); },
         resume() { active = true; loop.resume(); },
         reset() { buildLevel(level); active = true; loop.start(); },
-        nextLevel() { buildLevel(level + 1); active = true; loop.start(); return true; },
+        nextLevel() { if (round) return false; buildLevel(level + 1); active = true; loop.start(); return true; },
         serialize() {
           return { grid: grid.map((row) => row.slice()), current, next, score, shots, level, over };
         },
         destroy() {
           destroyed = true; active = false;
           clearTimeout(msgTimer);
+          clearTimeout(finishTimer);
           loop.stop();
           offs.forEach((off) => off());
           wrap.remove();

@@ -114,5 +114,106 @@
     return Array.from(set);
   }
 
-  return { ROWS, COLS, emptyGrid, cloneGrid, neighbours, cluster, removeCells, connectedToTop, floating, hasBubbles, lowestRow, randomRow, addCeilingRow, activeColors };
+  const AIM_LIMIT = 3900, MAX_SHOTS = 110, MAX_ACTIONS = 220;
+  const UNIT = 1000, ROW_HEIGHT = 27712, STEP_Y = 1200;
+  const LEFT = 26000, RIGHT = 334000, TOP = 34000, START = 454000;
+  const position = (row, col) => [LEFT + col * 32000 + (row % 2) * 16000, TOP + row * ROW_HEIGHT];
+  const validAim = value => Number.isInteger(value) && Math.abs(value) <= AIM_LIMIT;
+  function seeded(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), a | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function createVerifiedRound({seed, level, difficulty}) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
+        !Number.isInteger(level) || level < 1 || level > 20 || !['easy','normal','hard'].includes(difficulty)) return null;
+    const random = seeded(seed);
+    const count = difficulty === 'easy' ? 4 : difficulty === 'hard' ? 6 : 5;
+    const every = difficulty === 'easy' ? 8 : difficulty === 'hard' ? 6 : 7;
+    const initialRows = Math.min(8, 3 + Math.min(5, level));
+    let grid = emptyGrid(), shots = 0, points = 0, finish = null;
+    for (let row = 0; row < initialRows; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (row === initialRows - 1 && random() < .35) continue;
+        grid[row][col] = 1 + Math.floor(random() * count);
+      }
+    }
+    function randomColor() {
+      const active = activeColors(grid);
+      const pool = active.length ? active : Array.from({length:count}, (_, i) => i + 1);
+      return pool[Math.floor(random() * pool.length)];
+    }
+    let current = randomColor(), next = randomColor();
+    function snapshot() { return {grid:cloneGrid(grid), current, next, shots, points, finish}; }
+    function swap() {
+      if (finish) return false;
+      [current,next] = [next,current];
+      return true;
+    }
+    // Integer positions avoid RAF/float/trig drift; bounce preserves overshoot.
+    // The highest step spans under five pixels even on an extreme angle.
+    function shoot(aim, capture = false) {
+      if (finish || shots >= MAX_SHOTS || !validAim(aim)) return null;
+      const color = current;
+      current = next; next = randomColor(); shots++;
+      let x = 180000, y = START, dx = aim * STEP_Y / UNIT;
+      dx = Math.round(dx);
+      const trail = [];
+      while (y > TOP) {
+        x += dx; y -= STEP_Y;
+        if (x < LEFT) { x = LEFT + (LEFT - x); dx = -dx; }
+        if (x > RIGHT) { x = RIGHT - (x - RIGHT); dx = -dx; }
+        if (capture) trail.push([x / UNIT, y / UNIT]);
+        if (y <= TOP) break;
+        let hit = false;
+        const radius = 29000;
+        const first = Math.max(0, Math.ceil((y - radius - TOP) / ROW_HEIGHT));
+        const last = Math.min(ROWS - 1, Math.floor((y + radius - TOP) / ROW_HEIGHT));
+        for (let row = first; row <= last && !hit; row++) {
+          for (let col = 0; col < COLS; col++) {
+            if (!grid[row][col]) continue;
+            const [cx,cy] = position(row,col);
+            if ((cx-x)**2+(cy-y)**2 < radius**2) { hit = true; break; }
+          }
+        }
+        if (hit) break;
+      }
+      let chosen = null, near = Infinity;
+      for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
+        if (grid[row][col]) continue;
+        const [cx,cy] = position(row,col), d = (cx-x)**2+(cy-y)**2;
+        if (d < near) { near = d; chosen = [row,col]; }
+      }
+      const popped = [], dropped = [];
+      let gained = 0, ceiling = false;
+      if (!chosen || chosen[0] === ROWS - 1) finish = 'overflow';
+      else {
+        const [row,col] = chosen;
+        grid[row][col] = color;
+        const group = cluster(grid,row,col);
+        if (group.length >= 3) {
+          for (const [r,c] of group) { popped.push([r,c,color]); grid[r][c]=0; }
+          for (const [r,c] of floating(grid)) { dropped.push([r,c,grid[r][c]]); grid[r][c]=0; }
+          gained = popped.length*15+dropped.length*30+(popped.length>=5?30:0);
+          points += gained;
+          if (!hasBubbles(grid)) finish = 'cleared';
+        }
+        if (!finish && shots % every === 0) {
+          ceiling = true;
+          const added = addCeilingRow(grid,random,count);
+          grid = added.grid;
+          if (added.overflow) finish = 'overflow';
+        }
+      }
+      if (!finish && shots === MAX_SHOTS) finish = 'shot-limit';
+      return {color, trail, popped, dropped, gained, ceiling, ...snapshot()};
+    }
+    return {snapshot, swap, shoot};
+  }
+
+  return { ROWS, COLS, emptyGrid, cloneGrid, neighbours, cluster, removeCells, connectedToTop, floating, hasBubbles, lowestRow, randomRow, addCeilingRow, activeColors, AIM_LIMIT, MAX_SHOTS, MAX_ACTIONS, validAim, createVerifiedRound };
 });
