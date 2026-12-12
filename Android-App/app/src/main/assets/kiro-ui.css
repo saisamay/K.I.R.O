@@ -305,6 +305,9 @@ button.kiro-icon-button { display:inline-grid; place-items:center; width:var(--t
 #game-dialog #stage > iframe { flex:1 1 0; width:100%; height:100%; min-height:0; max-height:none; border-radius:0; }
 #game-dialog #stage canvas { display:block; width:auto; height:auto; min-height:0; max-width:100%; max-height:100%; object-fit:contain; }
 #game-dialog #game-controls { flex:0 0 auto; margin:0; }
+#game-dialog :is(#game-controls,#game-mode)[hidden],
+#game-dialog[data-phase="loading"] #game-social-menu { display:none; }
+
 #game-dialog #stage > .kc { flex:1 1 auto; min-height:0; border:0; border-radius:0; box-shadow:none; background:var(--canvas); padding:0; }
 #game-dialog .kc-top, #game-dialog .kc-controls, #game-dialog .kc-status { flex:0 0 auto; }
 #game-dialog #stage > .kiro-game-entry { display:flex; flex-direction:column; gap:12px; }

@@ -66,6 +66,7 @@ export const cloudAuth = {
   beginTotp: async () => ({}), finishTotp: async () => ({}), cancelTotp: async () => {},
   checkVerification: async () => ({ verified: true }), resendVerification: async () => ({}),
   api: async (apiPath,body) => {
+    if (apiPath==='catalog-detail'&&window.holdCatalogueForTest) await new Promise(resolve=>{window.releaseCatalogueForTest=resolve;});
     const fixtures = {
       'session-bootstrap': { uid: 'pilot', complete: true, profile: ${JSON.stringify(profile)}, catalog: { games: ${JSON.stringify(catalog)}, nextCursor: null } },
       'home-data': { uid: 'pilot', profile: ${JSON.stringify(profile)}, saved: { items: ${JSON.stringify(games.map(game=>game.id))}, nextCursor: null }, published: [], creator: null },
@@ -243,8 +244,16 @@ async function run() {
     assert.equal(build.status(),200);
     assert.deepEqual(await build.json(), {commit:process.env.VERCEL_GIT_COMMIT_SHA||null,shell:prefix});
     await page.route('**/console/console.js', route => route.abort(), { times: 1 });
+    await page.evaluate(()=>{window.holdCatalogueForTest=true;});
     await page.getByRole('button', { name: /^Play / }).first().tap();
     const player = page.locator('#game-dialog');
+    await page.waitForFunction(()=>typeof window.releaseCatalogueForTest==='function');
+    assert.equal(await player.getAttribute('data-phase'),'loading');
+    assert.equal(await player.getByRole('button',{name:'Start',exact:true}).count(),0,'legacy Start leaked during catalogue check');
+    assert.equal(await player.locator('#game-mode').isVisible(),false);
+    assert.equal(await player.locator('#game-social-menu').isVisible(),false);
+    assert.equal(await player.getByRole('button',{name:'Close game',exact:true}).isVisible(),true);
+    await page.evaluate(()=>{window.holdCatalogueForTest=false;window.releaseCatalogueForTest();});
     await tap(player, 'Retry game');
     await player.getByText('Unverified preview results · no online coins').waitFor();
     const layout = await player.evaluate(node => ({

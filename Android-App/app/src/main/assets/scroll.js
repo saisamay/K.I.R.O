@@ -2493,11 +2493,21 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
   returnFocus=trigger;playData=g;playLeft=false;runnerReady=false;
   $('#playing').textContent=g.title;$('#game-state').textContent='Loading game…';
   $('#game-diagnostics').hidden=!diagnosticsEnabled;
-  delete userDialog.dataset.phase;
+  // Never expose another runtime's controls during the asynchronous catalogue
+  // check. Back stays available; Start is rendered only by the entry or engine.
+  $('#game-controls').hidden=true;
+  $('#game-mode').hidden=true;
+  $('#game-social-menu').open=false;
+  $('#game-social-actions').replaceChildren();
+  $('#game-action-notice').replaceChildren();
+  $('#stage').replaceChildren();
+  userDialog.dataset.phase='loading';
   userDialog.dataset.playerVersion=String(playerVersion);
   userDialog.dataset.runtime=isolated?'isolated':mode==='verified'?'verified':g.genre==='Runner'?'runner':'official';
   userDialog.dataset.capabilities=playerCapabilities[userDialog.dataset.runtime];
   userDialog.hidden=false;
+  calls.place();
+  notifyNative();$('#close-game').focus({preventScroll:true});
   try{
   if(auth.hosted&&g.canonical){
    let fresh;
@@ -2510,8 +2520,6 @@ async function launch(g,mode='practice',loadSource=null,skipIsolatedIntro=false)
    }
    g=fresh;playData=fresh;$('#playing').textContent=g.title;
   }
-  calls.place();
-  notifyNative();$('#close-game').focus({preventScroll:true});
   trace(phase);
   phase='player-controls';
   const modeBar=$('#game-mode'),math=auth.hosted&&g.id==='multiplication-master';
